@@ -7,6 +7,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { sfx, music, blip, audioTick, setMuted, unlock } from './audio.js';
+import { ART } from './cards.js';
 
 export { THREE };
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -76,6 +77,11 @@ export function orbit(c, r, h, a0, a1, dur, fov = 45, e = ease.soft, lookY = 0, 
     C.look.set(c.x, c.y + lookY, c.z); C.fov = fov;
   }, e);
 }
+// One smooth move through several camera positions.
+export function fly(pts, looks, fov, dur, e = ease.soft) {
+  C.fn = null; C.roll = 0; const tok = ++C.tok, a = new THREE.CatmullRomCurve3(pts.map(v3), false, 'centripetal'), b = new THREE.CatmullRomCurve3(looks.map(v3), false, 'centripetal'), f0 = C.fov;
+  return tween(dur, t => { if (tok !== C.tok) return; a.getPointAt(t, C.pos); b.getPoint(t, C.look); C.fov = lerp(f0, fov, t); }, e);
+}
 export const shake = a => { C.shake = Math.max(C.shake, a); };
 
 // ---------- scopes, timing ----------
@@ -100,8 +106,8 @@ export function tween(dur, fn, e = ease.inOut, real = false) {
 }
 export const wait = (s, real = false) => tween(s, () => { }, ease.lin, real);
 
-export function newScene({ bg = 0x0b0d12, fog = null, amb = .5, env = .35, sun = 2.2, sunPos = [6, 10, 6], sunColor = 0xffffff, area = 9 } = {}) {
-  if (G.scene) disposeScene(G.scene);
+export function newScene({ bg = 0x0b0d12, fog = null, amb = .5, env = .35, sun = 2.2, sunPos = [6, 10, 6], sunColor = 0xffffff, area = 9, near = .05 } = {}) {
+  if (G.scene) disposeScene(G.scene); cam.near = near; // big outdoor sets need a larger near plane or flat layers flicker
   const s = new THREE.Scene();
   s.background = bg === null ? null : (bg.isTexture ? bg : new THREE.Color(bg));
   if (fog) s.fog = new THREE.Fog(fog[0], fog[1], fog[2]);
@@ -206,8 +212,8 @@ export function setMoney(n) { G.money = n; const e = $('#net'); e.querySelector(
 // ---------- dialogue ----------
 export const CAST = {
   zek: { n: 'Zek', c: '#2fbf6b', p: 330 }, ben: { n: 'Ben', c: '#ff7a45', p: 150 }, doc: { n: 'Doc', c: '#c9d6e8', p: 105 },
-  plan: { n: 'Professor Planlover', c: '#5aa9ff', p: 240 }, tuna: { n: 'Tuna', c: '#e9b872', p: 480 }, lisa: { n: 'Lisa of AMD', c: '#ff6a1a', p: 270 },
-  earl: { n: 'Big Earl', c: '#d8b24a', p: 90 }, news: { n: 'Breaking News', c: '#ff4b4b', p: 190 }, board: { n: 'The Board', c: '#aab2c8', p: 130 }, pilot: { n: 'Zek Force One', c: '#9fe3ff', p: 170 },
+  plan: { n: 'Professor Plantlover', c: '#7ddc6a', p: 240 }, tuna: { n: 'Tuna', c: '#e9b872', p: 480 }, lisa: { n: 'Lisa of AMD', c: '#ff6a1a', p: 270 },
+  earl: { n: 'Big Earl', c: '#d8b24a', p: 90 }, dad: { n: "Zek's Dad", c: '#8fd16a', p: 175 }, jensen: { n: 'Jensen', c: '#76b900', p: 160 }, news: { n: 'Breaking News', c: '#ff4b4b', p: 190 }, board: { n: 'The Board', c: '#aab2c8', p: 130 }, pilot: { n: 'Zek Force One', c: '#9fe3ff', p: 170 },
 };
 let dlg = null;
 export function say(who, text, { char, shout = false, face, auto = 0 } = {}) {
@@ -261,11 +267,11 @@ export async function reveal(ch, name, sub, color = '#2fbf6b', { dist = 2.1, sid
 }
 
 // ---------- minigame shell ----------
-export function minigame({ title, how, keys, fallback = {} }, setup) {
+export function minigame({ title, how, art, fallback = {} }, setup) {
   cine(false); hint('');
   return new Promise(res => {
     const parent = scope, mg = new Scope(); mg.mg = true; children.push(mg);
-    const r = mg.ui(`<div class="sheet"><h3>${title}</h3><p>${how}</p><div class="keys">${keys}</div><button class="btn">Let's go</button></div>`, 'ready');
+    const r = mg.ui(`<div class="sheet"><h3>${title}</h3><div class="art">${ART[art]()}</div><p>${how}</p><button class="btn">Go</button></div>`, 'ready');
     let started = false;
     const finish = v => {
       if (mg.dead) return; mg.dispose(); children = children.filter(c => c !== mg); G.mgDone = null; $('#btnSkip').hidden = true; hint('');

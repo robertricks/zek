@@ -8,8 +8,8 @@ import { boardScene, finaleScene } from './scenes5.js';
 
 const CH = [
   ['Oracle Manor', mansionScene, 25000], ['The gaming room', bedroomScene, 25000], ['Path of Exile', arpgScene, 25000], ['That was lag', rageScene, 25000],
-  ['0DTE AMD calls', tradeScene, 25000], ['Tuna time', tunaScene, 1e13], ['DOC DOC DOC', callScene, 1e13], ['A cold one with Ben', benScene, 1e13],
-  ['Haute cuisine', kitchenScene, 1e13], ['Graph grammar fishing', laptopScene, 1e13], ['The Volvo', driveScene, 1e13], ['Ton 80', dartsScene, 1e13],
+  ['Puts and calls', tradeScene, 25000], ['Tuna time', tunaScene, 1e13], ['DOC DOC DOC', callScene, 1e13], ['A cold one with Ben', benScene, 1e13],
+  ['Haute cuisine', kitchenScene, 1e13], ['Graph grammar fishing', laptopScene, 1e13], ['The Volvo', driveScene, 1e13], ['Darts with Dad', dartsScene, 1e13],
   ['Zek Force One', jetScene, 1e13], ['The AMD board', boardScene, 1e13], ['Whoops', finaleScene, 1e13],
 ];
 let jump = null;

@@ -1,5 +1,5 @@
 // Earth -> Arkansas -> mansion -> gaming room -> rage -> Segway + 0DTE calls
-import { THREE, V, G, C, FX, $, TAU, ease, rand, pick, clamp, lerp, damp, newScene, shot, camTo, orbit, onUpdate, tween, wait, fade, cine, hint, say, reveal, ui, minigame, setMoney, fmt, pop, shake, music, sfx, setBloom } from './core.js';
+import { THREE, V, G, C, FX, $, TAU, ease, rand, pick, clamp, lerp, damp, newScene, shot, camTo, fly, orbit, onUpdate, tween, wait, fade, cine, hint, say, reveal, ui, minigame, setMoney, fmt, pop, shake, music, sfx, setBloom } from './core.js';
 import * as K from './models.js';
 const { mat, glow, box, rbox, cyl, sph, plane, tex, grp, sign, lamp } = K;
 
@@ -56,7 +56,7 @@ export async function titleScene(onChapters) {
   const s = newScene({ bg: 0x03040a, amb: .16, env: .05, sun: 3.4, sunPos: [-40, 18, 40], area: 1 }); stars(s); setBloom(.3, .95);
   const e = earth(s); let spin = 1; e.rotation.y = -1.2; onUpdate(dt => { e.rotation.y += dt * .03 * spin; e.clouds.rotation.y += dt * .006; }); music('space');
   shot([-8, 3, 33], [-9, 0, 0], 40); fade(0, 1.4); document.body.classList.add('nohud');
-  const t = ui(`<h1>ZEK</h1><h2>The Oracle of<br>Little Rock</h2><p>A day in the life. Wake up, rage quit, make ten trillion dollars, pet the dog.</p><div class="row"><button class="btn green" id="go">Start the day</button><button class="btn alt" id="ch">Pick a scene</button></div>`, 'title');
+  const t = ui(`<h1>ZEK</h1><h2>The Oracle of<br>Little Rock</h2><p>A regular day.</p><div class="row"><button class="btn green" id="go">Start the day</button><button class="btn alt" id="ch">Pick a scene</button></div>`, 'title');
   await new Promise(r => { t.querySelector('#go').onclick = () => { sfx.go(); r(); }; t.querySelector('#ch').onclick = () => { sfx.tick(); onChapters(); }; });
   t.remove(); cine(true); spin = 0; music('space');
   const hd = dir(...LR), want = V(0, .42, 1).normalize(); // face Arkansas to camera by yaw
@@ -73,18 +73,19 @@ export function outdoors(s, { grass = 0x5a9a48, size = 500 } = {}) { const t = t
 export const skyTex = (a, b, c2) => { const t = tex(16, 512, (c, W, H) => { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, a); g.addColorStop(.55, b); g.addColorStop(1, c2 || b); c.fillStyle = g; c.fillRect(0, 0, W, H); }); return t; };
 
 export async function mansionScene() {
-  const s = newScene({ bg: skyTex('#3f8fe0', '#bfe3fb', '#e8f4ff'), fog: [0xcfe6f7, 90, 330], amb: .65, env: .25, sun: 2.9, sunPos: [24, 34, 28], area: 30 }); outdoors(s); K.makeMansion && s.add(K.makeMansion()); setBloom(.18, 1);
-  const st = mat(0xd9cfba, { roughness: 1 }); const dr = plane(4, 44, st, 0, .02, 30, s); dr.rotation.x = -Math.PI / 2; const ci = plane(1, 1, st, 0, .03, 15, s); ci.geometry = new THREE.RingGeometry(3.4, 7, 48); ci.rotation.x = -Math.PI / 2;
+  const s = newScene({ bg: skyTex('#3f8fe0', '#bfe3fb', '#e8f4ff'), fog: [0xcfe6f7, 130, 480], amb: .65, env: .25, sun: 2.9, sunPos: [24, 34, 28], area: 30, near: .6 }); outdoors(s, { size: 1600 }); K.makeMansion && s.add(K.makeMansion()); setBloom(.18, 1);
+  const st = mat(0xd9cfba, { roughness: 1 }); const dr = plane(4, 44, st, 0, .1, 30, s); dr.rotation.x = -Math.PI / 2; const ci = plane(1, 1, st, 0, .16, 15, s); ci.geometry = new THREE.RingGeometry(3.4, 7, 48); ci.rotation.x = -Math.PI / 2;
   cyl(3, 3.2, .7, mat(0xefe8d8), 0, .35, 15, s, 48); cyl(2.7, 2.7, .1, mat(0x3aa7d8, { roughness: .05 }), 0, .7, 15, s, 48); cyl(.8, 1, 1.5, mat(0xefe8d8), 0, 1.1, 15, s);
   const au = K.makeZek(); au.pose('cheer', true); au.update(0); au.root.traverse(o => { if (o.isMesh && o.material !== au.faceMat) o.material = mat(0xf0b92c, { metalness: 1, roughness: .22 }); }); au.root.scale.setScalar(1.7); au.root.position.set(0, 1.8, 15); s.add(au.root);
-  for (let i = 0; i < 46; i++) { const a = rand(TAU), r = rand(27, 85), x = Math.cos(a) * r, z = Math.sin(a) * r; if (Math.abs(x) < 6 && z > 0) continue; K.tree(x, z, rand(1.3, 2.9), s, pick([0x2f7a3c, 0x3f8a3a, 0x276b3a])); } for (let i = 0; i < 9; i++) for (const k of [-1, 1]) rbox(1.4, 1.1, 1.4, .3, mat(0x2c6e37, { roughness: 1 }), k * 3, .55, 23 + i * 2.6, s);
+  for (let i = 0; i < 46; i++) { const a = rand(TAU), r = rand(27, 85), x = Math.cos(a) * r, z = Math.sin(a) * r; if ((Math.abs(x) < 7 && z > 0) || (z > 6 && x > -26 && x < 30)) continue; /* keep the flight path clear */ K.tree(x, z, rand(1.3, 2.9), s, pick([0x2f7a3c, 0x3f8a3a, 0x276b3a])); } for (let i = 0; i < 9; i++) for (const k of [-1, 1]) rbox(1.4, 1.1, 1.4, .3, mat(0x2c6e37, { roughness: 1 }), k * 3, .55, 23 + i * 2.6, s);
   for (let i = 0; i < 9; i++) { const h = sph(rand(24, 46), mat(0x5d9560, { roughness: 1 }), Math.cos(i / 9 * TAU) * 190, -8, Math.sin(i / 9 * TAU) * 190, s, 1.8, .7, 1); h.castShadow = false; }
-  const po = rbox(9, .2, 5, .09, mat(0x35b7e8, { roughness: .04 }), 21, .06, 13, s); rbox(10.4, .14, 6.4, .06, mat(0xf0eadb), 21, .04, 13, s); const car = K.makeVolvo(); car.position.set(-7.5, 0, 13); car.rotation.y = .6; s.add(car);
+  const po = rbox(9, .3, 5, .09, mat(0x35b7e8, { roughness: .04 }), 21, .22, 13, s); rbox(10.4, .3, 6.4, .06, mat(0xf0eadb), 21, .1, 13, s); const car = K.makeVolvo(); car.position.set(-7.5, 0, 13); car.rotation.y = .6; s.add(car);
   for (const k of [-1, 1]) { rbox(1.1, 3.4, 1.1, .08, mat(0xb8a98d), k * 3.2, 1.7, 47, s); sph(.5, mat(0xf0b92c, { metalness: 1, roughness: .25 }), k * 3.2, 3.8, 47, s); } const sg = sign('ORACLE MANOR\nLITTLE ROCK, AR', { w: 6.2, h: 1.7, fg: '#f0c64a', bg: '#143a25', size: 130 }); sg.position.set(7.4, 1.6, 47); s.add(sg);
   onUpdate(() => { for (let i = 0; i < 2; i++) FX.emit(V(0, 4.9, 15), { n: 2, color: 0xbfeaff, speed: 1.2, up: 3.4, g: 9, life: 1.1, size: .16, drag: .1, alpha: .6, glow: false, floor: .7 }); });
-  music('chill'); cine(true); shot([4, 150, 100], [0, 0, 10], 48); fade(0, 1.2); hint('Little Rock, Arkansas. Oracle Manor.');
-  await camTo([13, 7, 51], [0, 5, 4], 46, 4.6, ease.inOut); await camTo([-14, 4.2, 28], [0, 4.4, 2], 44, 3.6, ease.soft); hint(''); sfx.whoosh();
-  fade(1, 1.1, '#fff'); await camTo([4.8, 5.2, 5], [4.8, 5.2, 0], 40, 1.3, ease.in);
+  const ct = tex(256, 256, (c, W) => { for (let i = 0; i < 30; i++) { const x = rand(60, 196), y = rand(90, 166), r = rand(20, 56), g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(255,255,255,.4)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, W, W); } }); for (let i = 0; i < 26; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: ct, transparent: true, depthWrite: false, fog: false })), a = i * 2.4, r = 16 + (i % 7) * 11, k = rand(34, 70); m.scale.set(k, k * .6, 1); m.position.set(8 + Math.cos(a) * r, rand(120, 200), 78 + Math.sin(a) * r); s.add(m); }
+  music('chill'); cine(true); shot([12, 250, 120], [2, 0, 24], 42); fade(0, 1.1); hint('Oracle Manor'); sfx.whoosh();
+  await fly([[12, 250, 120], [15, 120, 98], [12, 32, 74], [7, 8.5, 54], [-6, 5.4, 40], [-14, 4.6, 28]], [[2, 0, 24], [1, 1, 16], [0, 4, 6], [0, 5, 3], [0, 4.6, 2]], 46, 7.6); hint(''); sfx.whoosh();
+  fade(1, 1.1, '#fff'); await fly([[-14, 4.6, 28], [-4, 6.4, 24], [3.6, 6.4, 15], [4.8, 5.3, 7]], [[0, 4.6, 2], [3, 5.2, 3], [4.8, 5.2, 0]], 40, 1.8, ease.in);
 }
 
 export function gamingRoom(s, screenDraw) {
@@ -117,11 +118,15 @@ export function poeScreen(c, W, H, t) { // attract screen for the in-game game
 export async function bedroomScene() {
   const s = newScene({ bg: 0x0b0d18, amb: .45, env: .28, sun: .55, sunPos: [-5, 6, 5], area: 8 }); const R = gamingRoom(s, poeScreen); setBloom(.5, .95);
   const z = K.makeZek(); z.pose('sit', true); z.root.position.set(0, .14, .02); R.seat.add(z.root); onUpdate(dt => { z.update(dt); z.joints.eR.rotation.z = Math.sin(G.time * 17) * .07; z.joints.eL.rotation.z = Math.sin(G.time * 21) * .05; });
+  const cl = grp(-1.62, 1.03, .34, R.desk); cl.rotation.y = .35; rbox(.44, .24, .16, .05, mat(0x15171c, { roughness: .3 }), 0, .13, 0, cl); const face = sign('8:59', { w: .38, h: .18, fg: '#ff3b2a', bg: '#140302', size: 330, em: 1.6 }); face.position.set(0, .13, .083); cl.add(face); const bell = sph(.045, glow(0xff3b2a, 2), 0, .27, 0, cl); const stk = sign('BEDTIME', { w: .3, h: .09, fg: '#111', bg: '#ffe27a', size: 200 }); stk.position.set(.05, .035, .095); stk.rotation.z = .06; cl.add(stk);
+  for (let i = 0; i < 9; i++) { const c = K.canProp(); c.position.set(-2.62 + (i % 3) * .14, 1.12 + Math.floor(i / 3) * .2, .3 + (i % 2) * .05); R.desk.add(c); } let ring = 0; onUpdate((dt, t) => { cl.position.x = -1.62 + (ring ? rand(-.012, .012) : 0); cl.rotation.z = ring ? Math.sin(t * 60) * .07 : 0; bell.visible = !ring || Math.sin(t * 24) > 0; });
   music('chill'); cine(true); shot([-4.6, 3.6, 4.4], [0, 1.2, -1], 48); fade(0, .9);
-  await camTo([-2.6, 1.7, 1.9], [.2, 1.35, -1.4], 46, 3); await camTo([1.75, 1.75, .4], [2.2, 1.55, -2.3], 40, 2.4); hint('NVIDIA GPU. AMD graphics. Both. In the same tower.'); await wait(2.1); hint('');
-  await camTo([-1.15, 1.85, -1.5], [.1, 1.4, .1], 44, 2);
+  await camTo([-2.6, 1.7, 1.9], [.2, 1.35, -1.4], 46, 2.4); await camTo([1.75, 1.75, .4], [2.2, 1.55, -2.3], 40, 2.2); hint('NVIDIA + AMD'); await wait(1.4); hint('');
+  await camTo([-1.15, 1.85, -1.5], [.1, 1.4, .1], 44, 1.6);
   await reveal(z, 'ZEK', 'The Oracle of Little Rock', '#2fbf6b', { dist: 1.95, side: .42, up: .12 });
-  await say('zek', 'Good morning, Little Rock. One quick map before the market opens.', { char: z }); z.setFace('smug'); await say('zek', 'This build literally cannot die.', { char: z }); z.setFace('w');
+  shot([-1.0, 1.55, -.75], [-1.62, 1.17, -1.8], 38); ring = 1; sfx.alarm(); camTo([-1.2, 1.4, -1.05], [-1.62, 1.17, -1.8], 34, 1.6); await wait(1.5); await say('zek', "9 AM. That's my bedtime alarm."); ring = 0; sfx.thunk(); shake(.05); await wait(.3);
+  shot([1.6, 2.1, .9], [4.7, .7, 1.9], 44); hint('Bed: never used'); await camTo([2.3, 1.8, .8], [4.7, .7, 1.9], 42, 1.9, ease.soft); hint('');
+  shot([-1.0, 1.8, -1.45], [.05, 1.45, .1], 40); z.setFace('smug'); await say('zek', "I've been up since Tuesday. One map before the market opens.", { char: z }); z.setFace('w');
   await camTo([-.75, 1.85, .95], [0, 1.62, -2.5], 44, 1.3); sfx.whoosh(); fade(1, .9, '#000'); await camTo([0, 1.63, -2.05], [0, 1.62, -2.6], 40, 1, ease.in);
 }
 
@@ -130,14 +135,14 @@ export async function rageScene() {
   const z = K.makeZek(); z.pose('sit', true); z.root.position.set(0, .14, .02); R.seat.add(z.root); let steam = 0; const w = V();
   onUpdate(dt => { z.update(dt); if (steam) { z.head.getWorldPosition(w); const q = z.root.getWorldQuaternion(new THREE.Quaternion()); for (const k of [-1, 1]) { const d = V(k, .25, 0).applyQuaternion(q); FX.emit(w.clone().addScaledVector(d, .52), { n: 1, color: 0xf4f4f4, speed: .2, life: .8, size: .22, grow: 3, glow: false, alpha: .5 * steam, dir: d.multiplyScalar(2.4), spread: .03 }); } z.head.position.x = rand(-.012, .012) * steam; } });
   music(null); cine(true); z.setFace('shock'); shot([-.35, 1.7, -1.75], [0, 1.5, .1], 34); await fade(0, .3); await camTo([-.25, 1.62, -1.35], [0, 1.5, .1], 30, 2.1, ease.lin);
-  await say('zek', '...', { char: z }); z.setFace('angry'); steam = .5; sfx.steam(); tween(1.4, k => z.red(k)); await say('zek', 'That was lag.', { char: z });
-  z.setFace('rage'); steam = 1.4; sfx.steam(); music('boss'); shake(.12); C.pos.set(.42, 1.28, -1.72); C.look.set(0, 1.45, .1); C.fov = 38; await say('zek', 'THAT WAS LAAAAAG!', { char: z, shout: true });
+  await say('zek', '...', { char: z }); z.setFace('angry'); steam = .5; sfx.steam(); tween(1.4, k => z.red(k)); const ch = ui('', 'chat ragechat'), says = [['LeagueStartLarry', 'skill issue'], ['xX_RNGesus_Xx', 'lmao'], ['HardcoreHank', 'uninstall'], ['TouchedGrassOnce', 'cap your res'], ['MirrorMike', 'L2P'], ['LeagueStartLarry', 'skill issue'], ['UberCarryBot', 'WTS carry 5 div']]; const post = async n => { for (let i = 0; i < n && says.length; i++) { const [a, b] = says.shift(), d = document.createElement('div'); d.innerHTML = `<b>${a}:</b> ${b}`; ch.appendChild(d); sfx.tick(); await wait(.32); } }; await post(2); await say('zek', 'That was lag.', { char: z }); await post(2);
+  z.setFace('rage'); steam = 1.4; sfx.steam(); music('boss'); shake(.12); C.pos.set(.42, 1.28, -1.72); C.look.set(0, 1.45, .1); C.fov = 38; await say('zek', 'THAT WAS LAAAAAG!', { char: z, shout: true }); post(3); z.setFace('angry'); await say('zek', 'Worst game ever made. Uninstalled.', { char: z }); hint('4,000 hours played'); z.setFace('rage'); await wait(.6); hint('');
   z.pose('rage'); for (let i = 0; i < 3; i++) { z.speed = 26; z.pose('hold'); await wait(.16); sfx.boom(); shake(.16); FX.emit(V(0, 1.1, -1.4), { n: 12, color: 0xffd27a, speed: 3, life: .5, size: .1, g: 6 }); z.pose('rage'); await wait(.2); } z.speed = 10;
   // hop off the chair
   const wp = z.root.getWorldPosition(V()); s.add(z.root); z.root.position.copy(wp); z.root.rotation.y = Math.PI; z.pose('jump'); sfx.dash(); camTo([3.6, 2, 4.4], [0, 1, 1.2], 48, .5, ease.expo);
   tween(1.6, k => { R.seat.rotation.y = Math.PI + k * 13; R.seat.position.z = .02 - k * .3; }, ease.out);
   const sg = K.makeSegway(); sg.position.set(-1.6, 0, 2.7); sg.rotation.y = Math.PI * .5; s.add(sg); const p0 = z.root.position.clone(), p1 = V(-1.6, .31, 2.7); await tween(.75, k => { z.root.position.lerpVectors(p0, p1, k); z.root.position.y += Math.sin(k * Math.PI) * 1.3; z.root.rotation.y = lerp(Math.PI, Math.PI * .5, k) + k * TAU; }, ease.lin);
-  sfx.slam(); shake(.1); z.pose('ride'); FX.emit(p1, { n: 14, color: 0xcccccc, speed: 2, life: .5, size: .2, glow: false, alpha: .5 }); await wait(.3); steam = .6; await say('zek', "I'm going to work.", { char: z });
+  sfx.slam(); shake(.1); z.pose('ride'); FX.emit(p1, { n: 14, color: 0xcccccc, speed: 2, life: .5, size: .2, glow: false, alpha: .5 }); await wait(.3); steam = .6; ch.remove(); await say('zek', "I'm going to the kitchen.", { char: z });
   sfx.dash(); tween(1.3, k => { sg.position.x = -1.6 + k * 8; z.root.position.x = sg.position.x; sg.roll(.1); }, ease.in); await wait(.55); await fade(1, .6, '#000');
 }
 
@@ -153,34 +158,39 @@ export function hallway(s) {
 
 export async function tradeScene() {
   const s = newScene({ bg: 0x1a0d10, fog: [0x1a0d10, 18, 46], amb: .75, env: .4, sun: .5, sunPos: [2, 8, 4], area: 6 }); const H = hallway(s); setBloom(.35, 1);
+  for (let n = -1; n < 2; n++) for (const [q, zz] of [['KITCHEN 2 MI', -6], ['KITCHEN 1 MI', 14]]) { const b = grp(-1.15, 3.35, n * 40 + zz, H.seg); rbox(1.9, .5, .06, .02, mat(0x0f6b3a), 0, 0, 0, b); const t = sign(q, { w: 1.7, h: .36, size: 170 }); t.position.z = .036; b.add(t); for (const k of [-1, 1]) cyl(.015, .015, 1, mat(0xd9a932, { metalness: 1, roughness: .3 }), k * .8, .72, 0, b, 6); }
   const z = K.makeZek(), sg = K.makeSegway(), rider = grp(0, 0, 0, s); rider.add(sg, z.root); z.root.position.set(0, .31, -.02); z.pose('ride', true); z.setFace('angry'); z.red(.7); let sp = 7; const ph = K.phoneProp(); ph.visible = false; z.hold(ph);
   onUpdate((dt, t) => { z.update(dt); H.roll(sp * dt); sg.roll(sp * dt); rider.position.x = Math.sin(t * .8) * .35; rider.rotation.z = -Math.cos(t * .8) * .06; rider.rotation.x = .05; });
-  cine(true); music('trade'); shot([2, .5, 6.4], [0, 1.2, 0], 44); fade(0, .6); await camTo([-1.9, 1.5, 3.5], [0, 1.25, 0], 44, 3, ease.soft); z.pose('phoneRide'); ph.visible = true; z.headX = .12; z.red(0); z.setFace('smug'); await say('zek', "Bad map. Fine. I'll make it back on AMD zero-day calls.", { char: z });
+  cine(true); music('trade'); shot([2, .5, 6.4], [0, 1.2, 0], 44); fade(0, .6); await camTo([-1.9, 1.5, 3.5], [0, 1.25, 0], 44, 3, ease.soft); z.pose('phoneRide'); ph.visible = true; z.headX = .12; z.red(0); z.setFace('smug'); await say('zek', "Long way to the kitchen. Time to trade.", { char: z });
   camTo(innerWidth > innerHeight ? [1.25, 1.55, 3.4] : [0, 2.1, 4.2], innerWidth > innerHeight ? [1.0, 1.15, 0] : [0, .7, 0], 46, 1.2); const mood = m => { z.setFace(m); };
   await tradeGame(mood); setMoney(1e13); G.stats.trade = 'Up $10,000,000,000,000'; ph.visible = false; z.headX = 0; z.pose('cheer'); z.setFace('happy'); cine(true); sfx.cheer(); FX.emit(V(0, 2.5, 0), { n: 70, color: [0x2fff8a, 0xffd34a], speed: 4, life: 2.2, size: .16, g: 2 });
-  await orbit([0, 1.2, 0], 3.3, .5, -.6, .7, 2.8, 42); z.pose('ride'); z.setFace('smug'); await say('zek', 'Regular day.', { char: z }); hint("That's why they call him the Oracle of Little Rock."); await camTo([0, .7, 2.1], [0, 1.5, 0], 38, 2.4, ease.soft); hint(''); await fade(1, .5, '#000');
+  await orbit([0, 1.2, 0], 3.3, .5, -.6, .7, 2.8, 42); z.pose('ride'); z.setFace('smug'); await say('zek', 'Regular day.', { char: z }); hint('Regular day of profit for Zek.'); await camTo([0, .7, 2.1], [0, 1.5, 0], 38, 1.9, ease.soft); hint("That's why they call him the Oracle of Little Rock."); await wait(2.2); hint(''); await fade(1, .5, '#000');
 }
 
+// Read the chart, call it or put it. Every correct trade compounds; the last one lands exactly on ten trillion at the bell.
 function tradeGame(mood) {
-  return minigame({ title: '0DTE AMD CALLS', how: 'You have until 4:00 PM. Buy calls. Sell them before they expire. How hard can it be?', keys: 'Tap the phone, or press <b>B</b> to buy and <b>S</b> to sell' }, (mg, done) => {
-    const d = mg.ui(`<div class="t"><span id="ck">9:30 AM</span><span>AMD 0DTE CALLS</span><span>5G</span></div><div class="bal" id="bl"></div><div id="ps"></div><canvas width="640" height="620"></canvas><div class="news" id="nw">Market open. Vibes: immaculate.</div><div class="row"><button class="btn green" id="b">Buy calls</button><button class="btn red" id="s">Sell</button></div>`, 'phone');
-    const q = i => d.querySelector(i), c = q('canvas'), g = c.getContext('2d'), P = [210]; let cash = 25000, pos = null, t = 0, price = 210, tick = 0, idle = 0, phase = 1, trades = 0, mult = 0; const T1 = 34;
-    const news = x => { q('#nw').textContent = x; }; const bad = ['AMD dips because you bought.', 'Analyst: "I have never seen a worse entry."', 'Theta just ate your lunch.', 'A whale sold directly into your order.', 'Jerome said a word. AMD down 4%.', 'Your calls expired while the app loaded.', 'NVIDIA sneezed. AMD caught a cold.'];
-    const show = () => { const v = pos ? cash + pos.val : cash; q('#bl').textContent = fmt(v); q('#bl').className = 'bal ' + (v < 25000 ? 'down' : 'up'); q('#ps').innerHTML = pos ? `Calls: <b class="${pos.val < pos.cost ? 'down' : 'up'}">${fmt(pos.val)}</b> (${((pos.val / pos.cost - 1) * 100).toFixed(0)}%)` : 'No position'; q('#b').disabled = !!pos; q('#s').disabled = !pos; setMoney(v); };
-    const buy = auto => { if (phase !== 1 || pos || cash < 80) return; const cost = cash * .72; cash -= cost; pos = { cost, val: cost, t: 0 }; trades++; idle = 0; sfx.coin(); mood('w'); news(auto ? 'Zek fat-fingered a buy. All of it.' : 'Filled. You are now extremely bullish.'); show(); };
-    const sell = () => { if (phase !== 1 || !pos) return; const pl = pos.val - pos.cost; cash += pos.val; pos = null; idle = 0; pl < 0 ? sfx.bad() : sfx.good(); mood(pl < 0 ? 'angry' : 'w'); news(pl < 0 ? `Sold for a loss of ${fmt(-pl)}. AMD immediately rips.` : `Up ${fmt(pl)}. Commissions took it.`); if (pl > 0) cash -= pl * 1.1; pop(fmt(pl), pl < 0 ? '#ff5b5b' : '#4dff94', mg); show(); };
-    const yolo = () => { if (phase !== 2) return; mult++; const N = 24; cash = Math.pow(10, lerp(Math.log10(69.42), 13, Math.min(1, mult / N))); price *= 1.17; P.push(price); shake(.03 + mult * .003); sfx.cash(); mood(mult > 6 ? 'happy' : 'shock'); q('#bl').textContent = fmt(cash); q('#bl').className = 'bal up'; setMoney(cash); const sec = Math.floor(mult / N * 299); q('#ck').textContent = `3:${55 + Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} PM`; news(['Wait.', 'WAIT.', 'AMD is moving.', 'AMD IS MOVING.', 'Trading halted: too much money.', 'The Fed is calling. Decline.', 'Goldman wants to know your secret.'][Math.min(6, Math.floor(mult / 3.6))]); if (mult >= N) { phase = 3; cash = 1e13; q('#ck').textContent = '4:00 PM'; q('#bl').textContent = '$10,000,000,000,000'; setMoney(1e13); sfx.bell(); sfx.fanfare(); pop('+$10,000,000,000,000', '#4dff94', mg); q('#b').disabled = true; news('CLOSING BELL. Ten trillion dollars. Normal.'); end = 2.6; } };
-    let end = 0; const hitB = () => phase === 2 ? yolo() : buy(); q('#b').onclick = hitB; q('#s').onclick = sell; mg.key({ KeyB: hitB, KeyS: sell, Space: hitB }); show();
+  return minigame({ title: 'PUTS & CALLS', how: 'Up? Call. Down? Put.', art: 'trade' }, (mg, done) => {
+    const d = mg.ui(`<div class="t"><span id="ck">9:30 AM</span><span>AMD 0DTE</span><span>5G</span></div><div class="bal up" id="bl"></div><canvas width="640" height="620"></canvas><div class="sig" id="sg"></div><div class="row"><button class="btn green" id="b">&#9650; Call</button><button class="btn red" id="s">&#9660; Put</button></div>`, 'phone');
+    const q = i => d.querySelector(i), c = q('canvas'), g = c.getContext('2d'), N = 16, FAST = 11, A = Math.log10(25000), P = [210], marks = []; let k = 0, cash = 25000, shown = 25000, price = 210, dir = 1, st = 'read', w = 0, tick = 0, run = 0, last = 0, end = 0;
+    const UP = ['&#128640; Chips sold out', '&#128002; Bulls', '&#128200; Earnings beat', '&#129297; NVIDIA buys AMD chips', '&#128154; Lisa smiled'], DN = ['&#128059; Bears', '&#127974; The Fed spoke', '&#128201; Rate hike', '&#129319; NVIDIA sneezed', '&#128561; Tariffs'];
+    const next = () => { dir = run >= 2 ? -last : pick([-1, 1]); run = dir === last ? run + 1 : 1; last = dir; st = 'read'; w = k < FAST ? 3.6 : 2.2; q('#sg').innerHTML = pick(dir > 0 ? UP : DN); q('#sg').style.color = dir > 0 ? '#4dff94' : '#ff8a8a'; };
+    const clock = () => { if (k < FAST) { const m = 570 + k / FAST * 385, h = Math.floor(m / 60); q('#ck').textContent = `${(h - 1) % 12 + 1}:${String(Math.floor(m % 60)).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; } else { const sec = Math.round((k - FAST) / (N - FAST) * 300); q('#ck').textContent = sec >= 300 ? '4:00 PM' : `3:${55 + Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} PM`; } };
+    const trade = (side, auto) => {
+      if (st !== 'read') return; const ok = side === dir; st = 'move'; w = k < FAST ? .75 : .42; marks.push([P.length - 1, side]);
+      if (!ok) { sfx.tick(); mood('angry'); pop('HEDGED', '#9fd0ff', mg); q('#sg').textContent = 'Zek hedged. Still flat.'; return; }
+      k++; const was = cash; cash = k >= N ? 1e13 : Math.round(Math.pow(10, lerp(A, 13, k / N)) * rand(.93, 1.07)); clock(); mood(k > 8 ? 'happy' : 'smug'); sfx.cash(); shake(.015 + k * .003); pop('+' + fmt(cash - was), '#4dff94', mg); FX.emit(V(0, 1.6, .4), { n: 4 + k, color: [0x2fff8a, 0xffd34a], speed: 3, life: 1, size: .12, g: 3 });
+      if (k === FAST) { q('#sg').textContent = 'LAST 5 MINUTES'; sfx.alarm(); w = 1; } if (auto) q('#sg').textContent = 'Zek saw it coming.';
+      if (k >= N) { st = 'end'; end = 2.8; shown = cash = 1e13; q('#bl').textContent = '$10,000,000,000,000'; setMoney(1e13); q('#sg').innerHTML = '&#128276; CLOSING BELL'; q('#b').disabled = q('#s').disabled = true; sfx.bell(); sfx.fanfare(); pop('$10,000,000,000,000', '#4dff94', mg); }
+    };
+    q('#b').onclick = () => trade(1); q('#s').onclick = () => trade(-1); mg.key({ KeyC: () => trade(1), ArrowUp: () => trade(1), KeyP: () => trade(-1), ArrowDown: () => trade(-1) }); next();
     mg.update(dt => {
-      if (phase === 3) { if ((end -= dt) <= 0) done(); }
-      if (phase === 1) {
-        t += dt; idle += dt; if (!pos && idle > 3.2) buy(true); const m = 570 + t / T1 * 385, h = Math.floor(m / 60); q('#ck').textContent = `${(h - 1) % 12 + 1}:${String(Math.floor(m % 60)).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
-        if ((tick += dt) > .13) { tick = 0; const pull = pos ? (pos.t < 1 ? .5 : -1.5) : .9; price = Math.max(40, price + pull + rand(-2.4, 2.4)); P.push(price); if (pos) { pos.t += .13; pos.val = Math.max(pos.cost * .01, pos.val * (1 + (pos.t < 1 ? .035 : -.075) + rand(-.03, .03))); if (pos.t > 2 && Math.random() < .035) news(pick(bad)); if (pos.val < pos.cost * .5) mood('worry'); } show(); }
-        if (t > T1 || (cash < 80 && !pos)) { phase = 2; pos = null; cash = 69.42; q('#ps').textContent = 'Last $69.42. Last five minutes.'; q('#bl').textContent = '$69.42'; q('#bl').className = 'bal down'; setMoney(69.42); q('#ck').textContent = '3:55:00 PM'; const b = q('#b'); b.disabled = false; b.textContent = 'YOLO'; q('#s').hidden = true; mood('sad'); sfx.death(); news('Down 99.7%. Five minutes to close. Mash YOLO.'); pop('ALL IN', '#ffcf4a', mg); hintY(); }
-      }
-      const W = 640, H = 620; g.clearRect(0, 0, W, H); const D = P.slice(-90), lo = Math.min(...D) * .985, hi = Math.max(...D) * 1.015; g.strokeStyle = 'rgba(255,255,255,.07)'; for (let i = 1; i < 6; i++) { g.beginPath(); g.moveTo(0, i * H / 6); g.lineTo(W, i * H / 6); g.stroke(); }
-      const up = D[D.length - 1] >= D[Math.max(0, D.length - 14)], col = phase > 1 || up ? '#4dff94' : '#ff5b5b', X = i => i / Math.max(20, D.length - 1) * (W - 110), Y = v => H - 40 - (v - lo) / (hi - lo) * (H - 90); g.strokeStyle = col; g.lineWidth = 6; g.lineJoin = 'round'; g.beginPath(); D.forEach((v, i) => g.lineTo(X(i), Y(v))); g.stroke(); g.lineTo(X(D.length - 1), H); g.lineTo(0, H); g.globalAlpha = .13; g.fillStyle = col; g.fill(); g.globalAlpha = 1; g.fillStyle = col; g.font = '28px Bungee'; g.fillText(price > 9999 ? Math.round(price / 1000) + 'k' : price.toFixed(0), W - 100, Y(price) + 9);
+      if (st === 'end') { if ((end -= dt) <= 0) return done(); } else if ((w -= dt) <= 0) { if (st === 'read') trade(dir, true); else next(); }
+      if (st !== 'end') { shown = Math.abs(cash - shown) < 1 ? cash : damp(shown, cash, 9, dt); q('#bl').textContent = fmt(shown); setMoney(shown); }
+      if ((tick += dt) > .05) { tick = 0; const v = st === 'move' ? 5.5 : st === 'read' ? 1.1 : 0; price = Math.max(60, price + (210 - price) * .012 + dir * v + rand(-1.5, 1.5)); P.push(price); }
+      const W = 640, H = 620, st0 = Math.max(0, P.length - 96), D = P.slice(st0), lo = Math.min(...D) - 6, hi = Math.max(...D) + 6, X = i => i / 95 * (W - 60), Y = v => H - 40 - (v - lo) / (hi - lo) * (H - 90); g.clearRect(0, 0, W, H); g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 2; for (let i = 1; i < 6; i++) { g.beginPath(); g.moveTo(0, i * H / 6); g.lineTo(W, i * H / 6); g.stroke(); }
+      const col = dir > 0 ? '#4dff94' : '#ff5b5b'; g.strokeStyle = col; g.lineWidth = 8; g.lineJoin = 'round'; g.beginPath(); D.forEach((v, i) => g.lineTo(X(i), Y(v))); g.stroke(); g.lineTo(X(D.length - 1), H); g.lineTo(0, H); g.globalAlpha = .14; g.fillStyle = col; g.fill(); g.globalAlpha = 1; const ex = X(D.length - 1), ey = Y(price); g.beginPath(); g.arc(ex, ey, 12, 0, TAU); g.fill();
+      for (const [i, sd] of marks) if (i >= st0) { const x = X(i - st0), y = Y(P[i]) + sd * 34; g.fillStyle = sd > 0 ? '#2fbf6b' : '#ff4b4b'; g.beginPath(); g.moveTo(x, y - sd * 20); g.lineTo(x - 15, y + sd * 6); g.lineTo(x + 15, y + sd * 6); g.fill(); }
+      if (st === 'read') { const b = 1 + Math.sin(G.time * 10) * .1, x = W / 2, y = H / 2; g.save(); g.translate(x, y); g.scale(b, b * dir); g.globalAlpha = .3; g.fillStyle = col; g.beginPath(); g.moveTo(0, -120); g.lineTo(105, 0); g.lineTo(45, 0); g.lineTo(45, 115); g.lineTo(-45, 115); g.lineTo(-45, 0); g.lineTo(-105, 0); g.fill(); g.restore(); }
     });
-    const hintY = () => { };
   });
 }
