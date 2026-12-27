@@ -339,9 +339,15 @@ export function minigame({ title, how, art, fallback = {} }, setup) {
 // 2D panel used by canvas minigames. Draw space is always w x h.
 export function panel(mg, w, h) {
   mg.panel = true;
-  const c = document.createElement('canvas'); c.className = 'panel'; c.width = w * 2; c.height = h * 2; $('#ui').appendChild(c); mg.doms.push(c);
-  const g = c.getContext('2d'); g.scale(2, 2);
-  const fit = () => { const k = Math.min((innerWidth - 20) / w, (innerHeight - 130) / h, 1.6); c.style.width = w * k + 'px'; c.style.height = h * k + 'px'; };
+  const c = document.createElement('canvas'); c.className = 'panel'; $('#ui').appendChild(c); mg.doms.push(c);
+  const g = c.getContext('2d');
+  const fit = () => {
+    const k = Math.min((innerWidth - 20) / w, (innerHeight - 130) / h, 1.6);
+    c.style.width = w * k + 'px'; c.style.height = h * k + 'px';
+    const scale = clamp(k * (devicePixelRatio || 1), 1, 2);
+    c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+    g.setTransform(c.width / w, 0, 0, c.height / h, 0, 0);
+  };
   fit(); mg.listen(window, 'resize', fit);
   const p = { x: w / 2, y: h / 2, down: false, px: w / 2, py: h / 2 };
   const loc = e => { const r = c.getBoundingClientRect(); p.x = (e.clientX - r.left) / r.width * w; p.y = (e.clientY - r.top) / r.height * h; };
@@ -384,7 +390,7 @@ export function toScreen(p) { const q = p.clone().project(cam); return { x: (q.x
 
 // ---------- loop ----------
 function runScope(s, dt, rdt) {
-  for (const f of [...s.ups]) f(dt, G.time);
+  for (const f of [...s.ups]) f(dt, G.time, rdt);
   for (const t of [...s.tweens]) {
     if (s.dead) return;
     t.t += t.real ? rdt : dt; const k = clamp(t.dur ? t.t / t.dur : 1, 0, 1); t.fn(t.e(k));

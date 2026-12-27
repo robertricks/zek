@@ -92,7 +92,7 @@ export async function kitchenScene() {
   const stuff = [[0xb3202a, .16], [0xff6a1a, .13], [0x6a2a7a, .12], [0x2f7a3a, .15], [0x20120a, .09], [0xf0c030, .12]]; const props = stuff.map(([c, r], i) => sph(r, mat(c, { roughness: .5 }), -1.7 + i * .29, 1.03 + r * .8, .25 + (i % 2) * .22, s, 1.2, .85, 1)); const fl = cyl(.12, .2, .36, new THREE.MeshPhysicalMaterial({ color: 0x7ff0ff, transparent: true, opacity: .55, roughness: .05 }), 1.4, 1.21, .25, s); const iso = sph(.09, glow(0x7dff3a, 3), 1.8, 1.13, .3, s);
   onUpdate(dt => { if (Math.random() < 15 * dt) FX.emit(V(1.4, 1.42, .25), { n: 1, color: 0xe6fbff, speed: .15, up: -.2, life: 1.3, size: .22, grow: 3, glow: false, alpha: .4 }); });
   fade(0, .3); ch.setFace('angry'); shot([.45, 1.35, 1.5], [0, 1.5, -1], 34); await reveal(ch, 'CHEF ZEK', 'Fourteen Michelin stars', '#e9e2cf', { dist: 2.75, side: .3, ty: .3, up: .2 }); await camTo([0, 2, 3.4], [0, 1.35, -.6], 42, .6); await say('zek', 'Wagyu. Truffle. Liquid nitrogen. One isotope.', { char: ch }); ch.pose('hold');
-  const r = await minigame({ title: 'HAUTE CUISINE', how: 'Just cook.', art: 'cook', fallback: { sc: 41 } }, cookGame);
+  const r = await minigame({ title: 'HAUTE CUISINE', how: 'Six quick rounds. Watch the demo, then follow it with the mouse.', art: 'cook', fallback: { sc: 41 } }, cookGame);
   G.stats.cook = `${r.sc}/100, chicken nuggets`; props.forEach(o => { o.visible = false; }); cine(true); ch.pose('hold'); ch.setFace('w'); const pl = grp(0, 1.03, .35, s); cyl(.78, .64, .05, mat(0xffffff, { roughness: .12 }), 0, .025, 0, pl, 56); const clo = grp(0, .05, 0, pl); const dm = K.M(new THREE.SphereGeometry(.67, 56, 26, 0, TAU, 0, Math.PI / 2), K.chrome(), 0, 0, 0, clo); dm.scale.y = .84; const rim = K.M(new THREE.TorusGeometry(.67, .018, 8, 64), K.chrome(), 0, .012, 0, clo); rim.rotation.x = Math.PI / 2; sph(.05, mat(0xd0a045, { metalness: 1, roughness: .2 }), 0, .605, 0, clo);
   const ng = mat(0xd08a34, { roughness: .95 }), nug = grp(0, .06, 0, pl); for (let i = 0; i < 9; i++) { const g = new THREE.SphereGeometry(.115, 40, 28), p = g.attributes.position; for (let j = 0; j < p.count; j++) { const v = V().fromBufferAttribute(p, j), n = 1 + Math.sin(v.x * 71 + i) * Math.sin(v.y * 63) * Math.sin(v.z * 67 + i) * .13; p.setXYZ(j, v.x * n, v.y * n, v.z * n); } g.computeVertexNormals(); const a = i / 6 * TAU, o = K.M(g, ng, i < 6 ? Math.cos(a) * .23 : (i - 7) * .12, i < 6 ? .06 : .17, i < 6 ? Math.sin(a) * .23 : (i % 2) * .1 - .04, nug); o.scale.set(1.25, .62, .95); o.rotation.y = rand(TAU); } const sc = grp(.4, .05, .2, pl), red = mat(0xb01c1a, { roughness: .08, envMapIntensity: 1.6 }); K.M(new THREE.LatheGeometry([[.001, 0], [.085, 0], [.115, .09], [.105, .092], [.08, .02], [.001, .018]].map(q => new THREE.Vector2(...q)), 36), mat(0xffffff, { roughness: .15 }), 0, 0, 0, sc); const sm = cyl(.1, .092, .05, red, 0, .05, 0, sc, 36); sph(.05, red, .01, .072, 0, sc, 1, .3, 1); nug.visible = sc.visible = false; // nothing shows until the cloche goes up
   music(null); shot([1.6, 1.9, 2.8], [0, 1.4, 0], 42); await say('zek', 'Deconstructed. Spherified. Aged nine seconds.', { char: ch }); sfx.choir(); await camTo([0, 1.75, 2.1], [0, 1.25, .3], 36, 2.4, ease.soft); for (let i = 0; i < 6; i++) { FX.emit(V(0, 1.1, .35), { n: 9, color: 0xffffff, speed: 1.1, life: 1.9, size: .5, grow: 2.4, glow: false, alpha: .4, up: .2 }); await wait(.06); } nug.visible = sc.visible = true; tween(.9, k => { clo.position.set(k * .5, .05 + k * 1.5, -k * .5); clo.rotation.z = -k * .8; }, ease.in); await wait(.9); clo.visible = false; sfx.slam(); C.pos.set(.35, 1.62, 1.35); C.look.set(0, 1.14, .35); G.ts = 1; pop('CHICKEN NUGGETS', '#ffcf4a'); await camTo([-.3, 1.5, 1.15], [0, 1.13, .35], 32, 2.6, ease.lin);
@@ -127,12 +127,50 @@ function cookGame(mg, done) {
 export async function laptopScene() {
   const s = newScene({ bg: 0xd8d0c0, amb: .42, env: .28, sun: .9, sunPos: [4, 8, 5], area: 7 }); kitchen(s); setBloom(.3, 1); const z = K.makeZek(); z.root.position.set(.2, .32, -1.05); z.pose('sit', true); s.add(z.root); cyl(.22, .22, .06, mat(0x6b3320), .2, .68, -1.05, s); cyl(.035, .035, .66, K.chrome(), .2, .34, -1.05, s); cyl(.25, .27, .03, K.chrome(), .2, .02, -1.05, s);
   const lap = grp(.2, 1.03, -.32, s); rbox(.72, .025, .48, .01, mat(0x9aa0a8, { metalness: .9, roughness: .3 }), 0, .012, 0, lap); const ld = grp(0, .02, .24, lap); ld.rotation.x = .32; rbox(.72, .46, .02, .008, mat(0x9aa0a8, { metalness: .9, roughness: .3 }), 0, .23, 0, ld); const lg = sign('Z', { w: .2, h: .2, size: 800, em: 1.6 }); lg.position.set(0, .24, .014); ld.add(lg); lamp(s, 0x8fd0ff, 1.2, .2, 1.35, -.45, 2); for (let i = 0; i < 4; i++) sph(.07, mat(0xd08a34, { roughness: 1 }), -.7 + i * .13, 1.08, -.1 + (i % 2) * .1, s, 1.2, .6, 1); cyl(.3, .24, .03, mat(0xffffff), -.5, 1.045, -.05, s);
-  onUpdate((dt, t) => { z.update(dt); z.joints.eR.rotation.z = Math.sin(t * 23) * .08; z.joints.eL.rotation.z = Math.sin(t * 19) * .08; }); music('code'); cine(true);
+  // The reverse angle sees the working face of the laptop. Echo the
+  // editor's branching route and palette on its screen before play starts.
+  const editor = tex(640, 360, g => {
+    g.fillStyle = '#0d131f'; g.fillRect(0, 0, 640, 360);
+    g.fillStyle = '#242e43'; g.fillRect(0, 0, 640, 36);
+    g.font = '17px monospace'; g.fillStyle = '#c3d6ff'; g.fillText('fish_apocalypse.gg', 24, 24);
+    const stops = [[62, 191], [207, 118], [207, 266], [364, 192], [547, 192]];
+    g.strokeStyle = '#6582a9'; g.lineWidth = 4;
+    for (const [a, b] of [[0,1],[0,2],[1,3],[2,3],[3,4]]) {
+      g.beginPath(); g.moveTo(...stops[a]); g.lineTo(...stops[b]); g.stroke();
+    }
+    g.font = 'bold 24px monospace'; g.textAlign = 'center';
+    stops.forEach(([x, y], i) => {
+      g.fillStyle = ['#ffcf4a','#5aa9ff','#ff6a64','#6aefaa','#819bff'][i];
+      g.beginPath(); g.arc(x, y, 31, 0, TAU); g.fill();
+      g.fillStyle = '#0a101c'; g.fillText('SADR!'[i], x, y + 8);
+    });
+  });
+  const screen = plane(.676, .4, new THREE.MeshBasicMaterial({ map: editor, toneMapped: false }), 0, .233, -.011, ld);
+  screen.rotation.y = Math.PI; screen.castShadow = false;
+  const keys = grp(0, .027, .06, lap), keycap = mat(0x242831);
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 13; j++)
+    box(.043, .005, .031, keycap, (j - 6) * .049, 0, (i - 2) * .038, keys);
+  box(.19, .005, .03, keycap, 0, 0, -.113, keys);
+  box(.21, .002, .105, mat(0x747d8d), 0, -.001, -.211, keys);
+  K.fuse(keys);
+  // Keep both hands on the keys instead of rotating the wrists in midair.
+  z.reach.L = { p: V(), w: 1 }; z.reach.R = { p: V(), w: 1 };
+  onUpdate((dt, t) => {
+    z.reach.L.p.set(.36 + .034 * Math.sin(8 * t), 1.145 + .018 * Math.sin(19 * t), -.36 + .027 * Math.sin(3 * t));
+    z.reach.R.p.set(.04 + .036 * Math.sin(6 * t), 1.145 + .018 * Math.sin(23 * t), -.34 + .031 * Math.cos(4 * t));
+    z.update(dt);
+  });
+  music('code'); cine(true);
   shot([1.85, 1.9, 2.65], [.25, 1.53, -.9], 44);
   fade(0, .45);
   await camTo([-1.2, 1.56, .95], [-1.06, 1.31, -.5], 38, 1.5);
-  sfx.buzz(); await say('zek', 'Coffee is still good.'); await camTo([1.5, 1.8, 1.6], [.1, 1.45, -.9], 40, 1.2); await say('zek', 'Now I ship my fishing game.', { char: z }); z.setFace('happy'); camTo([.75, 1.65, 1.1], [.2, 1.62, -1], 36, 4, ease.lin); await say('zek', 'Every level grows from a graph grammar.', { char: z }); z.setFace('w'); shot([.2, 2.1, -2.2], [.2, 1.3, .2], 40); await camTo([.2, 1.75, -1.0], [.2, 1.22, .2], 34, .9, ease.in);
-  const r = await minigame({ title: 'GRAPH GRAMMAR', how: 'Grow the level. Then fish it.', art: 'graph', fallback: { fish: 0, val: 0, n: 0 } }, grammarGame);
+  sfx.buzz(); await say('zek', 'Coffee is still good.'); await camTo([1.5, 1.8, 1.6], [.1, 1.45, -.9], 40, 1.2); await say('zek', 'Now I ship my fishing game.', { char: z }); z.setFace('happy'); camTo([.75, 1.65, 1.1], [.2, 1.62, -1], 36, 4, ease.lin); await say('zek', 'Every level grows from a graph grammar.', { char: z }); z.setFace('w');
+  // Cut to Zek's point of view, with his hands still in the foreground.
+  z.head.visible = false;
+  shot([.27, 1.86, -1.08], [.2, 1.24, -.06], 43);
+  await camTo([.2, 1.57, -.89], [.2, 1.27, -.015], 34, .95, ease.soft);
+  const r = await minigame({ title: 'GRAPH GRAMMAR', how: 'Click a glowing node, then pick a rule. Compile to fish. Steer with the mouse or arrow keys.', art: 'graph', fallback: { fish: 0, val: 0, n: 0 } }, grammarGame);
+  z.head.visible = true;
   G.stats.dev = `Shipped a ${r.n}-node level, caught ${r.fish} fish`; cine(true); shot([.75, 1.65, 1.1], [.2, 1.62, -1], 36); z.setFace('smug'); await say('zek', 'Ship it. Game of the year.', { char: z }); await say('zek', "It's darts night.", { char: z }); await fade(1, .5, '#000');
 }
 
@@ -141,7 +179,7 @@ const NT = { S: ['START', '#ffcf4a'], A: ['AREA', '#5aa9ff'], D: ['DANGER', '#ff
 const TM = { reef: ['REEF', '#2f8f7a', '🐟'], school: ['SCHOOL', '#2f7a9f', '🐠'], mines: ['MINES', '#7a2f2f', '💣'], wreck: ['WRECK', '#6a5a4a', '🛢️'], toxic: ['TOXIC', '#6a8f1f', '☢️'], chest: ['LOOT', '#a8842a', '🧰'], boss: ['LEVIATHAN', '#5a2a8a', '🐋'], dock: ['DOCK', '#54606f', '⚓'] };
 const RULES = { S: [['Voyage', ['dock', 'A', 'D', 'R', 'boss']], ['Deep run', ['dock', 'A', 'A', 'R', 'boss']], ['Gauntlet', ['dock', 'D', 'A', 'D', 'R', 'boss']]], A: [['Fishing ground', ['reef', 'school']], ['Risky water', ['reef', 'D']], ['Fork', ['reef', ['school', 'wreck'], 'school']]], D: [['Old minefield', ['mines']], ['Fallout', ['toxic', 'R']], ['Shipwreck', ['wreck', 'mines']]], R: [['Fat school', ['school', 'school']], ['Treasure', ['chest']], ['Hidden reef', ['reef', 'chest']]] };
 function grammarGame(mg, done) {
-  const W = 900, H = 540, { g, p } = panel(mg, W, H); let id = 0, N = [], E = [], sel = null, mode = 'edit', t = 0, depth = 0, msg = 'Tap the glow'; const node = (k, x, y, d = 0) => { const n = { id: id++, k, x, y, vx: 0, vy: 0, d, t: 0 }; N.push(n); return n; }; node('S', 280, 270); const isN = n => n.k in NT; const tx = (s, x, y, z, c = '#fff', f = 'Bungee', al = 'center') => { g.font = `${z}px ${f}`; g.textAlign = al; g.textBaseline = 'middle'; g.fillStyle = c; g.fillText(s, x, y); }, em = (e, x, y, z, r = 0, flip) => { g.save(); g.translate(x, y); g.rotate(r); if (flip) g.scale(-1, 1); g.font = `${z}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(e, 0, 0); g.restore(); };
+  const W = 900, H = 540, { g, p } = panel(mg, W, H); let id = 0, N = [], E = [], sel = null, mode = 'edit', t = 0, depth = 0, msg = 'Click a glowing node'; const node = (k, x, y, d = 0) => { const n = { id: id++, k, x, y, vx: 0, vy: 0, d, t: 0 }; N.push(n); return n; }; node('S', 280, 270); const isN = n => n.k in NT; const tx = (s, x, y, z, c = '#fff', f = 'Bungee', al = 'center') => { g.font = `${z}px ${f}`; g.textAlign = al; g.textBaseline = 'middle'; g.fillStyle = c; g.fillText(s, x, y); }, em = (e, x, y, z, r = 0, flip) => { g.save(); g.translate(x, y); g.rotate(r); if (flip) g.scale(-1, 1); g.font = `${z}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(e, 0, 0); g.restore(); };
   const rr2 = (x, y, w, h, c) => { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, w, h, 14); g.fill(); };
   const apply = (n, rule) => { // replace node n with the rule's right-hand side, rewiring edges
     const inn = E.filter(e => e[1] === n).map(e => e[0]), out = E.filter(e => e[0] === n).map(e => e[1]); E = E.filter(e => e[0] !== n && e[1] !== n); N = N.filter(q => q !== n); let prev = inn; const R = rule[1];

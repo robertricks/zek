@@ -699,7 +699,33 @@ if(vO.z<-2.142&&vO.z>-2.327&&vO.y>1.2&&abs(vO.x)<mix(.622,.565,(vO.z+2.335)/.2))
   }
   return g;
 }
-export function makeCar(color) { const g = grp(), p = mat(color, { roughness: .3, metalness: .4 }), gl = mat(0x0a0f16, { roughness: .1 }); rbox(1.8, .62, 4.2, .2, p, 0, .62, 0, g); rbox(1.5, .55, 2.1, .22, gl, 0, 1.12, -.2, g); for (const s of [-1, 1]) { for (const z of [1.3, -1.3]) { const w = cyl(.34, .34, .24, mat(0x0c0c0e), s * .82, .34, z, g); w.rotation.z = Math.PI / 2; } box(.3, .12, .05, glow(0xff1525, 2.5), s * .65, .75, -2.1, g); box(.3, .12, .05, glow(0xfff2cc, 2.5), s * .65, .68, 2.1, g); } return g; }
+export function makeCar(color) {
+  const g = grp(), p = mat(color, { roughness: .3, metalness: .4 });
+  p.name = 'Traffic paint';
+  const gl = mat(0x0a1521, { roughness: .13 }), tire = mat(0x101014), rim = mat(0x85909b, { metalness: .7 });
+  const tail = glow(0xff1525, 2.5), head = glow(0xfff2cc, 2.5);
+  rbox(1.8, .62, 4.2, .2, p, 0, .62, 0, g);
+  rbox(1.53, .55, 2.3, .21, gl, 0, 1.12, -.2, g);
+  rbox(1.37, .1, 1.65, .046, p, 0, 1.39, -.23, g);
+  box(1.4, .14, 3.58, tire, 0, .295, 0, g);
+  for (const z of [-1.3, 1.3]) box(1.66, .105, .15, rim, 0, .23, z, g);
+  box(.13, .1, 3.12, rim, .48, .205, -.18, g);
+  box(1.61, .11, .11, tire, 0, .52, -2.06, g);
+  box(.41, .13, .025, rim, 0, .69, -2.105, g);
+  box(1.2, .15, .03, tire, 0, .65, 2.09, g);
+  for (const side of [-1, 1]) {
+    for (const z of [1.3, -1.3]) {
+      cyl(.34, .34, .24, tire, side * .82, .34, z, g, 14).rotation.z = Math.PI / 2;
+      cyl(.19, .19, .03, rim, side * .94, .34, z, g, 12).rotation.z = Math.PI / 2;
+    }
+    box(.07, .48, .08, p, side * .745, 1.12, -.31, g);
+    box(.2, .115, .13, p, side * .89, 1.01, .65, g);
+    box(.34, .12, .05, tail, side * .65, .75, -2.09, g);
+    box(.31, .035, .05, tail, side * .65, .62, -2.09, g);
+    box(.3, .12, .05, head, side * .65, .68, 2.1, g);
+  }
+  return fuse(g);
+}
 export function makeJet({ env = 'high', shine = 1, lit = .02, boarding = false } = {}) { // long-range business jet: swept wings behind the name, T-tail, rear engines
   const g = grp(), envMap = shineEnv(env), EI = { envMap, envMapIntensity: shine, side: 2 }, wh = new THREE.MeshPhysicalMaterial({ color: 0xf1f3f6, roughness: .42, clearcoat: 1, clearcoatRoughness: .06, ...EI, envMapIntensity: .62 * shine }), gr = new THREE.MeshPhysicalMaterial({ color: 0x0f6a35, roughness: .4, metalness: .3, clearcoat: 1, clearcoatRoughness: .04, ...EI }), gl = new THREE.MeshPhysicalMaterial({ color: 0x06090e, roughness: .03, clearcoat: 1, emissive: 0x5f9fc0, emissiveIntensity: lit * .1, ...EI, envMapIntensity: 1.25 * shine }), wg = new THREE.MeshPhysicalMaterial({ color: 0x0a0c10, roughness: .06, clearcoat: 1, emissive: 0xffc98a, emissiveIntensity: lit, ...EI }), al = mat(0xc3c9d0, { metalness: 1, roughness: .2, ...EI }), sm = mat(0x9aa1aa, { roughness: .6, side: 2 });
   const R = mono([[-8.6, .1], [-7.6, .36], [-6, .74], [-4.6, .99], [-3, 1.1], [0, 1.12], [4, 1.12], [5, 1.085], [5.7, .985], [6.3, .84], [6.9, .645], [7.4, .455], [7.75, .285], [7.93, .15], [8, .03]]), Y = z => (z > 5 ? -.3 * ((z - 5) / 3) ** 2 - .06 * sstep(6.1, 6.9, z) : z < -3.5 ? .5 * ((-3.5 - z) / 5.1) ** 1.8 : 0), S = (z, a, o = 0) => [Math.sin(a) * (R(z) + o), Math.cos(a) * (R(z) + o) + Y(z), z];
