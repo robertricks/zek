@@ -158,7 +158,7 @@ function wingTrails(parent,H) {
     if(!show) return;
     material.opacity=.59*Math.min(1,age/.55)*(1-H.form/.32);
     for(const {a,tip,last,pos,path} of ribbons) {
-      a.wing.localToWorld(tip.set(a.s*9.39,1.24,-1.5));
+      a.wing.localToWorld(tip.set(a.s*9.23,.21,-5.8));
       if(!age) { last.copy(tip); for(const p of path) p.copy(tip); }
       for(let t=interval-acc;t<=dt;t+=interval) {
         const point=path.pop();
@@ -194,7 +194,7 @@ export function makeDogfight(s, J, fly) {
   const tm = new THREE.MeshBasicMaterial({ color: 0xffd86a, transparent: true, opacity: .95, blending: THREE.AdditiveBlending, depthWrite: false }); tm.color.multiplyScalar(2); const tg = new THREE.BoxGeometry(.075, .075, 4.2), TR = [...Array(16)].map(() => { const o = new THREE.Mesh(tg, tm); o.visible = false; all.add(o); return { o, k: 1, a: V(), b: V(), d: 1 }; });
   const CN = 40, cs = new THREE.InstancedMesh(new THREE.CylinderGeometry(.022, .022, .13, 8), mat(0xe0a83a, { metalness: 1, roughness: .25 }), CN), CA = [...Array(CN)].map(() => ({ p: V(0, -999, 0), v: V(), r: 0 })), mx = new THREE.Matrix4(), qu = new THREE.Quaternion(), eu = new THREE.Euler(), one = V(1, 1, 1), look = new THREE.Object3D(), tmp = V(), dir = V(); cs.frustumCulled = false; all.add(cs); let ci = 0, ti = 0, chi = 0;
   s.userData.dog = { E, RK, T };
-  const debris=shrapnel(all), wake = slipstream(all), H = makeHeadwinds(), B = { a: 0, y: 0, radius:50 };
+  const debris=shrapnel(all), wake = slipstream(all), H = makeHeadwinds(), B = { a: 0, y: 0, radius:90 };
   const trails=wingTrails(all,H);
   const BT = [126,126,258,14,14,14].map((max,part) => ({
     part, p: V(), hp: 0, max, size: [3.5,3.5,2.85,3,2.3,2.3][part], st:'off'
@@ -205,13 +205,18 @@ export function makeDogfight(s, J, fly) {
     all.add(gun.line);
   }
   const missile = warhead(), missiles = Array.from({length:9}, () => {
-    const o=missile.clone(); o.scale.setScalar(2.3); o.visible=false; all.add(o);
+    const o=missile.clone(); o.scale.setScalar(1.62); o.visible=false; all.add(o);
     return { o, on:false, hp:2, p:V(), q:V(), d:V(), v:0, t:0 };
   });
+  const spine=H.beam.clone();
+  spine.material=new THREE.MeshBasicMaterial({color:0xffeacf,transparent:true,
+    depthWrite:false,blending:THREE.AdditiveBlending});
+  spine.scale.set(.42,.42,1); spine.visible=true;
+  H.beam.add(spine);
   H.root.visible=false; all.add(H.root,H.beam);
   const place = () => {
     H.root.position.set(Math.sin(B.a)*B.radius,
-      B.y+4.9*H.form+Math.sin(t0.t*1.2)*1.2,Math.cos(B.a)*B.radius);
+      B.y+1.1+4.9*H.form+Math.sin(t0.t*1.2)*1.2,Math.cos(B.a)*B.radius);
     H.root.rotation.y=B.a+Math.PI;
   };
 
@@ -341,7 +346,7 @@ export function makeDogfight(s, J, fly) {
   let vy = 0, vp = .1; const fwd = V(), piv = V();
   const view = () => { piv.set(0, 1.1 + J.position.y, 1.62 * J.scale.z); fwd.set(Math.sin(vy) * Math.cos(vp), Math.sin(vp), Math.cos(vy) * Math.cos(vp)); C.pos.set(piv.x - Math.sin(vy) * 4.9, piv.y + 2.25, piv.z - Math.cos(vy) * 4.9); C.look.copy(C.pos).addScaledVector(fwd, 20); C.fov = 54; };
   const play = big => minigame(big ? { title: 'HEADWINDS', how: 'Shoot turbines and the reactor. Bank with A / D to dodge gusts and railguns. Tap Shift to reflect missiles or block a strike.', art: 'headwinds', fallback: { k: 0, rolls: 0 } } : { title: 'GATLING GUN', how: 'Aim. Hold to fire. Push the edge to spin around.', art: 'gun', fallback: { k: 0, rolls: 0 } }, (mg, done) => {
-    const MS = big ? missiles : RK; s.userData.dog = { E: big ? BT : E, RK: MS, T, battle: big ? B : null };
+    const MS = big ? missiles : RK; s.userData.dog = { E: big ? BT : E, RK: MS, T, battle: big ? B : null, armor: big ? H.plates : null };
     const box = mg.ui(big ? '<div>Zek Force One</div><div class="meter"><i style="width:100%"></i></div><div class="form">01  /  INTERCEPTOR</div><div class="meter"><i id="bh" style="width:100%;background:#ff6a13"></i></div><div id="nn">Destroy both turbines</div><div class="telegraph"><i></i></div><div class="counter"></div>' : '<div>Zek Force One</div><div class="meter"><i style="width:100%"></i></div><div id="nn">12 terrorist planes</div><div id="pc" style="font-size:.8em;opacity:.85">Shoot the parachutes too</div>', 'topbox combat pass'), hud = mg.ui('<canvas></canvas>', 'pass').firstChild, c = hud.getContext('2d'); hud.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none';
     const yell = (t, c) => { pop(t, c, mg); }; let hot = 0, cut = 0, hp = 100, k = 0, rolls = 0, cool = 0, wave = 0, atk = 3.6, over = 0, roll = 0, heat = 0, mark = 0, beep = 0, hurt = 0; const aim = V(0, 0, 60), ray = V();
     let pilotFocus = 0;
@@ -368,7 +373,7 @@ export function makeDogfight(s, J, fly) {
     const jet = V(0,.4,4);
     const label = box.querySelector('#nn');
     const say2 = t => { if (label.textContent !== t) label.textContent = t; };
-    Object.assign(B, { a:0, to:0, y:0, act:'patrol', t:0, n:0, fired:false, seq:0, two:false,
+    Object.assign(B, { a:0, to:0, heading:0, y:0, act:'patrol', t:0, n:0, fired:false, seq:0, two:false,
       form:0, flight:0, lane:0, lateral:0, bank:0, broken:0, gust:null, lastSide:0, die:0, gone:false, shield:0, cooldown:0, held:false, bonus:0 });
     if (big) {
       C.fn=null;
@@ -384,13 +389,14 @@ export function makeDogfight(s, J, fly) {
       if (B.gust) { B.gust=null; wake(0,BT,0,0,false); }
       if(B.act==='crossfire') clearRails();
       B.act=name; B.t=0; B.n=0; B.fired=false;
-      H.charge=0; H.beam.visible=false;
+      H.beam.visible=false;
       BT[3].st='off';
       if (B.two) BT[2].st='off';
     };
     const opening = (seconds, counter=false) => {
       setAction('open');
       B.window=seconds;
+      B.recoil=H.strike; B.lift=H.windup;
       BT[2].st='fly';
       say2('Fire at the reactor');
       if (counter) {
@@ -401,6 +407,12 @@ export function makeDogfight(s, J, fly) {
       sfx.clamp();
     };
     const breaks=[.24,.47,.68,.85];
+    function shear(panel) {
+      const {index,sign}=panel.userData.armor;
+      debris.eject(H.release(index),-sign);
+      B.broken++;
+      sfx.crack(); shake(.14);
+    }
     function impact(b,p) {
       const loss=1-b.hp/b.max;
       H.hit(b.part,loss);
@@ -413,9 +425,8 @@ export function makeDogfight(s, J, fly) {
         }
       }
       while(b.part===2 && B.broken<breaks.length && loss>=breaks[B.broken]) {
-        const i=B.broken++;
-        debris.eject(H.release(i),i%2?1:-1);
-        sfx.crack(); shake(.14);
+        const intact=H.plates.filter(p=>!p.userData.free);
+        shear(intact.sort((a,b)=>b.userData.armor.hits-a.userData.armor.hits)[0]);
       }
     }
     const wreck = b => {
@@ -432,7 +443,7 @@ export function makeDogfight(s, J, fly) {
         yell('DISARMED  ×2','#70ffbb');
         return;
       }
-      if (i===3) return opening(3.6,true);
+      if (i===3) return opening(2.85,true);
       if (i<2) {
         H.wreck(i);
         if (BT[1-i].st==='fly') {
@@ -455,10 +466,13 @@ export function makeDogfight(s, J, fly) {
       while (B.n<count && B.t>.55+B.n*.38) {
         const r=MS.find(q=>!q.on), n=B.n++;
         if (!r) continue;
-        r.on=r.o.visible=true; r.hp=2; r.t=0; r.v=6;
+        r.on=r.o.visible=true; r.hp=2; r.t=0; r.v=23; r.smoke=0;
         H.launch(n,r.p); r.o.position.copy(r.p);
-        r.d.set((n%2?1:-1)*13, 7+(n%3)*5, -1);
-        r.q.set(0,.4,2);
+        r.d.subVectors(jet,r.p).normalize();
+        r.d.x+=(n%2?1:-1)*.82;
+        r.d.y+=.32+(n%3)*.19;
+        r.d.normalize();
+        r.o.lookAt(tmp.copy(r.p).add(r.d));
         sfx.rocket();
       }
     };
@@ -499,7 +513,7 @@ export function makeDogfight(s, J, fly) {
       }
       if (wind.t>wind.duration+.38) {
         B.gust=null;
-        if (B.two) opening(3.2,wind.cleared);
+        if (B.two) opening(2.1,wind.cleared);
         else say2(BT[0].st==='fly' && BT[1].st==='fly'?'Destroy both turbines':'Destroy the last turbine');
       }
     };
@@ -510,6 +524,34 @@ export function makeDogfight(s, J, fly) {
       say2(side>0?'Bank left  /  A':'Bank right  /  D');
       sfx.jet();
     };
+    // Launch clear of the hardpoint, then converge on the jet. Use
+    // the actual velocity for both the seeker orientation and the plume.
+    function pursue(r,dt) {
+      r.t+=dt;
+      const delta=dir.subVectors(jet,r.p), range=delta.length();
+      if(range<1.9) {
+        drop(r); B.leaked=true;
+        ouch(18,r.p);
+        return range;
+      }
+      r.v=damp(r.v,B.two?40:35,2.25,dt);
+      if(range>12) {
+        const steering=1-Math.exp(-dt*(1+3*ease.soft(clamp((r.t-.25)/.68,0,1))));
+        r.d.lerp(delta.normalize(),steering).normalize();
+      }
+      r.p.addScaledVector(r.d,r.v*dt);
+      r.o.position.copy(r.p);
+      r.o.lookAt(tmp.copy(r.p).add(r.d));
+      if(r.p.z<0 || r.t>5.6) drop(r);
+      r.smoke-=dt;
+      while(r.smoke<=0) {
+        tmp.copy(r.p).addScaledVector(r.d,-5+r.smoke*r.v);
+        FX.emit(tmp,{n:1,color:0xeff5ff,speed:.31,life:.87,size:1.16,grow:1.6,glow:false,alpha:.64});
+        FX.emit(tmp,{n:1,color:0xff7a14,speed:.24,life:.15,size:1.52});
+        r.smoke+=.024;
+      }
+      return range;
+    }
     function reflect(r) {
       if(r.returning) return;
       r.returning=true;
@@ -609,6 +651,8 @@ export function makeDogfight(s, J, fly) {
         H.death=clamp(B.die/2.7,0,1);
         H.lean=damp(H.lean,.68,1,dt);
         H.strike=damp(H.strike,0,6,dt);
+        H.windup=damp(H.windup,0,5,dt);
+        H.charge=damp(H.charge,0,4,dt);
         H.open=damp(H.open,1,5,dt);
         B.y-=dt*B.die*2.2;
         while(B.n<failures.length && B.die>=failures[B.n]) {
@@ -641,10 +685,16 @@ export function makeDogfight(s, J, fly) {
         const t=B.flight-.85*(u-.5*u*u);
         const settle=B.act==='transform' ? ease.soft(Math.min((B.t+dt)/1.85,1)) : 0;
         const weight=1-settle;
-        B.a=.43*Math.sin(t*.8)*weight;
-        B.radius=50+weight*(6.6*Math.sin(t*1.03)+2.5*Math.sin(t*1.63));
-        B.y=(2.6*Math.sin(t*1.63)+2.15*ease.soft(u))*weight;
-        H.lean=-.37*Math.cos(t*.8)*weight*ease.soft(u);
+        // Keep the heading tangent to the crossing pass. Bank into each
+        // reversal, climbing on the outbound leg and diving back in.
+        const run=t*.74, bank=Math.sin(run), turn=Math.cos(run);
+        const throttle=ease.soft(u)*weight;
+        B.a=.265*bank*weight;
+        B.radius=65+weight*(25-10*Math.sin(t*1.13)-4*Math.sin(t*.7));
+        B.y=(4.3+5*Math.sin(t*1.18))*throttle;
+        H.lean=-.84*bank*throttle;
+        H.yaw=-.78*turn*throttle;
+        H.pitch=.22+.14*throttle*Math.sin(t*1.18-.55);
         H.railPower=damp(H.railPower,B.act==='crossfire' && !B.fired ? 1 : 0,6,dt);
         H.volley=damp(H.volley,0,9,dt);
       }
@@ -690,19 +740,30 @@ export function makeDogfight(s, J, fly) {
         }
         return;
       }
-      if (B.act!=='punch') H.strike=Math.max(0,H.strike-3.3*dt);
+      H.target.set(jet.x,jet.y+1.85,jet.z);
+      if(B.act==='open'){
+        H.strike=B.recoil*(1-ease.soft(clamp(t/.52,0,1)));
+        H.windup=B.lift*(1-ease.soft(clamp(t/.72,0,1)));
+      }
+      if(B.act!=='beam') H.charge=damp(H.charge,0,5.2,dt);
       H.open=damp(H.open,['open','beam'].includes(B.act)?1:0,10,dt);
-      B.a=damp(B.a,B.to,1.7,dt);
-      H.lean=damp(H.lean,(B.to-B.a)*.3,8,dt);
+      // Accelerate into a sidestep instead of changing velocity on the
+      // action boundary. Carry the bank into the next recovery.
+      B.heading=damp(B.heading,B.to,4.1,dt);
+      B.a=damp(B.a,B.heading,2.65,dt);
+      H.lean=damp(H.lean,(B.heading-B.a)*.8,6,dt);
+      // Continuous hover and surge across action boundaries.
+      B.radius=damp(B.radius,65+3.2*Math.sin(H.clock*1.56)-H.strike*7+H.windup*2,3.5,dt);
+      B.y=damp(B.y,1.8*Math.sin(H.clock*1.43)+H.windup*3-H.strike*4,4.1,dt);
       if (B.act==='open') {
         if (t<B.window) return;
         B.to=(B.seq%2?1:-1)*.28;
         B.bonus=0;
-        const action=['punch','gust','beam','salvo','beam','gust'][B.seq++%6];
+        const action=['punch','gust','beam','salvo','punch','beam'][B.seq++%6];
         setAction(action); B.leaked=false;
         if (action==='gust') { gust(); return; }
         if (action==='punch') {
-          H.hand=1-H.hand;
+          B.combo=false; H.hand=1-H.hand;
           BT[3].st='fly'; BT[3].hp=BT[3].max;
           say2('Break the fist or block'); sfx.mech();
         } else if (action==='beam') {
@@ -711,7 +772,12 @@ export function makeDogfight(s, J, fly) {
         } else { say2('Intercept the missiles'); sfx.lock(); }
         return;
       }
-      if (B.act==='gust') return;
+      if (B.act==='gust') {
+        // Fire a staggered pair across the safe lane. The missiles arrive
+        // just as the reactor opens, so the player can return them.
+        salvo(2);
+        return;
+      }
       if (B.act==='salvo') {
         salvo(6);
         if (t>4.65 || (B.n===6 && !MS.some(r=>r.on))) opening(3.1,!B.leaked && !MS.some(r=>r.on));
@@ -719,27 +785,48 @@ export function makeDogfight(s, J, fly) {
       }
       const punch=B.act==='punch', duration=punch?2.42:2.95;
       if (punch) {
-        H.strike=.17*clamp(t/.5,0,1)+.83*clamp((t-1.68)/.74,0,1)**2;
-        if (t>duration) H.strike=Math.max(0,1-(t-duration)*2.5);
+        const smooth=(a,b)=>ease.soft(clamp((t-a)/(b-a),0,1));
+        H.windup=smooth(B.combo?1.04:0,B.combo?1.76:1.1)*(1-smooth(duration+.11,duration+.65));
+        H.strike=smooth(duration-.58,duration)*(1-smooth(duration+.09,duration+.56));
+        if (!B.n && t>duration-.42) { B.n++; sfx.whoosh(); }
       } else {
-        H.charge=clamp(t/duration,0,1);
+        H.charge=ease.soft(clamp(t/duration,0,1))*(1-ease.soft(clamp((t-duration-.19)/.46,0,1)));
         if (B.stag<=0 && !B.fired) return opening(2.7,true);
       }
       if (t>=duration && !B.fired) {
         B.fired=true; BT[3].st=BT[2].st='off';
+        if(punch) {
+          const slam=jet.clone().add(V(0,1.5,3.6));
+          debris.spark(slam,42);
+          FX.emit(slam,{n:1,color:B.shield?0x69faff:0xffbd55,life:.23,size:8,grow:1.65});
+          sfx.slam(); shake(.34); hitstop(.07,.1);
+        }
         if (B.shield) {
           FX.boom(jet.clone().add(V(0,2,3)),1.5);
-          sfx.bull(); return opening(3.5,true);
+          sfx.bull(); return opening(2.7,true);
         }
-        ouch(punch?23:32,jet.clone().add(V(0,1,1)));
-        if (!punch) { H.beam.visible=true; sfx.beam(); }
+        ouch(punch?(B.combo?32:26):43,jet.clone().add(V(0,1,1)));
+        if (!punch) {
+          H.beam.visible=true;
+          sfx.beam(); sfx.hull(); shake(.31);
+          debris.spark(jet,38);
+        }
       }
       if (H.beam.visible) {
-        const q=BT[2].p,w=Math.max(.01,1.25-(t-duration)*2);
+        const q=BT[2].p,w=Math.max(.01,1.45-(t-duration)*2.3);
+        H.beam.material.opacity=.63+.16*Math.cos(t*46);
+        if(Math.random()<dt*48) FX.emit(q,{n:4,color:0xffdc6b,speed:13,size:.68,life:.27});
         H.beam.position.copy(q).add(jet).multiplyScalar(.5);
         H.beam.lookAt(jet); H.beam.scale.set(w,w,q.distanceTo(jet));
       }
-      if (t>duration+.65) opening(2.6);
+      if (t>duration+.65) {
+        if(punch && !B.combo){
+          setAction('punch');
+          B.combo=true; B.t=1.04;
+          H.hand=1-H.hand; BT[3].hp=BT[3].max; BT[3].st='fly';
+          say2('Follow-up  /  block'); sfx.clamp();
+        } else opening(2.6);
+      }
     };
     const next = () => { wave++; if (wave === 1) { yell('MORE OF THEM', '#ff6a4a'); sfx.alarm(); const b = vy; send([[5, b - .5, 44, 7], [6, b + .45, 52, 11], [7, b + 1.9, 46, 5], [8, b - 2.2, 48, 9]]); } else if (wave === 2) { yell('THEIR LEADER', '#ff3b2a'); sfx.alarm(); const b = vy; send([[11, b + .1, 46, 9], [9, b - 1.3, 44, 6], [10, b + 1.4, 48, 8]]); } else if (!over) { over = 3.2; tween(.35, q => { G.ts = lerp(.35, 1, q); }, ease.lin, true); yell('SKY IS CLEAR', '#3dff8b'); sfx.fanfare(); } };
     mg.update(dt => {
@@ -751,16 +838,16 @@ export function makeDogfight(s, J, fly) {
         think(dt);
         // Track the flight path, leaving the entire screen for targeting.
         const arc=changing ? Math.sin(Math.PI*B.form) ** 2 : 0;
-        vy=damp(vy,B.a-J.position.x/56,changing?5:2.8,dt);
-        vp=damp(vp, .07+B.y*.016,4,dt);
+        vy=damp(vy,B.a-J.position.x/B.radius,changing?5:2.8,dt);
+        vp=damp(vp,.062+B.y/B.radius*.71,4,dt);
         view();
         C.pos.x+=J.position.x; C.look.x+=J.position.x;
-        C.pos.y+=H.form*.78;
-        C.look.y+=H.form*.52;
+        C.pos.y+=H.form*.68;
+        C.look.y+=H.form*.42;
         // The airframe completes a full turn, the gunner horizon only rocks.
         C.roll=.2*B.bank+.082*Math.sin(fly.roll-B.bank);
         if (changing) {
-          C.pos.x+=arc*17; C.pos.y+=arc*6; C.pos.z+=arc*14;
+          C.pos.x+=arc*21; C.pos.y+=arc*9; C.pos.z+=arc*17;
           // Ease the aim as well as the dolly at both ends of the shot.
           C.look.lerp(tmp.set(H.root.position.x,7+B.y+4.9*H.form,H.root.position.z),arc);
           C.fov=54-arc*2;
@@ -773,13 +860,31 @@ export function makeDogfight(s, J, fly) {
         const u = q.o.userData;
         if (u.cut ? u.t < fallWindow : u.t > .35) test(q.p, u.cut ? 2.5 : 3.2, q);
       } }; scan(); if (!best && COARSE && on) { const r0 = ray.clone(); ray.set(nx, f.ny, .5).unproject(cam).sub(cam.position).normalize(); scan(); if (!best) ray.copy(r0); } // touching the plane itself counts too
-      let plate = false; if (big && !best && H.root.visible) { tmp.copy(H.root.position); tmp.y += 5; tmp.sub(cam.position); const d = tmp.length(); plate = Math.acos(clamp(tmp.dot(ray) / d, -1, 1)) < 9 / d; }
-      aim.copy(best ? best.p : tmp.copy(cam.position).addScaledVector(ray, plate ? 49 : 70));
+      aim.copy(best ? best.p : tmp.copy(cam.position).addScaledVector(ray,big ? B.radius : 70));
       const m = T.P.getWorldPosition(V()), ax = aim.x - m.x, az = aim.z - m.z, want = Math.atan2(ax, az), dy = Math.atan2(Math.sin(want - T.yaw), Math.cos(want - T.yaw)); T.yaw += dy * (1 - Math.exp(-16 * dt)); T.pitch = damp(T.pitch, clamp(Math.atan2(aim.y - m.y, Math.hypot(ax, az)), -.25, .8), 16, dt);
       T.spin = damp(T.spin, down ? 46 : 5, down ? 9 : 2.5, dt); pilotFocus -= dt;
       cool = down && T.spin > 24 && !roll ? cool - dt : Math.max(0, cool - dt);
       mark = Math.max(0, mark - dt * 6); if (hot && (!down || roll)) { hot = 0; firing?.(); firing = null; sfx.gatTail(); }
-      if (down && T.spin > 24 && !roll) while (cool <= 0) { cool = Math.max(cool + shotInterval, 0); const rg = best && best.chute ? best.o.userData.rag : null, to = rg ? rg.target(cam.position, ray).add(V(rand(-.12, .12), rand(-.12, .12), 0)) : aim.clone().add(V(rand(-.5, .5), rand(-.5, .5), rand(-.5, .5))); fire(to); firing ??= startBurst(); hot = 1; C.shake = Math.max(C.shake, .048); if (plate && ti % 2) { FX.emit(to, { n: 3, color: [0xfff2c0, 0xffb03a], speed: 12, life: .25, size: .4, g: 9 }); if (ti % 4 === 1) sfx.ping(side(to)); } if (ti % 4 === 0) FX.emit(T.muzzle(), { n: 1, color: 0xb9b4ac, speed: .5, life: .45, size: .35, grow: 3, glow: false, alpha: .3, dir: V(0, .5, -9) });
+      if (down && T.spin > 24 && !roll) while (cool <= 0) {
+        cool = Math.max(cool + shotInterval, 0);
+        const rg=best?.chute ? best.o.userData.rag : null;
+        const contact=big && (!best || best.part!==undefined) && H.root.visible
+          ? H.scar(cam.position,ray) : null;
+        const to=contact?.point ?? (rg ? rg.target(cam.position,ray).add(V(rand(-.12,.12),rand(-.12,.12),0))
+          : aim.clone().add(V(rand(-.5,.5),rand(-.5,.5),rand(-.5,.5))));
+        fire(to); firing ??= startBurst(); hot=1; C.shake=Math.max(C.shake,.048);
+        const panel=contact?.panel;
+        if(panel && B.two && panel.userData.armor.index!==undefined && panel.userData.armor.hits>=16) {
+          shear(panel);
+          B.bonus=2.2;
+          yell('ARMOR STRIPPED  ×2','#70ffbb');
+        }
+        if(contact && !best){
+          debris.spark(to,4);
+          mark=.6;
+          if(ti%3===0) sfx.ping(side(to));
+        }
+        if (ti % 4 === 0) FX.emit(T.muzzle(), { n: 1, color: 0xb9b4ac, speed: .5, life: .45, size: .35, grow: 3, glow: false, alpha: .3, dir: V(0, .5, -9) });
         if (best) {
           const damage=best.part<3 && B.bonus>0 ? 2 : 1;
           best.hp=Math.max(0,best.hp-damage);
@@ -800,8 +905,9 @@ export function makeDogfight(s, J, fly) {
       let near = 99; for (const r of MS) if (r.on) {
         if (big && B.shield && r.p.distanceTo(jet)<26) reflect(r);
         if (r.returning) { returnFire(r,dt); continue; }
-        r.t += dt; r.v = damp(r.v, 19, 1.4, dt); tmp.copy(r.q).add(J.position).sub(r.p); const d = tmp.length(); near = Math.min(near, d); tmp.normalize(); r.p.addScaledVector(tmp, r.v * dt); if (r.d) { r.p.addScaledVector(r.d, dt); r.d.multiplyScalar(Math.exp(-1.7 * dt)); } r.o.position.copy(r.p); r.o.position.y += Math.sin(r.t * 7) * .25; r.o.lookAt(look.position.copy(r.p).add(tmp)); FX.emit(r.p.clone().addScaledVector(tmp, -1.4), { n: 1, color: 0xd8d8d8, speed: .4, life: 1.1, size: .9, grow: 2, glow: false, alpha: .55 }); FX.emit(r.p.clone().addScaledVector(tmp, -1.2), { n: 1, color: 0xffa03a, speed: .5, life: .18, size: 1 });
-        if (d < 1.7) { drop(r); if (big && B.shield) { FX.boom(r.p,1); sfx.ping(); } else { if (big) B.leaked=true; ouch(15, r.p); } } }
+        if (big) { near=Math.min(near,pursue(r,dt)); continue; }
+        r.t += dt; r.v = damp(r.v, 19, 1.4, dt); tmp.copy(r.q).add(J.position).sub(r.p); const d = tmp.length(); near = Math.min(near, d); tmp.normalize(); r.p.addScaledVector(tmp, r.v * dt); r.o.position.copy(r.p); r.o.lookAt(look.position.copy(r.p).add(tmp)); FX.emit(r.p.clone().addScaledVector(tmp, -1.4), { n: 1, color: 0xd8d8d8, speed: .4, life: 1.1, size: .9, grow: 2, glow: false, alpha: .55 }); FX.emit(r.p.clone().addScaledVector(tmp, -1.2), { n: 1, color: 0xffa03a, speed: .5, life: .18, size: 1 });
+        if (d < 1.7) { drop(r); ouch(15,r.p); } }
       if (near < 30 && (beep -= dt) <= 0) { beep = lerp(.09, .3, near / 30); sfx.beep(); } if (roll) { roll += dt / 1.25; fly.roll = (big ? B.bank : 0) + ease.inOut(Math.min(1, roll)) * TAU; if (roll >= 1) { roll = 0; fly.roll = big ? B.bank : 0; } } hurt = Math.max(0, hurt - dt * 2.2);
       const bar = box.querySelector('i'); bar.style.width = hp + '%'; bar.style.background = hp < 40 ? '#ff4b3a' : ''; if (big) box.querySelector('#bh').style.width = Math.max(0, ((BT[0].st === 'fly' ? BT[0].hp : 0) + (BT[1].st === 'fly' ? BT[1].hp : 0) + (B.die ? 0 : B.two ? BT[2].hp : BT[2].max)) / (BT[0].max * 2 + BT[2].max) * 100) + '%'; if (!big && !over && !live().length) next(); if (over && (over -= dt) <= 0) { done({ k, rolls, cut, win: big }); return; }
       if (big) {
@@ -880,9 +986,9 @@ export function makeDogfight(s, J, fly) {
     });
   });
   async function arrive() { // out of the clouds, straight up in front of the nose
-    C.fn = null; fly.roll = 0; T.yaw = 0; T.pitch = .1; T.spin = 6; T.flash = 0; cine(true); music('headwinds'); sfx.alarm(); B.a = 0; B.y = -78; H.root.visible = true; shot([-7, 4.5, -22], [0, 2, 10], 58); const cm = camTo([5, 5.5, -25], [0, 7, 34], 62, 3.6, ease.soft); sfx.mech(); const up = tween(3.6, k => { B.y = lerp(-78, 0, k); if (k < .8) { shake(.05); FX.emit(V(rand(-14, 14), rand(-14, -9), 50 + rand(-6, 6)), { n: 2, color: 0xffffff, speed: 5, up: 8, life: 1.6, size: 6, grow: 1.8, glow: false, alpha: .5 }); } }, ease.out);
+    C.fn = null; fly.roll = 0; T.yaw = 0; T.pitch = .1; T.spin = 6; T.flash = 0; cine(true); music('headwinds'); sfx.alarm(); B.a = 0; B.y = -78; H.root.visible = true; shot([-7, 4.5, -22], [0, 2, 10], 58); const cm = camTo([5, 5.5, -25], [0, 7, 34], 62, 3.6, ease.soft); sfx.mech(); const up = tween(3.6, k => { B.y = lerp(-78, 0, k); if (k < .8) { shake(.05); FX.emit(V(rand(-14, 14), rand(-14, -9), B.radius + rand(-6, 6)), { n: 2, color: 0xffffff, speed: 5, up: 8, life: 1.6, size: 6, grow: 1.8, glow: false, alpha: .5 }); } }, ease.out);
     await say('pilot', 'Sir, we\'re facing some serious headwinds!', { shout: true }); await Promise.all([up, cm]); sfx.blast(1.2); await reveal(asChar(H.root, 3.9, 0), 'HEADWINDS', 'Adverse market conditions', '#ff4656', { dist: 41, side: -.48, up: 7, ty: 2 });
-    sfx.mech(); shot([-11, 11, 22], [0, 7, 50], 46); camTo([-6, 9, 24], [0, 7, 50], 42, 3, ease.lin); await say('headwinds', 'YOUR PORTFOLIO IS ABOUT TO CRASH.', { shout: true }); shot([2.9, 2.55, 6.6], [0, 1.95, 2.3], 38); T.z.setFace('smug'); await say('zek', 'Good thing I bought puts.', { char: T.z }); T.spin = 30; sfx.spin(); vy = 0; vp = .1;
+    sfx.mech(); shot([-49, 26, 47], [0, 7, 90], 46); camTo([-37, 21, 46], [0, 7, 90], 42, 3, ease.soft); await say('headwinds', 'YOUR PORTFOLIO IS ABOUT TO CRASH.', { shout: true }); shot([2.9, 2.55, 6.6], [0, 1.95, 2.3], 38); T.z.setFace('smug'); await say('zek', 'Good thing I bought puts.', { char: T.z }); T.spin = 30; sfx.spin(); vy = 0; vp = .1;
   }
   const tidy = () => { C.fn = null; fly.roll = 0; T.spin = 8; T.flash = 0; E.forEach(e => { e.st = 'off'; e.o.visible = false; }); [...RK, ...missiles].forEach(drop); CH.forEach(c => { c.visible = c.userData.man.visible = false; }); TR.forEach(q => { q.k = 1; q.o.visible = false; }); };
   async function run(bossOnly=false) {

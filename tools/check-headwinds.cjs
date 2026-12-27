@@ -58,8 +58,12 @@ async function test() {
     await start();
     const result = await page.evaluate(async () => {
       const { G, C, step, draw, toScreen } = await import('./core.js');
-      const { battle:b, E:targets, RK } = G.scene.userData.dog;
+      const { battle:b, E:targets, RK, armor } = G.scene.userData.dog;
       const events = new Set();
+      const original = [];
+      armor[1].traverse(o=>{
+        if(o.isMesh) original.push([o.geometry.attributes.position,o.geometry.attributes.position.array.slice()]);
+      });
       let returned = false, lastForm = 0;
       for (let frame=0; frame<3600 && G.mgDone; frame++) {
         if (b.form < lastForm) throw Error('Transformation reversed');
@@ -76,13 +80,30 @@ async function test() {
         if (b.locked) G.keys.add(b.lockLane>=0?'KeyD':'KeyA');
         if (b.act==='crossfire' && b.fired && Math.abs(b.lane-b.lockLane)>.53 && b.bonus>0) events.add('dodge');
         if (!targets[4].hp) events.add('disarm');
-        if (b.act==='punch' && b.t>2) G.keys.add('ShiftRight');
-        if (b.two && b.bonus>0) events.add('counter');
+        if (b.act==='punch' && b.combo && b.t>2) {
+          events.add('follow-up');
+          G.keys.add('ShiftRight');
+        }
+        if (events.has('follow-up') && b.act==='open' && b.bonus>2.6) events.add('counter');
+        const focus=b.two && !b.seq && !armor[1].userData.free;
+        const hits=armor[1].userData.armor.hits;
+        if (b.two && !b.seq && hits>4 && hits<16) {
+          if (armor.some((panel,i)=>i!==1 && panel.userData.armor.hits)) throw Error('Damage crossed panels');
+          if (armor[1].userData.free) throw Error('Early plate release');
+          const bent=original.some(([v,start])=>v.array.some((x,i)=>i%3===2 && x-start[i]>.04));
+          if (!bent) throw Error('Undamaged shoulder geometry');
+          events.add('dent');
+        }
+        if(b.two && !b.seq && hits===16 && armor[1].userData.free) events.add('shear');
+        for(const m of RK) if(m.on && !m.returning && m.t>.05){
+          if(m.o.getWorldDirection(m.d.clone()).dot(m.d)<.9999) throw Error('Missile heading drift');
+          events.add('track');
+        }
         const target = targets[4].st==='fly' ? targets[4] : targets.find(t => t.st==='fly');
         // Let the mech show its whole move set before finishing it.
-        G.mouse.down = !!target && returned && (!b.two || events.has('salvo') || b.act==='beam');
+        G.mouse.down = !!target && returned && (focus || !b.two || events.has('salvo') || b.act==='beam');
         if (G.mouse.down) {
-          const p = toScreen(target.p);
+          const p = toScreen(focus ? armor[1].localToWorld(target.p.clone().set(-1.62,1.3,1.8)) : target.p);
           G.mouse.nx = p.x / innerWidth * 2 - 1;
           G.mouse.ny = 1 - p.y / innerHeight * 2;
         }
@@ -100,7 +121,7 @@ async function test() {
       return { events:[...events], returned, finished:!G.mgDone, transformed:b.form===1, plates:b.broken, gone:b.gone };
     });
     console.log(result);
-    for (const key of ['patrol','bank','crossfire','disarm','dodge','transform','punch','counter','beam','salvo','down']) {
+    for (const key of ['patrol','bank','track','crossfire','disarm','dodge','transform','dent','shear','punch','follow-up','counter','beam','salvo','down']) {
       assert.ok(result.events.includes(key), key);
     }
     assert.equal(result.plates,4);
