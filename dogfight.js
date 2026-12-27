@@ -1,7 +1,7 @@
 // Terrorist planes box in Zek Force One, a gatling turret rises out of the roof, and Zek shoots back.
 // Everything lives in the jet's own frame: the sky moves, the jet stays near the origin with its nose along +z.
 import { THREE, V, G, C, FX, TAU, ease, rand, pick, clamp, lerp, damp, cam, toScreen, shot, camTo, onUpdate, tween, wait, onEnd, cine, hint, say, reveal, minigame, pop, shake, hitstop, music, sfx } from './core.js';
-import { loadGuns, gunMotor, startBurst } from './audio.js';
+import { loadGuns, gunMotor, startBurst, shotInterval } from './audio.js';
 import * as K from './models.js';
 import { fighter, chute, suitcase, makeHandler } from './raiders.js';
 import { parachutist, ragdoll } from './pilots.js';
@@ -35,7 +35,7 @@ export function makeDogfight(s, J, fly) {
   const T = turret(J), proto = fighter(false), boss = fighter(true), all = grp(0, 0, 0, s), E = [], t0 = { t: 0 };
   for (let i = 0; i < 12; i++) { const ace = i === 11, o = ace ? boss : i ? proto.clone() : proto; o.visible = false; all.add(o); E.push({ o, ace, fl: o.children.filter(q => q.material && q.material.blending === THREE.AdditiveBlending && q.geometry.type === 'ConeGeometry'), st: 'off', hp: 1, max: ace ? 95 : 15, a: 0, r: 50, h: 4, da: 0, k: 1, ph: rand(9), p: V(), v: V(), ch: 0, t: 0 }); }
   const pilotSize = 2.15, canopySize = 1.7, canopyHits = 10, freefallHits = 19;
-  const fallWindow = 4.1, shotInterval = .058;
+  const fallWindow = 4.1;
   const cano = chute(), pilot = parachutist();
   const CH = Array.from({ length: 6 }, () => {
     const c = cano.clone(), m = pilot.clone();
@@ -218,7 +218,7 @@ export function makeDogfight(s, J, fly) {
       T.spin = damp(T.spin, down ? 46 : 5, down ? 9 : 2.5, dt); pilotFocus -= dt;
       cool = down && T.spin > 24 && !roll ? cool - dt : Math.max(0, cool - dt);
       mark = Math.max(0, mark - dt * 6); if (hot && (!down || roll)) { hot = 0; firing?.(); firing = null; sfx.gatTail(); }
-      if (down && T.spin > 24 && !roll) while (cool <= 0) { cool = Math.max(cool + shotInterval, 0); const rg = best && best.chute ? best.o.userData.rag : null, to = rg ? rg.target(cam.position, ray).add(V(rand(-.12, .12), rand(-.12, .12), 0)) : aim.clone().add(V(rand(-.5, .5), rand(-.5, .5), rand(-.5, .5))); fire(to); firing ??= startBurst(shotInterval); hot = 1; C.shake = Math.max(C.shake, .048); if (plate && ti % 2) { FX.emit(to, { n: 3, color: [0xfff2c0, 0xffb03a], speed: 12, life: .25, size: .4, g: 9 }); if (ti % 4 === 1) sfx.ping(side(to)); } if (ti % 4 === 0) FX.emit(T.muzzle(), { n: 1, color: 0xb9b4ac, speed: .5, life: .45, size: .35, grow: 3, glow: false, alpha: .3, dir: V(0, .5, -9) });
+      if (down && T.spin > 24 && !roll) while (cool <= 0) { cool = Math.max(cool + shotInterval, 0); const rg = best && best.chute ? best.o.userData.rag : null, to = rg ? rg.target(cam.position, ray).add(V(rand(-.12, .12), rand(-.12, .12), 0)) : aim.clone().add(V(rand(-.5, .5), rand(-.5, .5), rand(-.5, .5))); fire(to); firing ??= startBurst(); hot = 1; C.shake = Math.max(C.shake, .048); if (plate && ti % 2) { FX.emit(to, { n: 3, color: [0xfff2c0, 0xffb03a], speed: 12, life: .25, size: .4, g: 9 }); if (ti % 4 === 1) sfx.ping(side(to)); } if (ti % 4 === 0) FX.emit(T.muzzle(), { n: 1, color: 0xb9b4ac, speed: .5, life: .45, size: .35, grow: 3, glow: false, alpha: .3, dir: V(0, .5, -9) });
         if (best) {
           best.hp--;
           mark = 1;
