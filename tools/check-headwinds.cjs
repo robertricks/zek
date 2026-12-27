@@ -168,6 +168,12 @@ async function test() {
         }
         if (!b.two && !returned && RK.some(r=>r.on && r.p.z<17)) G.keys.add('ShiftLeft');
         if (b.locked) G.keys.add(b.lockLane>=0?'KeyD':'KeyA');
+        // Keep the gunner centered for the first hit, shield the second,
+        // and bank out of the final one.
+        if(b.act==='tempest'){
+          if(b.n===1 && b.t>1.28) G.keys.add('ShiftLeft');
+          if(b.n===2) G.keys.add(b.safeSide>0?'KeyA':'KeyD');
+        }
         if (b.act==='crossfire' && b.fired && Math.abs(b.lane-b.lockLane)>.53 && b.bonus>0) events.add('dodge');
         if (!targets[4].hp) events.add('disarm');
         if (RK.some(r=>r.returning && r.perfect)) events.add('perfect');
@@ -215,7 +221,15 @@ async function test() {
         }
         const forward=C.look.clone().sub(C.pos).normalize();
         const wasTransforming=b.act==='transform';
+        const bolt=b.act==='tempest'?b.n:-1;
+        const hull=()=>parseInt(document.querySelector('.flight-hud .readout span').textContent);
+        const before=bolt>=0?hull():0;
         step(1/30);
+        if(bolt>=0 && b.act==='tempest' && b.n>bolt){
+          if(bolt===0 && (before<=24?hull()===100:before-hull()===24)) events.add('lightning hit');
+          if(bolt===1 && b.shield && hull()===before) events.add('lightning block');
+          if(bolt===2 && !b.shield && b.dodged===1 && hull()===before) events.add('lightning dodge');
+        }
         if (wasTransforming || b.act==='transform' || (b.two && b.seq===0)) {
           const angle=forward.angleTo(C.look.clone().sub(C.pos));
           if (!(angle<.05)) throw Error('Transformation camera jumped by '+angle);
@@ -243,6 +257,7 @@ async function test() {
       assert.ok(result.events.includes(key), key);
     }
     assert.ok(result.events.includes('armorHit') && result.events.includes('plateBreak'));
+    for(const event of ['lightning hit','lightning block','lightning dodge']) assert.ok(result.events.includes(event),event);
     assert.ok(!result.events.includes('ping'), 'No ricochet on direct mech hits');
     assert.equal(result.plates,26);
     assert.ok(result.gone);
@@ -262,7 +277,7 @@ async function test() {
       const track=document.querySelector('.flight-hud .gauge.enemy');
       const readout=document.querySelector('.flight-hud .readout.enemy').lastElementChild;
       const total=E[0].max+E[1].max+E[2].max;
-      let warned=false;
+      let warned=false, dodges=0;
       let begin;
       const attacks=new Set();
       for(let i=0;i<3600 && !b.die;i++){
@@ -270,6 +285,10 @@ async function test() {
         G.mouse.down=!!target && (!b.two || b.act==='open' || b.act==='beam');
         G.keys.clear();
         if(b.gust) G.keys.add(b.gust.side>0?'KeyA':'KeyD');
+        if(b.act==='tempest'){
+          G.keys.add(b.safeSide>0?'KeyA':'KeyD');
+          dodges=b.dodged;
+        }
         if(b.locked) G.keys.add(b.lockLane>=0?'KeyD':'KeyA');
         if(b.act==='punch' && b.t>2) G.keys.add('ShiftLeft');
         if(target){
@@ -295,11 +314,12 @@ async function test() {
         if(i%30===0) await new Promise(r=>setTimeout(r,0));
         else await Promise.resolve();
       }
-      return {seconds:G.time-begin,attacks:[...attacks],defeated:!!b.die,warned};
+      return {seconds:G.time-begin,attacks:[...attacks],defeated:!!b.die,warned,dodges};
     });
     console.log(pace);
     assert.ok(pace.defeated && pace.attacks.includes('salvo'));
     assert.ok(pace.warned, 'Never saw the enemy low health alert');
+    assert.equal(pace.dodges,3,'Could not evade the triple strike');
     assert.ok(pace.seconds>19 && pace.seconds<24,'Mech pace drifted from 21s target');
     assert.deepEqual(errors, []);
   } finally {

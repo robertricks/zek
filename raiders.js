@@ -243,10 +243,23 @@ function armorWear(root,scene) {
   const metal=new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,
     polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-3});
   const spots=[], cast=new THREE.Raycaster(), surfaces=[], hits=[];
+  const sphere=new THREE.Sphere(), inverse=new THREE.Matrix4(), localRay=new THREE.Ray(), entry=V();
+  const candidates=[];
   // Reject rays against tight local bounds before testing the individual
   // triangles of a fused part. buckle() refreshes these bounds after dents.
   root.traverse(o=>{
-    if(o.isMesh && !o.material.transparent) o.geometry.computeBoundingBox();
+    if(!o.isMesh || o.material.transparent) return;
+    o.geometry.computeBoundingBox();
+    o.geometry.computeBoundingSphere();
+    // Armor deforms under sustained fire. Let the driver stream its new
+    // vertices without treating every dent as a rewrite of static data.
+    for(let parent=o;parent!==root;parent=parent.parent){
+      if(!parent.userData.armor) continue;
+      o.geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);
+      o.geometry.attributes.normal.setUsage(THREE.DynamicDrawUsage);
+      break;
+    }
+    candidates.push({mesh:null,near:0});
   });
   // Keep a lightweight transform on each moving surface. Submit all scars
   // in one draw after Three has updated both the rig and ejected plates.
@@ -268,16 +281,37 @@ function armorWear(root,scene) {
   };
   const axis=V(0,0,1);
   let cursor=0;
+  // Sort only meshes crossed by the shot, using their box entry in world
+  // units. A folded wing can overlap the torso, so box order alone cannot
+  // decide the hit. Stop only once the next box is beyond the nearest face.
+  function consider(o){
+    if(o!==root) o.updateWorldMatrix(false,false);
+    if(!o.isMesh || o.material.transparent) return;
+    const g=o.geometry;
+    sphere.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);
+    if(!cast.ray.intersectsSphere(sphere)) return;
+    inverse.copy(o.matrixWorld).invert();
+    localRay.copy(cast.ray).applyMatrix4(inverse);
+    if(!localRay.intersectBox(g.boundingBox,entry)) return;
+    const slot=candidates[surfaces.length];
+    slot.mesh=o;
+    slot.near=g.boundingBox.containsPoint(localRay.origin)?0:entry.applyMatrix4(o.matrixWorld).distanceTo(cast.ray.origin);
+    surfaces.push(slot);
+  }
+  const byDistance=(a,b)=>a.near-b.near;
   return (origin,dir)=>{
+    cast.set(origin,dir);
     surfaces.length=0;
     root.updateWorldMatrix(true,false);
-    root.traverseVisible(o=>{
-      if(o!==root) o.updateWorldMatrix(false,false);
-      if(o.isMesh && !o.material.transparent) surfaces.push(o);
-    });
-    cast.set(origin,dir);
-    hits.length=0;
-    const hit=cast.intersectObjects(surfaces,false,hits)[0];
+    root.traverseVisible(consider);
+    surfaces.sort(byDistance);
+    let hit;
+    for(const surface of surfaces){
+      if(hit && surface.near>hit.distance+.0001) break;
+      hits.length=0;
+      surface.mesh.raycast(cast,hits);
+      for(const face of hits) if(!hit || face.distance<hit.distance) hit=face;
+    }
     if(!hit) return;
     const {object,point,face}=hit;
     const p=object.worldToLocal(point.clone());
@@ -823,7 +857,7 @@ export function makeHeadwinds(scene) {
   }
   const rollPivot=V(), down=V(0,-1,0), destination=V(), aimArm=new THREE.Quaternion();
   const rig={
-    target:V(0,.4,4), windup:0, coil:0, thrust:0,
+    target:V(0,.4,4), windup:0, coil:0, thrust:0, surge:0,
     scar:armorWear(root,scene), plates, buckle,
     root, beam, spine, yaw:0, pitch:.2, railPower:0, volley:0, wind:0, eng:sides, form:0, open:0, charge:0, hurt:0, lean:0, clock:0, strike:0, hand:0,
     loss:0, kick:0, death:0, flinch:0, sway:0, impulse:0,
@@ -933,7 +967,7 @@ export function makeHeadwinds(scene) {
         const active=this.hand===sides.indexOf(a), punch=active?lunge:0;
         const cocked=active?attack:0, guard=active?0:coil;
         a.knuckle.emissiveIntensity=1.5+(active?coil*3.5+punch*3.7:0);
-        a.driver.rotation.z+=dt*s*(.74+cocked*8);
+        a.driver.rotation.z+=dt*s*(.74+cocked*8+this.surge*16);
         a.driver.position.y=-1.23-.29*punch;
         for(let i=0;i<4;i++){
           const grip=ease(cocked,.075*i,.68+.075*i);
@@ -985,7 +1019,7 @@ export function makeHeadwinds(scene) {
         a.impeller.rotation.z+=dt*(2+this.wind*21)*s*split; a.exhaust.visible=a.ok.visible;
         a.exhaust.scale.y=.96+.13*Math.sin(t*41);
         a.arm.rotation.set(lerp(Math.PI/2,-.16-.56*strain-.61*guard+.15*swing+.22*drive,unfold),
-          -.28*twist,s*(.2+.26*spread+.34*strain+.33*drive+.15*stagger+.055*swing),'YXZ');
+          -.28*twist,s*(.2+.26*spread+.34*strain+.33*drive+.15*stagger+.055*swing+1.48*this.surge),'YXZ');
         a.arm.position.set(s*(3.12+.27*spread),2.49+.88*spread+.13*swing*lift+cocked*1.26+.48*guard,.6*guard-.86*coil*Number(active)-.25*a.kick);
         a.arm.scale.y=(1+.15*lift)*split;
         a.hand.rotation.y=s*(.45+.19*swing)*(1-cocked);

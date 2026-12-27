@@ -446,11 +446,16 @@ function loop(now) {
   }
   if (raw >= .4 || !G.ts || panel || cappedScene === G.scene) return;
   frames++; sum += raw;
-  if (raw > .025) slow++;
+  // At high pixel counts a run of 21–25 ms frames during a volley is
+  // already visible. Shed the first tier sooner, leaving bloom and the
+  // native-resolution HUD intact. Keep the normal threshold at lower tiers.
+  const heavyFlight = G.mgDone && G.scene?.userData.dog?.battle &&
+    G.quality === 1 && canvas.width * canvas.height > 2100000;
+  if (raw > (heavyFlight ? .020 : .025)) slow++;
   // Respond early to sustained GPU overload. Ignore isolated loading spikes.
   if (frames < 72 && (sum < 1.25 || frames < 12)) return;
   const avg = sum / frames;
-  if (slow > frames * .5) {
+  if (slow > frames * (heavyFlight ? .22 : .5)) {
     fast = 0;
     if (before && avg > before * .92 && avg < .037) {
       // A steady 30 Hz frame cap didn't respond to reducing resolution.

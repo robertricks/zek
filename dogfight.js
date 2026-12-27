@@ -130,6 +130,75 @@ function slipstream(parent) {
   };
 }
 
+// One dynamic mesh for the two coils, the arc over the shoulders and the
+// forked discharges. Each ribbon has a white filament and a violet halo.
+function lightning(parent,rig){
+  const segments=30, strips=9, vertices=strips*(segments+1)*2;
+  const geo=new THREE.BufferGeometry(), index=[];
+  const pos=new THREE.BufferAttribute(new Float32Array(vertices*3),3).setUsage(THREE.DynamicDrawUsage);
+  const uv=new THREE.BufferAttribute(new Float32Array(vertices*2),2);
+  for(let i=0;i<vertices;i+=2){
+    const u=(i/2)%(segments+1);
+    uv.setXY(i,-1,u/segments); uv.setXY(i+1,1,u/segments);
+    if(u<segments) index.push(i,i+1,i+2,i+1,i+3,i+2);
+  }
+  geo.setIndex(index); geo.setAttribute('position',pos); geo.setAttribute('uv',uv);
+  const mat=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
+    vertexShader:`varying vec2 line;
+      void main(){line=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec2 line;
+      void main(){
+        float d=abs(line.x);
+        vec3 light=vec3(.32,.04,1.)*(1.-d)*(1.-d);
+        light+=vec3(.12,.35,1.)*(1.-smoothstep(.08,.42,d));
+        light+=vec3(3.,2.6,3.)*(1.-smoothstep(.015,.115,d));
+        gl_FragColor=vec4(light,1.);
+      }`
+  });
+  mat.forceSinglePass=true;
+  const mesh=new THREE.Mesh(geo,mat);
+  mesh.visible=mesh.frustumCulled=false;
+  parent.add(mesh);
+  const hands=[V(),V()], end=V(), point=V(), fork=V();
+  const noise=(k)=>{const u=Math.sin(k*78.233)*43758.5453;return u-Math.floor(u)-.5;};
+  function draw(t,side,flash){
+    mesh.visible=true;
+    for(let i=0;i<2;i++) rig.eng[i].hand.localToWorld(hands[i].set(0,-1.23,0));
+    const seed=Math.floor(t*24)*71;
+    let n=0;
+    const count=flash?strips:3;
+    for(let j=0;j<count;j++){
+      const h=hands[j%2], s=j%2?1:-1, width=j<3?.78+flash:flash*flash*(j<5?2.6:1.1);
+      // The charged halo collapses into a pair of bolts toward the jet.
+      if(j>=3) end.set(-side*3.6+(j<5?0:s*3.2),j<5?2.7:j<7?6:-1,12);
+      for(let i=0;i<=segments;i++){
+        const u=i/segments, a=TAU*u+3*t*s, k=seed+j*137+i;
+        const bow=Math.sin(Math.PI*u);
+        if(j<2){
+          const r=3.2+.3*Math.sin(a*6+t*9);
+          point.copy(h); point.x+=Math.cos(a)*r; point.y+=Math.sin(a)*r;
+        }else if(j===2){
+          point.lerpVectors(hands[0],hands[1],u); point.y+=bow*8;
+        }else{
+          point.lerpVectors(h,end,u);
+          if(j>=5) point.x+=s*bow*(j<7?7:12);
+        }
+        const jitter=bow*(j<2?.95:j===2?2.8:6);
+        point.x+=noise(k)*jitter; point.y+=noise(k+47)*jitter;
+        if(j<2) fork.set(Math.cos(a),Math.sin(a),0);
+        else fork.set(j===2?0:1,j===2?1:s*.56,0);
+        fork.multiplyScalar(width);
+        pos.setXYZ(n++,point.x-fork.x,point.y-fork.y,point.z);
+        pos.setXYZ(n++,point.x+fork.x,point.y+fork.y,point.z);
+      }
+    }
+    geo.setDrawRange(0,count*segments*6);
+    pos.needsUpdate=true;
+  }
+  return {draw,hide:()=>{mesh.visible=false;}};
+}
+
 // One expanding fireball behind the fragments. Sample a turbulent shell
 // on the camera-facing hemisphere, then cool the outer folds into soot.
 function reactorBlast(parent){
@@ -418,7 +487,7 @@ export function makeDogfight(s, J, fly) {
   const CN = 40, cs = new THREE.InstancedMesh(new THREE.CylinderGeometry(.022, .022, .13, 8), mat(0xe0a83a, { metalness: 1, roughness: .25 }), CN), CA = [...Array(CN)].map(() => ({ p: V(0, -999, 0), v: V(), r: 0 })), mx = new THREE.Matrix4(), qu = new THREE.Quaternion(), eu = new THREE.Euler(), one = V(1, 1, 1), look = new THREE.Object3D(), tmp = V(), dir = V(); cs.frustumCulled = false; all.add(cs); let ci = 0, ti = 0, chi = 0;
   s.userData.dog = { E, RK, T };
   const blast=reactorBlast(all), debris=shrapnel(all), wake=slipstream(all), H=makeHeadwinds(s), B = { a: 0, y: 0, radius:90 };
-  const trails=wingTrails(all,H), flyPass=interceptorRun(H,B);
+  const trails=wingTrails(all,H), flyPass=interceptorRun(H,B), arcs=lightning(all,H);
   const BT = [90,90,344,14,14,14].map((max,part) => ({
     part, p: V(), hp: 0, max, size: [3.5,3.5,2.85,3,2.3,2.3][part], st:'off'
   }));
@@ -664,7 +733,7 @@ export function makeDogfight(s, J, fly) {
       });
       for (const b of BT.slice(0,2)) { b.st='fly'; b.hp=b.max; }
       for(const gun of BT.slice(4)) gun.hp=gun.max;
-      mg.offs.push(blast.hide,debris.hide,clearRails);
+      mg.offs.push(blast.hide,debris.hide,clearRails,arcs.hide);
       mg.offs.push(() => {
         H.beam.visible=false; wake(0,BT,null,0);
         J.position.x=0; fly.roll=0; C.roll=0;
@@ -673,6 +742,7 @@ export function makeDogfight(s, J, fly) {
     const setAction = name => {
       if (B.gust) { B.gust=null; wake(0,BT,null,0); }
       if(B.act==='crossfire') clearRails();
+      if(B.act==='tempest') arcs.hide();
       B.act=name; B.t=0; B.n=0; B.fired=false;
       H.beam.visible=false;
       BT[3].st='off';
@@ -772,7 +842,8 @@ export function makeDogfight(s, J, fly) {
       const hook=!B.two && B.pass==='hook';
       const skim=!B.two && B.pass==='skim';
       const spacing=B.two?.38:hook?.26:count>3?.21:.38;
-      while (B.n<count && B.t>(hook?.48:.55)+B.n*spacing) {
+      const delay=B.act==='salvo'?.07:hook?.48:.55;
+      while (B.n<count && B.t>delay+B.n*spacing) {
         const r=MS.find(q=>!q.on), n=B.n++;
         if (!r) continue;
         r.on=r.o.visible=true; r.hp=2; r.t=0; r.v=23; r.smoke=0;
@@ -990,7 +1061,37 @@ export function makeDogfight(s, J, fly) {
       }
     }
     let chargeDust=0, nextBreak=.13, beamAge=0, radialSpeed=0;
-    const cycle=['punch','gust','beam','salvo','punch','beam'];
+    const cycle=['punch','gust','beam','tempest','punch','beam'];
+    // Each reversal takes ~.34s at full bank. After the first cue, leave
+    // the pilot another .3s to react. A shield can cover only one strike.
+    const strikes=[.85,1.56,2.25], safeBank=.63, discharge=.16;
+    function tempest(){
+      const t=B.t;
+      if(B.n<strikes.length && t>=strikes[B.n]){
+        const clear=B.lane*B.safeSide>=safeBank;
+        B.strikeSide=B.safeSide;
+        B.n++;
+        if(clear) B.dodged++;
+        else if(!B.shield) ouch(24,jet);
+        sfx.zap(); sfx.quake(.64,B.strikeSide*.64);
+        shake(clear?.05:.16);
+        tmp.set(-B.strikeSide*3.6,2.7,12);
+        FX.emit(tmp,{n:24,speed:9,life:.26,color:0x99caff,size:.34,dir:V(0,2,-6)});
+        if(B.n<strikes.length) B.safeSide*=-1;
+      }
+      const flash=B.n?Math.max(0,1-(t-strikes[B.n-1])/discharge):0;
+      H.surge=ease.soft(clamp(t/.55,0,1));
+      H.charge=H.surge*(.6+.4*flash);
+      arcs.draw(t,B.strikeSide,flash);
+      if(t>=strikes[2]+discharge){
+        if(B.dodged===3){
+          B.cooldown=0;
+          yell('PERFECT BANK  /  SHIELD READY','#8dfaff');
+        }
+        setAction('salvo');
+        say2('Intercept the missiles'); sfx.lock();
+      }
+    }
     const beamEnd=V();
     // Approach during exposed-core windows, retreat before ranged attacks.
     // Preserve radial velocity across counters and changes of attack.
@@ -1000,6 +1101,7 @@ export function makeDogfight(s, J, fly) {
       const strike=attack==='punch' && !preparing;
       let distance=74;
       if(attack==='gust') distance=111;
+      if(attack==='tempest') distance=96;
       if(attack==='salvo') distance=122;
       if(attack==='beam') distance=103-18*H.charge;
       if(strike) distance=lerp(104,53,ease.soft(clamp((t-1.56)/.63,0,1)));
@@ -1012,6 +1114,7 @@ export function makeDogfight(s, J, fly) {
     }
     const failures=[.31,.8,1.37,1.91];
     const think = dt => {
+      if(B.act!=='tempest') H.surge=damp(H.surge,0,7,dt);
       // Follow the moving joint, not the discarded piece, for the hot leak.
       for(let i=breaches.length-1;i>=0;i--){
         const leak=breaches[i];
@@ -1080,7 +1183,12 @@ export function makeDogfight(s, J, fly) {
         H.railPower=damp(H.railPower,B.act==='crossfire' && !B.fired ? 1 : 0,6,dt);
         H.volley=damp(H.volley,0,9,dt);
       }
-      if (roll && B.act!=='transform') return;
+      if (roll && B.act!=='transform') {
+        // The evasive roll pauses the attack clock. Don't hold the bolt
+        // across the cockpit or leave the coils behind as the rig moves.
+        if(B.act==='tempest') arcs.draw(H.clock,B.strikeSide,0);
+        return;
+      }
       B.t+=dt;
       if (B.act==='transform') {
         // Let the parts clear each other before the head locks into place.
@@ -1143,6 +1251,13 @@ export function makeDogfight(s, J, fly) {
         const action=cycle[B.seq++%cycle.length];
         setAction(action); B.leaked=false;
         if (action==='gust') { gust(); return; }
+        if (action==='tempest'){
+          B.dodged=0;
+          B.safeSide=B.lane>=0?-1:1;
+          B.strikeSide=B.safeSide;
+          say2('Tempest  /  switch sides'); sfx.power();
+          return;
+        }
         if (action==='punch') {
           B.combo=false; H.hand=1-H.hand;
           BT[3].st='fly'; BT[3].hp=BT[3].max;
@@ -1150,9 +1265,10 @@ export function makeDogfight(s, J, fly) {
         } else if (action==='beam') {
           B.stag=24; BT[2].st='fly';
           say2('Interrupt the beam'); sfx.charge();
-        } else { say2('Intercept the missiles'); sfx.lock(); }
+        }
         return;
       }
+      if(B.act==='tempest') return tempest();
       if (B.act==='gust') {
         // Fire a staggered pair across the safe lane. The missiles arrive
         // just as the reactor opens, so the player can return them.
@@ -1163,7 +1279,7 @@ export function makeDogfight(s, J, fly) {
         salvo(6);
         // Reopen while the final pair is inbound, so a last-second
         // reflection can finish the reactor.
-        if (t>3.48 || (B.n===6 && !MS.some(r=>r.on))) opening(3.1,!B.leaked && !MS.some(r=>r.on));
+        if (t>3 || (B.n===6 && !MS.some(r=>r.on))) opening(3.1,!B.leaked && !MS.some(r=>r.on));
         return;
       }
       const punch=B.act==='punch', duration=punch?2.42:2.95;
@@ -1363,6 +1479,20 @@ export function makeDogfight(s, J, fly) {
       // sights, brackets, and arrows to whoever is behind you
       const W = innerWidth, SH = innerHeight; if (hud.width !== W || hud.height !== SH) { hud.width = W; hud.height = SH; } c.clearRect(0, 0, W, SH); if (hurt) { const g = c.createRadialGradient(W / 2, SH / 2, SH * .3, W / 2, SH / 2, Math.max(W, SH) * .7); g.addColorStop(0, 'rgba(255,30,10,0)'); g.addColorStop(1, `rgba(255,30,10,${hurt * .6})`); c.fillStyle = g; c.fillRect(0, 0, W, SH); }
       if (big && (changing || B.die)) return;
+      if(big && B.act==='tempest' && B.n<3){
+        const left=B.safeSide>0, safe=B.lane*B.safeSide>=safeBank;
+        const span=120, start=B.n?strikes[B.n-1]:0, remaining=(strikes[B.n]-B.t)/(strikes[B.n]-start);
+        c.save(); c.translate(W/2,SH-65);
+        c.fillStyle='#100b27ee'; c.beginPath(); c.roundRect(-140,-28,280,68,10); c.fill();
+        c.fillStyle='#ff447b'; c.fillRect(-span,9,2*span,8);
+        c.fillStyle=safe?'#68ffae':'#79eeff';
+        c.fillRect(left?-span:span*safeBank,9,span*(1-safeBank),8);
+        c.font='bold 16px system-ui'; c.textAlign='center';
+        c.fillText((left?'◀  A   LEFT':'D   RIGHT  ▶')+'     '+(B.n+1)+' / 3',0,-4);
+        c.fillStyle='#fff'; c.beginPath(); c.arc(-B.lane*span,13,7,0,TAU); c.fill();
+        c.fillStyle='#cb96ff'; c.fillRect(-span,27,2*span*remaining,4);
+        c.restore();
+      }
       if (big && B.gust) {
         const g=B.gust, x=W/2, y=SH-65, span=Math.min(116,W*.1);
         const safe=g.safe?'#6bffae':'#6cecff';
