@@ -1,14 +1,21 @@
 // All sound is synthesised at runtime: no audio files.
-let ac = null, master, musicBus, sfxBus, noiseBuf, muted = false;
+let ac = null, master, musicBus, sfxBus, noiseBuf, verb, echo, duck, muted = false;
 export function unlock() {
-  if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+  if (ac) { if (ac.state !== 'running') ac.resume().catch(() => { }); return; }
   const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
   ac = new A(); master = ac.createGain(); master.gain.value = muted ? 0 : .8;
-  const comp = ac.createDynamicsCompressor(); master.connect(comp); comp.connect(ac.destination);
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = .004; comp.release.value = .18; master.connect(comp); comp.connect(ac.destination);
+  noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   musicBus = ac.createGain(); musicBus.gain.value = .3; musicBus.connect(master);
   sfxBus = ac.createGain(); sfxBus.gain.value = .55; sfxBus.connect(master);
-  noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  // a room for everything to sit in
+  const len = ac.sampleRate * 2.4 | 0, ir = ac.createBuffer(2, len, ac.sampleRate); for (let c = 0; c < 2; c++) { const b = ir.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { const k = i / len; lp += (Math.random() * 2 - 1 - lp) * (.75 - k * .6); b[i] = lp * Math.pow(1 - k, 2.6); } }
+  verb = ac.createConvolver(); verb.buffer = ir; const vg = ac.createGain(); vg.gain.value = .55; verb.connect(vg); vg.connect(musicBus);
+  // tempo echo, darker on every repeat
+  echo = ac.createDelay(1); echo.delayTime.value = .3; const fb = ac.createGain(), lp = ac.createBiquadFilter(), eg = ac.createGain(); fb.gain.value = .38; lp.type = 'lowpass'; lp.frequency.value = 2400; eg.gain.value = .5; echo.connect(lp); lp.connect(fb); fb.connect(echo); lp.connect(eg); eg.connect(musicBus); eg.connect(verb);
+  duck = ac.createGain(); duck.connect(musicBus); // pads and bass breathe around the kick
 }
+export const audioOn = () => !!ac && ac.state === 'running';
 export function setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : .8; }
 function tone(f, d = .1, type = 'square', vol = .3, { to, at = 0, bus, atk = .004 } = {}) {
   if (!ac) return; const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
@@ -28,8 +35,11 @@ export const sfx = {
   go: () => { tone(440, .1); tone(660, .1, 'square', .3, { at: .09 }); tone(880, .22, 'square', .3, { at: .18 }); },
   whoosh: () => noise(.35, .4, 400, { type: 'bandpass', to: 3500, atk: .1 }),
   slam: () => { tone(120, .5, 'sawtooth', .5, { to: 35 }); noise(.35, .5, 1800, { to: 100 }); tone(220, .6, 'sawtooth', .18); tone(277, .6, 'sawtooth', .18); tone(330, .6, 'sawtooth', .18); },
+  table: () => { tone(105, .32, 'sine', .95, { to: 42 }); tone(210, .12, 'triangle', .4, { to: 90 }); noise(.09, .8, 700, { to: 160 }); noise(.03, .4, 3200); for (let i = 0; i < 4; i++) tone(2100 + Math.random() * 1900, .16, 'sine', .035, { at: .03 + i * .035 }); },
   good: () => { tone(660, .08); tone(990, .16, 'square', .3, { at: .07 }); },
   bad: () => { tone(200, .28, 'sawtooth', .3, { to: 90 }); },
+  stepper: () => { const L = [196, 247, 294, 233, 330, 262]; for (let i = 0; i < 5; i++) tone(L[Math.floor(Math.random() * 6)], .09, 'sawtooth', .025, { at: i * .1 }); noise(.5, .02, 2600, { type: 'bandpass', q: 2 }); },
+  quack: () => { for (let i = 0; i < 2; i++) { tone(620, .13, 'sawtooth', .3, { to: 330, at: i * .16 }); noise(.1, .22, 1500, { type: 'bandpass', q: 5, to: 800, at: i * .16 }); } },
   coin: () => { tone(988, .06, 'square', .2); tone(1319, .25, 'square', .2, { at: .06 }); },
   cash: () => { for (let i = 0; i < 5; i++) tone(1200 + i * 220, .1, 'triangle', .22, { at: i * .045 }); },
   hit: () => noise(.09, .35, 900, { to: 200 }),
@@ -40,61 +50,102 @@ export const sfx = {
   boom: () => { noise(1.1, .8, 900, { to: 50 }); tone(90, .8, 'sine', .7, { to: 28 }); },
   death: () => { [220, 208, 196, 147].forEach((f, i) => tone(f, .6, 'sawtooth', .28, { at: i * .28 })); },
   drop: () => { tone(1760, .5, 'sine', .3); tone(2217, .5, 'sine', .22, { at: .06 }); tone(2637, .8, 'sine', .22, { at: .12 }); },
+  node: () => { [392, 523, 659, 988].forEach((f, i) => tone(f, .7, 'sine', .22, { at: i * .05 })); tone(98, .6, 'triangle', .4, { to: 65 }); noise(.5, .1, 6000, { type: 'highpass', at: .1 }); },
+  magic: () => { for (let i = 0; i < 12; i++) tone(520 * Math.pow(2, i / 6), .3, 'sine', .13, { at: i * .045 }); noise(.8, .13, 1200, { type: 'bandpass', to: 7000, atk: .3 }); },
+  inflate: () => { tone(110, .9, 'sawtooth', .13, { to: 430 }); tone(114, .9, 'triangle', .3, { to: 440 }); tone(700, .16, 'sine', .4, { at: .9, to: 1100 }); },
   steam: () => noise(1.1, .4, 5000, { type: 'highpass', atk: .1 }),
   bark: () => { tone(420, .1, 'sawtooth', .35, { to: 190 }); noise(.08, .25, 1400); tone(400, .12, 'sawtooth', .35, { to: 170, at: .19 }); },
   pour: () => noise(.13, .12, 1600, { type: 'bandpass', q: 3 }),
   kibble: () => noise(.04, .22, 2600, { type: 'bandpass', q: 4 }),
   ring: () => { for (let i = 0; i < 2; i++) for (let j = 0; j < 6; j++) tone(j % 2 ? 880 : 1100, .07, 'sine', .25, { at: i * .7 + j * .06 }); },
   hang: () => { tone(480, .18, 'sine', .3); tone(360, .3, 'sine', .3, { at: .2 }); },
-  crack: () => { noise(.05, .7, 5000, { type: 'highpass' }); noise(.7, .4, 7000, { type: 'highpass', at: .05 }); },
-  clink: () => { tone(2300, .4, 'sine', .3); tone(3150, .5, 'sine', .22); noise(.04, .4, 5000, { type: 'highpass' }); },
-  gulp: () => tone(180, .11, 'sine', .4, { to: 320 }),
+  crack: () => { noise(.035, .9, 5200, { type: 'highpass' }); tone(1700, .05, 'square', .2, { to: 500 }); noise(1.1, .34, 7000, { type: 'highpass', at: .05 }); },
+  clink: () => { for (const [f, d, v] of [[2300, .7, .3], [3150, .8, .2], [4870, .5, .1], [1480, .4, .16]]) tone(f, d, 'sine', v); noise(.03, .5, 5000, { type: 'highpass' }); tone(190, .09, 'sine', .4, { to: 90 }); },
+  gulp: () => { tone(150, .1, 'sine', .55, { to: 330 }); tone(420, .05, 'sine', .16, { at: .07, to: 210 }); },
   chop: () => { noise(.06, .5, 2400, { to: 500 }); tone(180, .05, 'square', .15); },
   sizzle: () => noise(.2, .1, 6000, { type: 'highpass' }),
   key: () => noise(.025, .22, 3500, { type: 'bandpass' }),
-  splash: () => { noise(.5, .4, 2200, { to: 400 }); },
+  splash: () => { noise(.5, .4, 2200, { to: 400 }); for (let i = 0; i < 5; i++) tone(300 + Math.random() * 500, .08, 'sine', .14, { at: .05 + i * .05, to: 1100 }); },
   thunk: () => { noise(.05, .6, 700); tone(150, .1, 'sine', .5, { to: 70 }); },
+  dart: () => { noise(.16, .55, 5200, { type: 'bandpass', to: 900, q: .9, atk: .02 }); tone(1500, .1, 'sawtooth', .05, { to: 300 }); },
+  dartHit: () => { tone(125, .2, 'sine', 1, { to: 44 }); noise(.045, 1, 1500, { to: 300 }); noise(.012, .7, 6000, { type: 'highpass' }); for (let i = 0; i < 5; i++) tone(340 - i * 12, .045, 'triangle', .14 * (1 - i / 5), { at: .02 + i * .035 }); },
+  chalk: () => { for (let i = 0; i < 4; i++) noise(.055, .2, 4200, { type: 'bandpass', q: 3, at: i * .085 }); },
   cheer: () => { noise(1.7, .35, 1300, { type: 'bandpass', q: .6, atk: .3 }); for (let i = 0; i < 6; i++) tone(500 + Math.random() * 500, .3, 'triangle', .06, { at: Math.random() * .8, to: 900 }); },
   horn: () => { tone(370, .35, 'sawtooth', .16); tone(466, .35, 'sawtooth', .16); },
   engine: () => { tone(70, 1.4, 'sawtooth', .3, { to: 190 }); noise(1.2, .2, 300, { to: 900 }); },
   jet: () => { noise(3.4, .55, 300, { type: 'bandpass', to: 2600, q: .7, atk: 1.2 }); tone(140, 3, 'sawtooth', .08, { to: 520 }); },
   alarm: () => { for (let i = 0; i < 4; i++) tone(i % 2 ? 620 : 820, .28, 'square', .14, { at: i * .3 }); },
+  buzz: () => { for (let i = 0; i < 40; i++) noise(.03, .05, 260 + (i % 3) * 40, { type: 'bandpass', q: 9, at: i * .05 }); },
+  fall: () => tone(1500, 1.15, 'sine', .22, { to: 190 }),
+  bonk: () => { tone(520, .1, 'triangle', .5, { to: 180 }); noise(.05, .4, 900); },
+  drum: () => { for (let i = 0; i < 2; i++) { tone(92, .4, 'sine', .8, { to: 46, at: i * .17 }); noise(.05, .3, 400, { at: i * .17 }); } },
   fanfare: () => { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => { tone(f, .3, 'square', .2, { at: i * .12 }); tone(f / 2, .3, 'sawtooth', .13, { at: i * .12 }); }); },
   choir: () => { [261, 329, 392, 523, 659].forEach(f => { tone(f, 2.8, 'sawtooth', .05, { atk: .6 }); tone(f * 1.005, 2.8, 'triangle', .11, { atk: .6 }); }); },
   bell: () => { for (let i = 0; i < 3; i++) { tone(1300, .8, 'sine', .3, { at: i * .28 }); tone(2590, .5, 'sine', .14, { at: i * .28 }); } },
 };
+// The bedside clock: four piercing beeps, a breath, repeat, with the plastic case rattling on the desk. Returns stop().
+export function clockAlarm() {
+  if (!ac) return () => { }; const g = ac.createGain(), bp = ac.createBiquadFilter(); bp.type = 'peaking'; bp.frequency.value = 2900; bp.gain.value = 9; bp.Q.value = 1.4; g.connect(bp); bp.connect(sfxBus); let n = 0;
+  const burst = () => { const v = Math.min(1, .62 + n++ * .13); for (let i = 0; i < 4; i++) { const at = i * .125; tone(2048, .075, 'square', .13 * v, { at, bus: g, atk: .002 }); tone(4096, .07, 'sine', .1 * v, { at, bus: g, atk: .002 }); tone(1024, .075, 'square', .05 * v, { at, bus: g }); for (let k = 0; k < 3; k++) noise(.014, .3 * v, 420, { type: 'bandpass', q: 5, at: at + k * .025, bus: g }); } };
+  burst(); const id = setInterval(burst, 820); let done = false;
+  return () => { if (done) return; done = true; clearInterval(id); g.gain.setValueAtTime(0, ac.currentTime); setTimeout(() => bp.disconnect(), 200); };
+}
+// Running liquid: hiss for the stream, chirping bubbles where it lands. set(flow 0..1, fill 0..1)
+export function liquidLoop(fizz = 0) {
+  if (!ac) return { set() { }, stop() { } }; const s = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noiseBuf; s.loop = true; b.type = 'bandpass'; b.Q.value = .8; b.frequency.value = 900; g.gain.value = 0; s.connect(b); b.connect(g); g.connect(sfxBus); s.start(); let nx = 0;
+  return {
+    set(v, fill = .5) { const t = ac.currentTime; g.gain.setTargetAtTime(v * .16, t, .04); b.frequency.setTargetAtTime(600 + fill * 1500, t, .1); if (v > .1 && t > nx) { nx = t + .025 + Math.random() * .07; const f = (260 + fill * 620) * (.7 + Math.random() * .8); tone(f, .05 + Math.random() * .05, 'sine', .15 * v, { to: f * 1.9 }); } if (fizz && Math.random() < .5) noise(.02, .05 * fizz, 8000, { type: 'highpass' }); },
+    stop() { g.gain.setTargetAtTime(0, ac.currentTime, .05); setTimeout(() => { try { s.stop(); } catch { } g.disconnect(); }, 400); },
+  };
+}
 
-const N = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
-const hz = s => 440 * Math.pow(2, (N[s.slice(0, -1)] + (+s.slice(-1) + 1) * 12 - 69) / 12);
+// ---------- music ----------
+const N = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 }, mf = m => 440 * Math.pow(2, (m - 69) / 12);
+const hz = s => mf(N[s.slice(0, -1)] + (+s.slice(-1) + 1) * 12);
 const seq = s => s.trim().split(/\s+/).map(x => x === '.' ? null : hz(x));
-const T = (bpm, bass, lead, k, s, h, o = {}) => ({ bpm, bass: seq(bass), lead: seq(lead), k, s, h, bw: 'triangle', lw: 'square', lv: .1, bv: .38, ...o });
+const QL = { '': [0, 4, 7, 12], m: [0, 3, 7, 12], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10], 7: [0, 4, 7, 10], dim: [0, 3, 6, 9] };
+const chord = s => { const m = s.match(/^([A-G]#?)(.*)$/); return QL[m[2]].map(k => { let n = 48 + N[m[1]] + k; while (n > 65) n -= 12; while (n < 52) n += 12; return n; }).sort((a, b) => a - b); };
+const T = (bpm, bass, lead, ch, k, s, h, o = {}) => ({ bpm, bass: seq(bass), lead: seq(lead), ch: ch.split(' ').map(chord), k, s, h, bw: 'triangle', lw: 'square', lv: .1, bv: .38, pad: .05, pw: 'sawtooth', arp: .05, aw: 'triangle', ap: [0, 1, 2, 3, 2, 1], as: 2, perc: '', sw: 0, ...o });
 const TRACKS = {
-  space: T(70, 'C2 . . . . . . . A1 . . . . . . . F1 . . . . . . . G1 . . . . . . .', 'E4 . G4 . B4 . G4 . C4 . E4 . A4 . E4 . F4 . A4 . C5 . A4 . D4 . G4 . B4 . D5 .', '', '', '', { lw: 'sine', lv: .2, ld: .9 }),
-  chill: T(84, 'D2 . . D2 . . A1 . G1 . . G1 . . B1 . C2 . . C2 . . G1 . F1 . . F1 . A1 . .', 'F4 . A4 . C5 . . . B4 . G4 . . . D4 . E4 . G4 . B4 . . . A4 . . C5 . . . .', 'x.....x.x.......', '....x.......x...', 'x.x.x.x.x.x.x.x.', { lw: 'triangle', lv: .18, ld: .4 }),
-  boss: T(152, 'D2 D2 . D2 D2 . D2 F2 D2 D2 . D2 G2 . F2 . C2 C2 . C2 C2 . C2 D#2 A#1 A#1 . A#1 A1 . A1 .', 'D4 . . F4 . . A4 . G#4 . A4 . F4 . . . C4 . . D#4 . . G4 . F4 . D4 . C#4 . . .', 'x.x...x.x.x...x.', '....x.......x..x', 'x.x.x.x.x.x.x.x.', { bw: 'sawtooth', bv: .22, lw: 'sawtooth', lv: .07 }),
-  trade: T(128, 'A1 . A1 . A1 . A1 . F1 . F1 . F1 . F1 . G1 . G1 . G1 . G1 . E1 . E1 . G#1 . G#1 .', 'A4 C5 E5 C5 A4 C5 E5 C5 A4 C5 F5 C5 A4 C5 F5 C5 B4 D5 G5 D5 B4 D5 G5 D5 G#4 B4 E5 B4 G#4 B4 E5 B4', 'x...x...x...x...', '....x.......x...', '..x...x...x...x.', { bw: 'sawtooth', bv: .2, lv: .055 }),
-  tuna: T(112, 'C2 . G2 . C2 . G2 . F2 . C2 . F2 . C2 . G1 . D2 . G1 . D2 . C2 . G2 . C2 . . .', 'E4 . G4 E4 C5 . G4 . A4 . F4 . C5 . A4 . B4 . G4 . D5 . B4 . C5 . G4 . E4 . . .', 'x.......x.......', '....x.......x...', 'x.x.x.x.x.x.x.x.', { lw: 'triangle', lv: .2 }),
-  doom: T(66, 'C2 . . . . . . . C2 . . . . . . . C#2 . . . . . . . B1 . . . . . . .', 'C4 . . . D#4 . . . F#4 . . . F4 . . . C#4 . . . E4 . . . G4 . . . F#4 . . .', 'x.........x.....', '', '', { bw: 'sawtooth', bv: .22, lw: 'sine', lv: .14, ld: .9 }),
-  cook: T(138, 'A1 . E2 . A1 . E2 . D2 . A2 . D2 . A2 . E2 . B2 . E2 . B2 . A1 . E2 . G#1 . E2 .', 'A4 . . C5 B4 . A4 . F4 . . A4 G4 . F4 . E4 . G#4 . B4 . D5 . C5 . A4 . B4 . . .', 'x...x...x...x...', '....x..x....x...', 'x.xxx.xxx.xxx.xx', { lw: 'square', lv: .08 }),
-  code: T(96, 'E2 . . E2 . . E2 . C2 . . C2 . . C2 . D2 . . D2 . . D2 . B1 . . B1 . . B1 .', 'E4 B4 E5 . . B4 . G4 C4 G4 E5 . . G4 . . D4 A4 F#5 . . A4 . . B3 F#4 D5 . . F#4 . .', 'x.....x...x.....', '....x.......x...', 'x...x...x...x...', { lw: 'triangle', lv: .16, ld: .3 }),
-  drive: T(118, 'A1 . A1 A1 . A1 . A1 F1 . F1 F1 . F1 . F1 C2 . C2 C2 . C2 . C2 G1 . G1 G1 . G1 . G1', 'A4 . . . E5 . D5 . C5 . . . A4 . . . G4 . . . E5 . D5 . B4 . . . D5 . . .', 'x...x...x...x...', '....x.......x...', 'x.x.x.x.x.x.x.x.', { bw: 'sawtooth', bv: .22, lw: 'sawtooth', lv: .08, ld: .5 }),
-  bar: T(104, 'E2 . . E2 G2 . A2 . E2 . . E2 D2 . B1 . A1 . . A1 C2 . D2 . E2 . B1 . E2 . . .', 'B4 . . D5 . . E5 . . . D5 . B4 . A4 . G4 . . A4 . . B4 . . . . . . . . .', 'x.....x.x.......', '....x.......x...', 'x.xxx.xxx.xxx.xx', { lw: 'sawtooth', lv: .06 }),
-  exec: T(92, 'G1 . . G1 . . G1 . D#2 . . D#2 . . D2 . C2 . . C2 . . C2 . D2 . . D2 . . F#1 .', 'G3 . A#3 . D4 . . . G4 . . . F4 . D#4 . C4 . D#4 . G4 . . . F#4 . . . D4 . . .', 'x.......x.x.....', '....x.......x...', '..x...x...x...x.', { bw: 'sawtooth', bv: .22, lw: 'sawtooth', lv: .08, ld: .35 }),
-  outro: T(124, 'F1 F1 . F1 . F1 F1 . G1 G1 . G1 . G1 G1 . A1 A1 . A1 . A1 A1 . C2 C2 . C2 . G1 G1 .', 'C5 . A4 . F4 . A4 C5 D5 . B4 . G4 . B4 D5 E5 . C5 . A4 . C5 E5 G5 . E5 . D5 . C5 .', 'x...x...x...x...', '....x.......x...', '..x...x...x...x.', { bw: 'sawtooth', bv: .2, lv: .09 }),
+  space: T(70, 'C2 . . . . . . . A1 . . . . . . . F1 . . . . . . . G1 . . . . . . .', 'E4 . G4 . B4 . G4 . C4 . E4 . A4 . E4 . F4 . A4 . C5 . A4 . D4 . G4 . B4 . D5 .', 'Cmaj7 Am7 Fmaj7 G7', '', '', '', { lw: 'sine', lv: .2, ld: .9, pad: .085, arp: .045, aw: 'sine', ap: [0, 2, 1, 3], as: 1, wash: 1 }),
+  chill: T(84, 'D2 . . D2 . . A1 . G1 . . G1 . . B1 . C2 . . C2 . . G1 . F1 . . F1 . A1 . .', 'F4 . A4 . C5 . . . B4 . G4 . . . D4 . E4 . G4 . B4 . . . A4 . . C5 . . . .', 'Dm7 G7 Cmaj7 Fmaj7', 'x.....x.x.......', '....x.......x...', 'x.x.x.x.x.x.x.x.', { lw: 'triangle', lv: .18, ld: .4, pad: .055, arp: .04, aw: 'sine', perc: '..x...x...x..x..', sw: .16 }),
+  boss: T(152, 'D2 D2 . D2 D2 . D2 F2 D2 D2 . D2 G2 . F2 . C2 C2 . C2 C2 . C2 D#2 A#1 A#1 . A#1 A1 . A1 .', 'D4 . . F4 . . A4 . G#4 . A4 . F4 . . . C4 . . D#4 . . G4 . F4 . D4 . C#4 . . .', 'Dm Dm Cm A#', 'x.x...x.x.x...x.', '....x.......x..x', 'x.x.x.x.x.x.x.x.', { bw: 'sawtooth', bv: .22, lw: 'sawtooth', lv: .07, pad: .045, arp: .035, aw: 'sawtooth', ap: [0, 2, 3, 2], as: 1, perc: 'x..x..x.x..x..x.' }),
+  trade: T(128, 'A1 . A1 . A1 . A1 . F1 . F1 . F1 . F1 . G1 . G1 . G1 . G1 . E1 . E1 . G#1 . G#1 .', 'A4 C5 E5 C5 A4 C5 E5 C5 A4 C5 F5 C5 A4 C5 F5 C5 B4 D5 G5 D5 B4 D5 G5 D5 G#4 B4 E5 B4 G#4 B4 E5 B4', 'Am F G E', 'x...x...x...x...', '....x.......x...', '..x...x...x...x.', { bw: 'sawtooth', bv: .2, lv: .055, pad: .06, stab: '..x..x....x..x..', perc: 'x.xxx.xxx.xxx.xx' }),
+  tuna: T(112, 'C2 . G2 . C2 . G2 . F2 . C2 . F2 . C2 . G1 . D2 . G1 . D2 . C2 . G2 . C2 . . .', 'E4 . G4 E4 C5 . G4 . A4 . F4 . C5 . A4 . B4 . G4 . D5 . B4 . C5 . G4 . E4 . . .', 'C F G C', 'x.......x.......', '....x.......x...', 'x.x.x.x.x.x.x.x.', { lw: 'triangle', lv: .2, pad: .035, pw: 'triangle', stab: '..x...x...x...x.', arp: .045, sw: .2, perc: '..xx..x...xx..x.' }),
+  doom: T(66, 'C2 . . . . . . . C2 . . . . . . . C#2 . . . . . . . B1 . . . . . . .', 'C4 . . . D#4 . . . F#4 . . . F4 . . . C#4 . . . E4 . . . G4 . . . F#4 . . .', 'Cdim Cdim C#dim Bdim', 'x.........x.....', '', '', { bw: 'sawtooth', bv: .22, lw: 'sine', lv: .14, ld: .9, pad: .08, arp: .02, wash: 1 }),
+  cook: T(138, 'A1 . E2 . A1 . E2 . D2 . A2 . D2 . A2 . E2 . B2 . E2 . B2 . A1 . E2 . G#1 . E2 .', 'A4 . . C5 B4 . A4 . F4 . . A4 G4 . F4 . E4 . G#4 . B4 . D5 . C5 . A4 . B4 . . .', 'Am Dm E Am', 'x...x...x...x...', '....x..x....x...', 'x.xxx.xxx.xxx.xx', { lw: 'square', lv: .08, pad: .03, stab: '..x...x...x...x.', arp: .04, perc: 'x..x..x.x..x..x.' }),
+  code: T(96, 'E2 . . E2 . . E2 . C2 . . C2 . . C2 . D2 . . D2 . . D2 . B1 . . B1 . . B1 .', 'E4 B4 E5 . . B4 . G4 C4 G4 E5 . . G4 . . D4 A4 F#5 . . A4 . . B3 F#4 D5 . . F#4 . .', 'Em7 Cmaj7 D Bm7', 'x.....x...x.....', '....x.......x...', 'x...x...x...x...', { lw: 'triangle', lv: .16, ld: .3, pad: .06, arp: .035, aw: 'sine', as: 1, perc: '..x..x..x..x..x.' }),
+  drive: T(118, 'A1 . A1 A1 . A1 . A1 F1 . F1 F1 . F1 . F1 C2 . C2 C2 . C2 . C2 G1 . G1 G1 . G1 . G1', 'A4 . . . E5 . D5 . C5 . . . A4 . . . G4 . . . E5 . D5 . B4 . . . D5 . . .', 'Am F C G', 'x...x...x...x...', '....x.......x...', 'x.x.x.x.x.x.x.x.', { bw: 'sawtooth', bv: .22, lw: 'sawtooth', lv: .08, ld: .5, pad: .07, arp: .05, aw: 'square', ap: [0, 1, 2, 3], as: 1, clap: 1 }),
+  bar: T(104, 'E2 . . E2 G2 . A2 . E2 . . E2 D2 . B1 . A1 . . A1 C2 . D2 . E2 . B1 . E2 . . .', 'B4 . . D5 . . E5 . . . D5 . B4 . A4 . G4 . . A4 . . B4 . . . . . . . . .', 'Em7 Em7 Am7 Em7', 'x.....x.x.......', '....x.......x...', 'x.xxx.xxx.xxx.xx', { lw: 'sawtooth', lv: .06, pad: .035, pw: 'square', stab: '...x..x....x..x.', arp: .03, sw: .22, clap: 1 }),
+  exec: T(92, 'G1 . . G1 . . G1 . D#2 . . D#2 . . D2 . C2 . . C2 . . C2 . D2 . . D2 . . F#1 .', 'G3 . A#3 . D4 . . . G4 . . . F4 . D#4 . C4 . D#4 . G4 . . . F#4 . . . D4 . . .', 'Gm D# Cm D', 'x.......x.x.....', '....x.......x...', '..x...x...x...x.', { bw: 'sawtooth', bv: .22, lw: 'sawtooth', lv: .08, ld: .35, pad: .065, arp: .035, aw: 'square', perc: 'x.xx.xx.x.xx.xx.', clap: 1 }),
+  outro: T(124, 'F1 F1 . F1 . F1 F1 . G1 G1 . G1 . G1 G1 . A1 A1 . A1 . A1 A1 . C2 C2 . C2 . G1 G1 .', 'C5 . A4 . F4 . A4 C5 D5 . B4 . G4 . B4 D5 E5 . C5 . A4 . C5 E5 G5 . E5 . D5 . C5 .', 'F G Am C', 'x...x...x...x...', '....x.......x...', '..x...x...x...x.', { bw: 'sawtooth', bv: .2, lv: .09, pad: .07, arp: .05, as: 1, clap: 1, perc: 'x.xxx.xxx.xxx.xx' }),
 };
+// One musical voice: two detuned oscillators through a moving filter, panned, with reverb and echo sends.
+function voice(f, d, type, vol, { at = 0, cut = 3000, cut2, q = .8, pan = 0, rv = 0, ec = 0, atk = .006, det = 0, out, hold = 0 } = {}) {
+  const t = ac.currentTime + at, g = ac.createGain(), b = ac.createBiquadFilter(), p = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain(); b.type = 'lowpass'; b.Q.value = q; b.frequency.setValueAtTime(cut, t); if (cut2) b.frequency.exponentialRampToValueAtTime(cut2, t + d); if (p.pan) p.pan.value = pan;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + atk); if (hold) g.gain.setValueAtTime(vol, t + hold); g.gain.exponentialRampToValueAtTime(.0006, t + d);
+  for (const c of det ? [-det, det] : [0]) { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = c; o.connect(b); o.start(t); o.stop(t + d + .05); }
+  b.connect(g); g.connect(p); p.connect(out || musicBus); for (const [k, n] of [[rv, verb], [ec, echo]]) if (k) { const s = ac.createGain(); s.gain.value = k; p.connect(s); s.connect(n); }
+}
+const kick = (at, v = 1) => { tone(165, .2, 'sine', .85 * v, { to: 43, at, bus: musicBus }); noise(.012, .3 * v, 3000, { at, bus: musicBus }); const t = ac.currentTime + at; duck.gain.cancelScheduledValues(t); duck.gain.setValueAtTime(.42, t); duck.gain.linearRampToValueAtTime(1, t + .2); };
+const snare = (at, v = 1, clap) => { noise(.15, .32 * v, 1900, { type: 'highpass', at, bus: musicBus }); noise(.2, .12 * v, 3200, { type: 'bandpass', at, bus: verb }); tone(205, .09, 'triangle', .28 * v, { to: 140, at, bus: musicBus }); if (clap) for (const k of [0, .011, .023]) noise(.05, .2 * v, 1500, { type: 'bandpass', q: 1.6, at: at + k, bus: musicBus }); };
 let cur = null, stepI = 0, nextT = 0;
-export function music(name) { if (name === cur) return; cur = name; stepI = 0; nextT = 0; }
+export function music(name) { if (name === cur) return; cur = name; stepI = 0; nextT = 0; if (name && echo) echo.delayTime.value = Math.min(.95, 60 / TRACKS[name].bpm * .75); }
 export function audioTick() {
   if (!ac || !cur || ac.state !== 'running') return;
-  const t = TRACKS[cur], sp = 60 / t.bpm / 4; const now = ac.currentTime;
-  if (nextT < now) nextT = now + .04;
-  while (nextT < now + .14) {
-    const at = nextT - now, i = stepI, b = t.bass[i % t.bass.length], l = t.lead[i % t.lead.length], o = { at, bus: musicBus };
-    if (b) tone(b, sp * 2.2, t.bw, t.bv, o);
-    if (l) { tone(l, t.ld || .22, t.lw, t.lv, o); if (t.ld) tone(l * 1.006, t.ld, t.lw, t.lv * .5, o); }
-    if (t.k[i % 16] === 'x') tone(140, .16, 'sine', .8, { to: 42, at, bus: musicBus });
-    if (t.s[i % 16] === 'x') noise(.13, .35, 1800, { type: 'highpass', at, bus: musicBus });
-    if (t.h[i % 16] === 'x') noise(.035, .12, 7500, { type: 'highpass', at, bus: musicBus });
+  const t = TRACKS[cur], sp = 60 / t.bpm / 4, now = ac.currentTime; if (nextT < now) { nextT = now + .04; echo.delayTime.value = Math.min(.95, 60 / t.bpm * .75); }
+  while (nextT < now + .16) {
+    const i = stepI, s = i % 32, b16 = i % 16, sec = Math.floor(i / 32) % 4, at = nextT - now + (i % 2 ? sp * t.sw : 0), hum = .84 + Math.random() * .3; // four passes: plain, arpeggio, full, breakdown into a fill
+    const b = t.bass[i % t.bass.length], l = t.lead[i % t.lead.length], ch = t.ch[s >> 3], brk = sec === 3 && s < 16 && !t.wash;
+    if (b) { voice(b, sp * 2.4, t.bw, t.bv * 1.05, { at, cut: 1100, cut2: 240, q: 2, out: duck }); tone(b, sp * 2.2, 'sine', t.bv * .55, { at, bus: musicBus }); }
+    if (l) { const d = t.ld || .24, pan = Math.sin(i * .7) * .22; voice(l, d + .08, t.lw, t.lv * hum, { at, cut: 4200, cut2: 1300, det: t.ld ? 7 : 3, pan, rv: .22, ec: .3 }); if (sec === 2) voice(l / 2, d + .1, 'triangle', t.lv * .6, { at, cut: 2400, pan: -pan, rv: .2 }); if (sec === 2 && s % 4 === 0) voice(l * 2, d * 1.4, 'sine', t.lv * .3, { at, cut: 9000, pan: -.4, rv: .5, ec: .4 }); }
+    if (s % 8 === 0) for (const [j, n] of ch.entries()) voice(mf(n), sp * 8.6, t.pw, t.pad * .5, { at, cut: 480 + sec * 160, cut2: 900 + sec * 420, det: 9, pan: (j - 1.5) * .42, rv: .5, atk: sp * 2.2, hold: sp * 6, out: duck });
+    if ((sec || t.wash) && i % t.as === 0 && t.arp) { const a = t.ap[Math.floor(i / t.as) % t.ap.length]; voice(mf(ch[a] + 12), .16, t.aw, t.arp * hum, { at, cut: 1500 + 1300 * Math.sin(i * .05) ** 2, pan: i % 4 < 2 ? .5 : -.5, rv: .25, ec: .45 }); }
+    if (t.stab && t.stab[b16] === 'x' && sec !== 0) for (const n of ch) voice(mf(n + 12), .11, 'square', .02, { at, cut: 2600, cut2: 700, rv: .3, out: duck });
+    if (!brk) { if (t.k[b16] === 'x') kick(at); if (t.s[b16] === 'x') snare(at, 1, t.clap); if (t.h[b16] === 'x') noise(.035, .12 * hum, 8200, { type: 'highpass', at, bus: musicBus }); if (sec > 0 && t.h && b16 % 4 === 2) noise(.16, .055, 9000, { type: 'highpass', at, bus: musicBus }); }
+    if (t.perc && t.perc[b16] === 'x' && sec !== 0) noise(.028, .06 * hum, 5200, { type: 'bandpass', q: 2.4, at, bus: musicBus });
+    if (sec === 3 && s >= 26 && t.s) snare(at, .3 + (s - 26) * .11); if (sec === 0 && s === 0 && i && t.k) noise(1.3, .1, 7000, { type: 'highpass', at, bus: musicBus }); // fill, then a crash
+    if (t.wash && s === 0) noise(sp * 26, .05, 500, { type: 'bandpass', to: 1800, q: .7, atk: sp * 12, at, bus: verb });
     stepI++; nextT += sp;
   }
 }

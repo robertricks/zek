@@ -1,13 +1,14 @@
 // The Path of Exile minigame: click-to-move ARPG with skills, flasks, loot, passives and a very unfair boss.
 import { THREE, V, G, C, FX, TAU, rand, pick, clamp, lerp, damp, newScene, onUpdate, minigame, mouseOnPlane, toScreen, music, sfx, shake, pop, fade, cine, setBloom, shot } from './core.js';
 import * as K from './models.js';
+import { openTree, resetTree } from './tree.js';
 const { mat, glow, grp } = K;
 
 export async function arpgScene() {
-  const s = newScene({ bg: 0x050406, fog: [0x050406, 16, 34], amb: .3, env: .12, sun: .75, sunPos: [8, 16, 6], sunColor: 0xa8b8ff, area: 20 }); setBloom(.6, .9); music('boss'); const R = 27;
+  const s = newScene({ bg: 0x050406, fog: [0x050406, 16, 34], amb: .46, env: .2, sun: 1.1, sunPos: [8, 16, 6], sunColor: 0xa8b8ff, area: 20 }); setBloom(.6, .9); music('boss'); const R = 27;
   const fl = K.tex(1024, 1024, (c, W, H) => { c.fillStyle = '#2d2926'; c.fillRect(0, 0, W, H); for (let j = 0; j < 8; j++) for (let i = -1; i < 8; i++) { const k = rand(-12, 12) | 0, x = i * 128 + (j % 2) * 64, y = j * 128; c.fillStyle = `rgb(${58 + k},${52 + k},${47 + k})`; c.fillRect(x + 3, y + 3, 122, 122); for (let q = 0; q < 16; q++) { c.fillStyle = `rgba(${pick(['0,0,0', '110,95,80'])},.12)`; c.fillRect(x + rand(110), y + rand(110), rand(3, 24), rand(2, 9)); } } for (let i = 0; i < 9; i++) { c.fillStyle = 'rgba(80,8,8,.3)'; c.beginPath(); c.ellipse(rand(W), rand(H), rand(20, 60), rand(14, 40), 0, 0, TAU); c.fill(); } }, { repeat: [9, 9] });
   const gd = K.M(new THREE.CircleGeometry(R + 4, 64), mat(0xffffff, { map: fl, roughness: .85 }), 0, 0, 0, s); gd.rotation.x = -Math.PI / 2; gd.castShadow = false; const stn = mat(0x4a443f, { roughness: 1, flatShading: true }), fires = [];
-  for (let i = 0; i < 30; i++) { const a = i / 30 * TAU, h = rand(2.4, 5.4); K.box(rand(3, 5), h, 2.4, stn, Math.cos(a) * (R + 2.5), h / 2, Math.sin(a) * (R + 2.5), s).rotation.y = -a + Math.PI / 2; } const pil = [];
+  const wall = []; for (let i = 0; i < 30; i++) { const a = i / 30 * TAU, h = rand(2.4, 5.4), b = K.box(rand(3, 5), h, 2.4, stn, Math.cos(a) * (R + 2.5), h / 2, Math.sin(a) * (R + 2.5), s); b.rotation.y = -a + Math.PI / 2; wall.push(b); } const pil = []; pil.wall = wall;
   for (let i = 0; i < 12; i++) { const a = i / 12 * TAU + .2, r = i % 2 ? 11 : 19, x = Math.cos(a) * r, z = Math.sin(a) * r, h = rand(1.2, 4); K.cyl(.75, .85, h, stn, x, h / 2, z, s, 9); K.cyl(1.05, 1.1, .35, stn, x, .17, z, s, 9); pil.push([x, z]); if (i % 3 === 0) { K.cyl(.32, .18, .3, mat(0x241c14), x, h + .15, z, s, 10); fires.push(V(x, h + .35, z)); K.lamp(s, 0xff7a2a, 24, x, h + 1.2, z, 13); } }
   for (let i = 0; i < 26; i++) { const a = rand(TAU), r = rand(4, R); K.sph(.1, mat(0x9a917a), Math.cos(a) * r, .1, Math.sin(a) * r, s, 1, .85, 1.1); }
   const hero = K.makeZek('exile'); hero.root.scale.setScalar(1.05); s.add(hero.root); hero.speed = 18; const staff = grp(0, 0, 0); K.cyl(.025, .03, 1.5, mat(0x3a2614), 0, .1, 0, staff); K.sph(.085, glow(0xff8a2a, 2), 0, .9, 0, staff); staff.rotation.x = 1.35; hero.hold(staff); const hl = K.lamp(s, 0xffd0a0, 17, 0, 3, 0, 15);
@@ -18,10 +19,9 @@ export async function arpgScene() {
 }
 
 const RAR = { cur: ['#e8c878', ['Scroll of Wisdom', '1x Transmutation Shard', 'Scroll of Wisdom', 'Chaos Orb', 'Scroll of Wisdom']], n: ['#d8d8d8', ['Rusted Sword', 'Another Rusted Sword', 'Driftwood Wand', '6-Socket Trash']], m: ['#8f8fff', ['Ring of +1 Light Radius', 'Boots of No Movespeed', 'Flask of Copium']], r: ['#ffff77', ['Doom Knuckle (1 alch)', 'Chest: 99% wrong', 'Rare Belt, Vendor It']], u: ['#ff8a3a', ['Goldrim #47', 'The Green Hood', 'Unique (not that one)']] };
-const PASS = [['+40% Fire damage', p => p.fire *= 1.4], ['+2 Fireball projectiles', p => p.proj += 2], ['+35% Attack speed', p => p.as *= 1.35], ['+120 Maximum life', p => { p.max += 120; p.hp += 120; }], ['Life leech on every hit', p => p.leech += .035], ['Cyclone is 50% larger', p => p.cyc *= 1.5], ['+20% Movement speed', p => p.sp *= 1.2], ['Nova freezes twice as long', p => p.freeze *= 2], ['Skills cost 35% less mana', p => p.cost *= .65]];
 
 function run(s, hero, hl, pil, R, mg, done) {
-  const p = { x: 0, z: 0, hp: 340, max: 340, mp: 120, mm: 120, sp: 6.4, lvl: 1, xp: 0, need: 9, fire: 1, proj: 3, as: 1, leech: 0, cyc: 1, freeze: 1, cost: 1, face: 0, fl: 3, fm: 3, inv: 0 };
+  resetTree(); const p = { x: 0, z: 0, hp: 340, max: 340, mp: 120, mm: 120, sp: 6.4, lvl: 1, xp: 0, need: 9, fire: 1, proj: 3, as: 1, leech: 0, cyc: 1, freeze: 1, cost: 1, face: 0, fl: 3, fm: 3, inv: 0 };
   G.hero = p; // test hook
   const cd = { q: 0, w: 0, e: 0, d: 0, a: 0 }, CD = { q: .75, w: 4, e: 5.5, d: 2.2 }; let foes = [], shots = [], loot = [], marks = [], t = 0, wave = 0, waveT = 0, kills = 0, cyc = 0, boss = null, bt = 0, paused = false, dead = false, doom = 0, mirror = null, target = null, fT = 0, full = 0;
   const h = mg.ui(`<div class="globe life"><i></i><b></b></div><div class="globe mana"><i></i><b></b></div><div class="skills">${[['1', '&#129514;'], ['2', '&#129516;'], ['Q', '&#128293;'], ['W', '&#127744;'], ['E', '&#10052;&#65039;'], ['Spc', '&#128168;']].map(([k, e]) => `<button data-k="${k}">${e}<em>${k === 'W' ? 'R' : k}</em><u></u></button>`).join('')}</div><div class="xp"><i></i></div><div class="bossbar" hidden><span></span><div><i></i></div></div>`, 'arpg');
@@ -69,9 +69,7 @@ function run(s, hero, hl, pil, R, mg, done) {
   mg.key({ KeyQ: () => act('Q'), KeyR: () => act('W'), KeyE: () => act('E'), Space: () => act('Spc'), Digit1: () => act('1'), Digit2: () => act('2') });
   function level() {
     p.lvl++; p.xp = 0; p.need = 7 + p.lvl * 5; p.max += 26; p.hp = p.max; p.mp = p.mm += 8; paused = true; sfx.fanfare(); FX.emit(V(p.x, 1, p.z), { n: 50, color: 0xffe08a, speed: 3, up: 3, life: 1, size: .25 }); G.mouse.down = false;
-    const o = [...PASS].sort(() => Math.random() - .5).slice(0, 3), d = mg.ui(`<div class="sheet"><h3>1 of 1,325 passives</h3><canvas width="1100" height="330" style="width:100%;border-radius:8px;background:#0a0806"></canvas><div class="row" style="justify-content:center;margin-top:14px">${o.map((q, i) => `<button class="btn alt" style="font-size:16px" data-i="${i}">${q[0]}</button>`).join('')}</div></div>`, 'ready');
-    const g = d.querySelector('canvas').getContext('2d'), N = []; for (let i = 0; i < 230; i++) { const a = rand(TAU), r = Math.sqrt(Math.random()); N.push([550 + Math.cos(a) * r * 520, 165 + Math.sin(a) * r * 150]); } g.strokeStyle = '#5d4d2a'; N.forEach((n, i) => { const m = [...N].sort((a, b) => Math.hypot(a[0] - n[0], a[1] - n[1]) - Math.hypot(b[0] - n[0], b[1] - n[1])); for (const q of m.slice(1, 3)) { g.beginPath(); g.moveTo(...n); g.lineTo(...q); g.stroke(); } }); N.forEach((n, i) => { g.fillStyle = i % 11 ? '#8a7440' : '#d9b455'; g.beginPath(); g.arc(n[0], n[1], i % 11 ? 4 : 8, 0, TAU); g.fill(); }); g.font = '800 23px Cinzel'; g.textAlign = 'center'; for (let i = 0; i < 3; i++) { const x = 220 + i * 330; g.fillStyle = '#ffdf80'; g.shadowColor = '#ffb020'; g.shadowBlur = 30; g.beginPath(); g.arc(x, 165, 22, 0, TAU); g.fill(); } g.shadowBlur = 0;
-    d.onclick = e => { const b = e.target.closest('button'); if (!b) return; o[+b.dataset.i][1](p); sfx.good(); d.remove(); paused = false; crowd(pick([['bricked', 'wrong node'], ['not meta', 'who does that'], ['respec costs 40 div btw'], ['guide says NO', 'bricked']])); };
+    openTree(mg, p, p.lvl, () => { sfx.good(); paused = false; G.mouse.down = false; crowd(pick([['bricked', 'wrong node'], ['not meta', 'who does that'], ['respec costs 40 div btw'], ['guide says NO', 'bricked']])); });
   }
   function startDoom() { doom = .001; crowd(['MIRROR??', 'fake', 'ninja it', 'DUDE PICK IT UP']); music(null); sfx.drop(); const a = Math.atan2(-p.x, -p.z); mirror = { x: p.x + Math.sin(a) * 5.5, z: p.z + Math.cos(a) * 5.5 }; const o = drop(mirror.x, mirror.z); o.name = 'Mirror of Kalandra'; o.mir = true; o.el.textContent = o.name; o.el.style.cssText = 'color:#fff;font-size:21px;border:2px solid #fff;background:#3a2a10'; const b = K.cyl(.35, .35, 14, new THREE.MeshBasicMaterial({ color: 0xfff2c0, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false }), mirror.x, 7, mirror.z, s); b.castShadow = false; pop('MIRROR DROP!!!', '#fff2c0', mg); hero.setFace('shock'); fT = 9; }
   function die(why) {
@@ -79,7 +77,7 @@ function run(s, hero, hl, pil, R, mg, done) {
   }
   // ---------- loop ----------
   hero.pose('stand'); pack(); wave++;
-  C.fn = () => { C.pos.set(p.x, 12.8, p.z + 8.6); C.look.set(p.x, .4, p.z - .6); C.fov = 42; C.hand = 0; };
+  C.fn = () => { for (const b of pil.wall) b.visible = b.position.z < p.z + 1 || b.position.z > p.z + 16; C.pos.set(p.x, 12.8, p.z + 8.6); C.look.set(p.x, .4, p.z - .6); C.fov = 42; C.hand = 0; };
   mg.update((dt, now) => {
     if (dead) return; if (paused) dt = 0; t += dt; if (dt && (cT -= dt) < 0) { const m = q0.shift() || pick(IDLE); chat(...m); cT = q0.length ? rand(.35, .8) : rand(2.2, 4); } for (const k in cd) cd[k] -= dt; p.inv -= dt; if (fT > 0 && (fT -= dt) <= 0) hero.setFace('w'); p.hp = Math.min(p.max, p.hp + 3 * dt); p.mp = Math.min(p.mm, p.mp + 9 * dt);
     // movement and basic attack

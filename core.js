@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { sfx, music, blip, audioTick, setMuted, unlock } from './audio.js';
+import { sfx, music, blip, audioTick, setMuted, unlock, clockAlarm, liquidLoop } from './audio.js';
 import { ART } from './cards.js';
 
 export { THREE };
@@ -82,6 +82,7 @@ export function fly(pts, looks, fov, dur, e = ease.soft) {
   C.fn = null; C.roll = 0; const tok = ++C.tok, a = new THREE.CatmullRomCurve3(pts.map(v3), false, 'centripetal'), b = new THREE.CatmullRomCurve3(looks.map(v3), false, 'centripetal'), f0 = C.fov;
   return tween(dur, t => { if (tok !== C.tok) return; a.getPointAt(t, C.pos); b.getPoint(t, C.look); C.fov = lerp(f0, fov, t); }, e);
 }
+export const hitstop = (s = .06, slow = .03) => { const me = scope; G.ts = slow; wait(s, true).then(() => { if (me === scope) G.ts = 1; }); }; // freeze for a beat on impact
 export const shake = a => { C.shake = Math.max(C.shake, a); };
 
 // ---------- scopes, timing ----------
@@ -100,6 +101,7 @@ export let scope = new Scope();
 let children = [];
 export const onUpdate = f => scope.update(f);
 export const clearUpdates = () => { scope.ups = []; };
+export const onEnd = f => scope.offs.push(f); // runs when the scene is left, however it is left
 export const ui = (h, c) => scope.ui(h, c);
 export function tween(dur, fn, e = ease.inOut, real = false) {
   return new Promise(res => { scope.tweens.push({ t: 0, dur, fn, e, real, res }); });
@@ -213,7 +215,7 @@ export function setMoney(n) { G.money = n; const e = $('#net'); e.querySelector(
 export const CAST = {
   zek: { n: 'Zek', c: '#2fbf6b', p: 330 }, ben: { n: 'Ben', c: '#ff7a45', p: 150 }, doc: { n: 'Doc', c: '#c9d6e8', p: 105 },
   plan: { n: 'Professor Plantlover', c: '#7ddc6a', p: 240 }, tuna: { n: 'Tuna', c: '#e9b872', p: 480 }, lisa: { n: 'Lisa of AMD', c: '#ff6a1a', p: 270 },
-  earl: { n: 'Big Earl', c: '#d8b24a', p: 90 }, dad: { n: "Zek's Dad", c: '#8fd16a', p: 175 }, jensen: { n: 'Jensen', c: '#76b900', p: 160 }, news: { n: 'Breaking News', c: '#ff4b4b', p: 190 }, board: { n: 'The Board', c: '#aab2c8', p: 130 }, pilot: { n: 'Zek Force One', c: '#9fe3ff', p: 170 },
+  claude: { n: 'Claude', c: '#e08a5f', p: 260 }, earl: { n: 'Big Earl', c: '#d8b24a', p: 90 }, dad: { n: "Zek's Dad", c: '#8fd16a', p: 175 }, jensen: { n: 'Jensen', c: '#76b900', p: 160 }, news: { n: 'Breaking News', c: '#ff4b4b', p: 190 }, board: { n: 'The Board', c: '#aab2c8', p: 130 }, pilot: { n: 'Zek Force One', c: '#9fe3ff', p: 170 },
 };
 let dlg = null;
 export function say(who, text, { char, shout = false, face, auto = 0 } = {}) {
@@ -301,11 +303,11 @@ export function panel(mg, w, h) {
 // ---------- input ----------
 const track = e => { const m = G.mouse; m.x = e.clientX; m.y = e.clientY; m.nx = m.x / W * 2 - 1; m.ny = 1 - m.y / H * 2; };
 addEventListener('pointermove', track);
-addEventListener('pointerdown', e => { unlock(); track(e); if (e.target === canvas) G.mouse.down = true; if (!e.target.closest('button') && advance()) G.mouse.down = false; });
-addEventListener('pointerup', () => { G.mouse.down = false; });
+addEventListener('pointerdown', e => { unlock(); track(e); if (G.pause) return; if (e.target === canvas) G.mouse.down = true; if (!e.target.closest('button') && advance()) G.mouse.down = false; });
+addEventListener('pointerup', () => { unlock(); G.mouse.down = false; }); // phones only allow sound from the finger lifting
 addEventListener('pointercancel', () => { G.mouse.down = false; });
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('keydown', e => { unlock(); G.keys.add(e.code); if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat && !e.target.closest?.('button') && advance()) { e.preventDefault(); e.stopImmediatePropagation(); } });
+addEventListener('keydown', e => { unlock(); if (G.pause) return; G.keys.add(e.code); if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat && !e.target.closest?.('button') && advance()) { e.preventDefault(); e.stopImmediatePropagation(); } });
 addEventListener('keyup', e => G.keys.delete(e.code));
 addEventListener('blur', () => { G.keys.clear(); G.mouse.down = false; });
 let muted = false;
@@ -344,7 +346,7 @@ export function draw() { if (!G.scene) return; if (G.bloom) composer.render(); e
 let last = 0, slow = 0, frames = 0, sum = 0, before = 0, capped = false;
 function loop(now) {
   requestAnimationFrame(loop);
-  const raw = (now - last) / 1000; last = now; if (G.manual) return;
+  const raw = (now - last) / 1000; last = now; if (G.manual) return; if (G.pause) { audioTick(); return; }
   step(clamp(raw, .001, .05)); draw();
   // Drop quality automatically on slower machines.
   if (raw < .4 && !document.hidden && !capped) {
@@ -359,7 +361,7 @@ export function start() { resize(); requestAnimationFrame(loop); }
 export function resetScope() {
   children.forEach(c => c.dispose()); children = []; scope.dispose(); scope = new Scope();
   dlg = null; $('#dialog').classList.remove('on'); $('#card').classList.remove('on'); $('#gl').classList.remove('frozen');
-  G.mgDone = null; G.ts = 1; $('#btnSkip').hidden = true; hint(''); cine(false);
+  G.mgDone = null; G.ts = 1; G.pause = false; $('#btnSkip').hidden = true; hint(''); cine(false);
 }
 export async function runScene(fn) {
   resetScope(); G.runId = (G.runId || 0) + 1;
@@ -369,4 +371,4 @@ export async function runScene(fn) {
 const mc = new MessageChannel(); let mcq = []; mc.port1.onmessage = () => { const q = mcq; mcq = []; q.forEach(f => f()); };
 window.__adv = async (sec, dt = 1 / 30) => { G.manual = true; for (let t = 0; t < sec; t += dt) { step(dt); await new Promise(r => { mcq.push(r); mc.port2.postMessage(0); }); } draw(); };
 window.__G = G; window.__C = C; window.__advance = advance;
-export { sfx, music };
+export { sfx, music, clockAlarm, liquidLoop };
