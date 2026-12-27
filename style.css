@@ -266,3 +266,24 @@ body:has(.phone) #net,body:has(canvas.panel) #net{opacity:0}
  .ready .sheet{padding:10px 16px;width:460px}.ready .sheet h3{margin-bottom:5px;font-size:21px}.ready .art svg{max-height:42vh}.ready p{margin:6px 0!important;font-size:16px!important}.ready .btn{padding:8px 22px;font-size:17px}
  #dialog{min-height:84px;padding:16px 20px 12px}
 }
+
+#menu .mixer .doc{cursor:pointer;flex:0 0 auto;gap:8px;color:#c1cbe0}
+#menu .doc small{font:700 10px system-ui;letter-spacing:.08em;border:1px solid #687794;border-radius:4px;padding:2px 4px}
+#menu #docAudio{appearance:none;border:1px solid #75819a;background:#30394d;width:39px;height:22px;flex:none;border-radius:15px;margin:0;padding:3px;transition:background .14s}
+#menu #docAudio::before{content:'';display:block;width:14px;height:14px;border-radius:50%;background:white;transition:transform .14s}
+#menu #docAudio:checked{background:#16704c;border-color:var(--green)}
+#menu #docAudio:checked::before{transform:translateX(17px)}
+#menu #docAudio:checked ~ *{color:var(--green);border-color:currentColor}
+#menu #docAudio:focus-visible{outline:2px solid white;outline-offset:4px}
+
+.combat .form{font:bold 13px system-ui;letter-spacing:.09em;color:#ffbd78}
+.combat .telegraph{height:4px;background:#ffffff1a;margin:8px 0;border-radius:4px;overflow:hidden}
+.combat .telegraph i{display:block;height:100%;transform-origin:left}
+.combat .counter{font:700 13px system-ui;letter-spacing:.06em;color:#67e8ff}
+.combat .counter.now{background:#57f1fd;color:#09152a;padding:5px}
+
+@media (min-width:960px) and (min-height:640px){
+  #menu .chapters{grid-template-columns:repeat(6,minmax(0,1fr))}
+  #menu .chapters button{font-size:clamp(13px,1.55vh,15px)}
+  #menu .chapters button svg{margin-bottom:8px}
+}

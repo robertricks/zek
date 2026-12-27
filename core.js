@@ -257,7 +257,7 @@ export function setMoney(n) { G.money = n; const e = $('#net'); e.querySelector(
 export const CAST = {
   zek: { n: 'Zek', c: '#2fbf6b', p: 330 }, ben: { n: 'Ben', c: '#ff7a45', p: 150 }, doc: { n: 'Doc', c: '#c9d6e8', p: 105 },
   plan: { n: 'Professor Plantlover', c: '#7ddc6a', p: 240 }, tuna: { n: 'Tuna', c: '#e9b872', p: 480 }, lisa: { n: 'Lisa of AMD', c: '#ff6a1a', p: 270 },
-  claude: { n: 'Claude', c: '#e08a5f', p: 260 }, earl: { n: 'Big Earl', c: '#d8b24a', p: 90 }, dad: { n: "Zek's Dad", c: '#8fd16a', p: 175 }, jensen: { n: 'Jensen', c: '#76b900', p: 160 }, news: { n: 'Breaking News', c: '#ff4b4b', p: 190 }, board: { n: 'The Board', c: '#aab2c8', p: 130 }, pilot: { n: 'Zek Force One', c: '#9fe3ff', p: 170 }, sarge: { n: 'Sergeant Linh', c: '#b9d46a', p: 205 }, handler: { n: 'Baggage Handler', c: '#ff7a1a', p: 48 },
+  claude: { n: 'Claude', c: '#e08a5f', p: 260 }, earl: { n: 'Big Earl', c: '#d8b24a', p: 90 }, dad: { n: "Zek's Dad", c: '#8fd16a', p: 175 }, jensen: { n: 'Jensen', c: '#76b900', p: 160 }, news: { n: 'Breaking News', c: '#ff4b4b', p: 190 }, board: { n: 'The Board', c: '#aab2c8', p: 130 }, pilot: { n: 'Zek Force One', c: '#9fe3ff', p: 170 }, sarge: { n: 'Sergeant Linh', c: '#b9d46a', p: 205 }, headwinds: { n: 'Headwinds', c: '#ff4656', p: 48 },
 };
 let dlg = null;
 export function say(who, text, { char, shout = false, face, auto = 0 } = {}) {

@@ -15,7 +15,7 @@ async function check() {
       const file = new URL(route.request().url()).pathname.slice(1);
       if (!file) return route.fulfill({ contentType: 'text/html', body: '<button>Play</button>' });
       if (/^[a-z-]+\.js$/.test(file)) return route.fulfill({ contentType: 'text/javascript', body: readFileSync(file) });
-      if (!/^score\/original[a-z]+\.ogg$/.test(file)) return route.abort();
+      if (!/^score\/(original|doc)[a-z]+\.ogg$/.test(file)) return route.abort();
       if (missing) return route.fulfill({ status: 404, body: 'missing' });
       return route.fulfill({ contentType: 'audio/ogg', body: readFileSync(file) });
     });
@@ -124,6 +124,25 @@ async function check() {
       await page.evaluate(name => a.music(name), name);
       await page.waitForFunction(name => a.probe().loop && a.probe().track === name, name, { timeout: 6000 });
     }
+    assert.equal(await page.evaluate(() => a.getDocAudio()), false);
+    await page.evaluate(() => a.setDocAudio(true));
+    for (const name of [...names, 'flight', 'headwinds', 'overdrive']) {
+      await page.evaluate(name => a.music(name), name);
+      const key = 'doc' + (name === 'flight' ? 'boss' : name);
+      await page.waitForFunction(key => a.probe().recording === key, key, { timeout: 6000 });
+    }
+    // Switch arrangements while the scene menu holds the audio clock.
+    await page.evaluate(() => a.pauseAudio(true));
+    await page.waitForFunction(() => !a.audioOn());
+    await page.evaluate(() => {
+      a.setDocAudio(false);
+      a.setDocAudio(true);
+      a.setDocAudio(false);
+    });
+    await page.waitForFunction(() => a.probe().recording === 'originalboss');
+    assert.equal(await page.evaluate(() => a.audioOn()), false);
+    await page.evaluate(() => a.pauseAudio(false));
+    await page.waitForFunction(() => a.audioOn());
     await page.evaluate(() => a.music('trade'));
     await page.waitForFunction(() => a.probe().loop);
     await page.waitForTimeout(400);
@@ -157,7 +176,7 @@ async function check() {
     });
     assert.ok(restored.firing > .01 && restored.stopped < .001, 'held trigger survives replacement and releases cleanly');
     assert.deepEqual(errors, []);
-    console.log('Passed all 12 loops, live fallback, hallway, pause and audio recovery');
+    console.log('Passed all 12 original and 14 Doc loops, live fallback, hallway, pause and audio recovery');
   } finally {
     await browser.close();
   }

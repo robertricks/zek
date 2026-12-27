@@ -3,7 +3,7 @@
 import { THREE, V, G, C, FX, TAU, ease, rand, pick, clamp, lerp, damp, cam, toScreen, shot, camTo, onUpdate, tween, wait, onEnd, cine, hint, say, reveal, minigame, pop, shake, hitstop, music, sfx } from './core.js';
 import { loadGuns, gunMotor, startBurst, shotInterval } from './audio.js';
 import * as K from './models.js';
-import { fighter, chute, suitcase, makeHandler } from './raiders.js';
+import { fighter, chute, warhead, makeHeadwinds } from './raiders.js';
 import { parachutist, ragdoll } from './pilots.js';
 const { mat, glow, box, rbox, cyl, sph, plane, tex, grp, sign, tube, M, fuse } = K;
 const COARSE = matchMedia('(pointer:coarse)').matches, UP = V(0, 1, 0), RED = 0xc81e1e;
@@ -31,6 +31,103 @@ export function turret(J) {
   T.update = dt => { Y.rotation.y = T.yaw; P.rotation.x = -T.pitch + rand(-.009, .009) * T.flash; P.position.z = .66 - T.flash * .11; B.rotation.z += T.spin * dt; T.flash = Math.max(0, T.flash - dt * 16); fl.visible = T.flash > .1; fl.scale.setScalar(.6 + T.flash * rand(.7, 1.35)); fl.material.rotation = rand(TAU); li.intensity = T.flash * 22; if (!Y.visible) return; Y.updateWorldMatrix(true, true); grips[0].getWorldPosition(z.reach.L.p); grips[1].getWorldPosition(z.reach.R.p); z.headX = -T.pitch * .5; z.update(dt); }; return T;
 }
 
+// Two expanding slipstreams. Reuse one vertex buffer so the gust costs
+// two draws regardless of the number of projectiles in the air.
+function slipstream(parent) {
+  const turns=1.35, strips=5, steps=86, p=[], index=[];
+  for(let j=0;j<strips;j++) for(let i=0;i<=steps;i++){
+    const u=i/steps, a=(Math.pow(u,.8)*turns+j/strips)*TAU+.19*Math.sin(12*u+j);
+    const width=Math.sin(Math.PI*u)*(.088+.048*Math.sin(u*17+j));
+    const k=p.length/3;
+    for(const edge of [-1,1]){
+      const r=1.2+u*3.5+.34*Math.sin(j+u*9)+edge*width;
+      p.push(Math.sin(a)*r,Math.cos(a)*r,u);
+    }
+    if(i) index.push(k-2,k-1,k,k,k-1,k+1);
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+  g.setIndex(index);
+  const material=new THREE.MeshBasicMaterial({color:0x90efff,transparent:true,depthWrite:false,side:THREE.DoubleSide});
+  const jets=[0,1].map(()=>{ const o=new THREE.Mesh(g,material); o.visible=false; parent.add(o); return o; });
+  const end=V();
+  let rotation=0;
+  return (dt,targets,direction,power,hit)=>{
+    rotation+=dt*(3+power*6);
+    material.color.set(hit?0xff5638:0xa4f7ff);
+    material.opacity=.2+.36*power;
+    jets.forEach((o,i)=>{
+      o.visible=!!direction && power>.01 && (targets[2].hp>0 || targets[i].hp>0);
+      if(!o.visible) return;
+      o.position.copy(targets[i].p);
+      end.set(-direction*2+(i?1:-1)*1.5,1.6,5);
+      const length=o.position.distanceTo(end);
+      o.lookAt(end);
+      o.rotateZ((i?1:-1)*rotation);
+      o.scale.set(1,1,length*power);
+    });
+  };
+}
+
+// Streaks share one draw call even during sustained fire. Detached parts
+// keep their world transform and tumble about their own centre of mass.
+function shrapnel(parent) {
+  const root=grp(0,0,0,parent), chunks=[];
+  const hot=Array.from({length:80},()=>({p:V(),v:V(),life:0}));
+  const streaks=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),
+    new THREE.MeshBasicMaterial({color:0xffb347,transparent:true,
+      blending:THREE.AdditiveBlending,depthWrite:false}),hot.length);
+  streaks.frustumCulled=false;
+  streaks.count=0;
+  root.add(streaks);
+  const axis=V(0,0,1), dir=V(), scale=V(), q=new THREE.Quaternion(), m=new THREE.Matrix4();
+  let next=0;
+  function spark(p,n=5) {
+    for(let i=0;i<n;i++) {
+      const h=hot[next++%hot.length], a=rand(TAU), speed=rand(9,27);
+      h.life=rand(.13,.32);
+      h.p.copy(p);
+      h.v.set(speed*Math.cos(a),speed*Math.sin(a),rand(-14,-4));
+    }
+  }
+  function eject(part,sign) {
+    if(part.userData.free) return;
+    part.userData.free=true;
+    part.updateWorldMatrix(true,true);
+    const o=grp(0,0,0,root);
+    new THREE.Box3().setFromObject(part).getCenter(o.position);
+    o.attach(part);
+    chunks.push({o,v:V(sign*rand(10,18),rand(4,11),rand(-12,-3)),age:0,spin:sign*rand(2,5)});
+    spark(o.position,22);
+    FX.boom(o.position,1.1);
+  }
+  function step(dt) {
+    if(!root.visible) return;
+    for (const c of chunks) {
+      if(!c.o.visible) continue;
+      c.age+=dt;
+      c.o.visible=c.age<3.2;
+      c.v.y-=18*dt;
+      c.o.position.addScaledVector(c.v,dt);
+      c.o.rotateX(dt*2);
+      c.o.rotateZ(dt*c.spin);
+      if(c.age<1.4 && Math.random()<dt*13) FX.smoke(c.o.position,1.35);
+    }
+    streaks.count=0;
+    for (const h of hot) {
+      if(h.life<=0 || (h.life-=dt)<=0) continue;
+      h.p.addScaledVector(h.v,dt);
+      h.v.y-=26*dt;
+      const w=Math.min(1,h.life*7);
+      q.setFromUnitVectors(axis,dir.copy(h.v).normalize());
+      scale.set(.085*w,.085*w,h.v.length()*.06*w);
+      streaks.setMatrixAt(streaks.count++,m.compose(h.p,q,scale));
+    }
+    if(streaks.count) streaks.instanceMatrix.needsUpdate=true;
+  }
+  return {spark,eject,step,hide:()=>{ root.visible=false; }};
+}
+
 export function makeDogfight(s, J, fly) {
   const T = turret(J), proto = fighter(false), boss = fighter(true), all = grp(0, 0, 0, s), E = [], t0 = { t: 0 };
   for (let i = 0; i < 12; i++) { const ace = i === 11, o = ace ? boss : i ? proto.clone() : proto; o.visible = false; all.add(o); E.push({ o, ace, fl: o.children.filter(q => q.material && q.material.blending === THREE.AdditiveBlending && q.geometry.type === 'ConeGeometry'), st: 'off', hp: 1, max: ace ? 95 : 15, a: 0, r: 50, h: 4, da: 0, k: 1, ph: rand(9), p: V(), v: V(), ch: 0, t: 0 }); }
@@ -48,9 +145,16 @@ export function makeDogfight(s, J, fly) {
   const tm = new THREE.MeshBasicMaterial({ color: 0xffd86a, transparent: true, opacity: .95, blending: THREE.AdditiveBlending, depthWrite: false }); tm.color.multiplyScalar(2); const tg = new THREE.BoxGeometry(.075, .075, 4.2), TR = [...Array(16)].map(() => { const o = new THREE.Mesh(tg, tm); o.visible = false; all.add(o); return { o, k: 1, a: V(), b: V(), d: 1 }; });
   const CN = 40, cs = new THREE.InstancedMesh(new THREE.CylinderGeometry(.022, .022, .13, 8), mat(0xe0a83a, { metalness: 1, roughness: .25 }), CN), CA = [...Array(CN)].map(() => ({ p: V(0, -999, 0), v: V(), r: 0 })), mx = new THREE.Matrix4(), qu = new THREE.Quaternion(), eu = new THREE.Euler(), one = V(1, 1, 1), look = new THREE.Object3D(), tmp = V(), dir = V(); cs.frustumCulled = false; all.add(cs); let ci = 0, ti = 0, chi = 0;
   s.userData.dog = { E, RK, T };
-  // the Baggage Handler, his weak spots (two engines, a heart, a fist) and the luggage he throws
-  const H = makeHandler(), BT = [0, 1, 2, 3].map(i => ({ part: i, p: V(), hp: 0, max: [84, 84, 180, 15][i], size: [3.5, 3.5, 2.9, 2.8][i], st: 'off' })), BAG = [...Array(9)].map((_, i) => { const o = suitcase([0xb3272d, 0x2b63b5, 0x2f8a56, 0xd98a1f, 0x7a3fb0][i % 5]); o.scale.setScalar(2.3); o.visible = false; all.add(o); return { o, on: false, hp: 2, p: V(), q: V(), d: V(), v: 0, t: 0 }; }), B = { a: 0, to: 0, y: 0 }; H.root.visible = false; all.add(H.root, H.beam);
-  const place = () => { H.root.position.set(Math.sin(B.a) * 50, B.y + Math.sin(t0.t * 1.2) * 1.2, Math.cos(B.a) * 50); H.root.rotation.y = B.a + Math.PI; };
+  const debris=shrapnel(all), wake = slipstream(all), H = makeHeadwinds(), B = { a: 0, y: 0 };
+  const BT = [86,86,258,14].map((max,part) => ({
+    part, p: V(), hp: 0, max, size: [3.5,3.5,2.85,3][part], st:'off'
+  }));
+  const missile = warhead(), missiles = Array.from({length:9}, () => {
+    const o=missile.clone(); o.scale.setScalar(2.3); o.visible=false; all.add(o);
+    return { o, on:false, hp:2, p:V(), q:V(), d:V(), v:0, t:0 };
+  });
+  H.root.visible=false; all.add(H.root,H.beam);
+  const place = () => { H.root.position.set(Math.sin(B.a) * 50, B.y + 3.7*H.form + Math.sin(t0.t * 1.2) * 1.2, Math.cos(B.a) * 50); H.root.rotation.y = B.a + Math.PI; };
 
   const spawn = (e, a, r, h, far) => { e.a = a; e.r = r; e.h = h; e.da = rand(.13, .26) * pick([-1, 1]); e.k = .9; e.hp = e.max; e.st = 'fly'; e.ch = 0; e.v.set(0, 0, 0); e.o.visible = true; far === 'below' ? e.p.set(Math.sin(a) * r * 1.1, -46, Math.cos(a) * r * 1.1 - 14) : e.p.set(Math.sin(a) * 190, h + 24, Math.cos(a) * 190); };
   const kill = e => { e.st = 'dead'; e.t = 0; e.v.set(clamp(e.v.x, -12, 12) + rand(-3, 3), 5, -14); FX.boom(e.p, e.ace ? 3.4 : 2); sfx.blast(e.ace ? 1.4 : 1, side(e.p)); shake(e.ace ? .34 : .15); const c = CH[chi++ % CH.length]; c.visible = true; c.position.copy(e.p).add(V(0, 5, 0)); c.userData.t = c.userData.cut = c.userData.jolt = 0; c.rotation.set(0, 0, 0); c.scale.setScalar(.01); c.userData.rag.reset(tmp.copy(c.position).add(V(0, -.3 * canopySize - .4 * pilotSize, 0)), V(rand(-5, 5), 9, rand(-5, 5))); hang(c); PC[CH.indexOf(c)].hp = canopyHits; };
@@ -119,7 +223,7 @@ export function makeDogfight(s, J, fly) {
     sfx.breakup(side(p));
     hitstop(.045);
   };
-  const drop = r => { r.on = r.o.visible = false; };
+  const drop = r => { r.returning = false; r.on = r.o.visible = false; };
   loadGuns(); let motor = null; onEnd(() => motor && motor.stop()); const side = p => tmp2.copy(p).applyMatrix4(cam.matrixWorldInverse).normalize().x, tmp2 = V();
   const step = dt => {
     t0.t += dt; T.update(dt); if (T.Y.visible && !motor) motor = gunMotor(); if (motor) motor.set(T.Y.visible ? Math.min(1, T.spin / 46) : 0, T.flash > .2);
@@ -132,7 +236,20 @@ export function makeDogfight(s, J, fly) {
       e.a += e.da * dt; tmp.set(Math.sin(e.a) * e.r, e.h + Math.sin(t0.t * 1.1 + e.ph) * 3.6, Math.cos(e.a) * e.r); const b = e.p.clone(); e.p.lerp(tmp, 1 - Math.exp(-e.k * dt)); if (dt > 0) e.v.lerp(b.subVectors(e.p, b).divideScalar(dt), 1 - Math.exp(-5 * dt));
       dir.set(e.v.x, e.v.y, e.v.z * .4 + 52).normalize(); if (e.ch > 0) dir.lerp(tmp.copy(e.p).negate().normalize(), Math.min(1, (1.15 - e.ch) * 2.2)).normalize(); look.position.copy(e.p); look.lookAt(tmp.copy(e.p).add(dir)); look.rotateZ(clamp(-e.v.x * .035, -1.1, 1.1)); e.o.position.copy(e.p); e.o.quaternion.slerp(look.quaternion, 1 - Math.exp(-6 * dt)); for (const f of e.fl) f.scale.set(1, rand(.75, 1.2), 1);
     }
-    if (H.root.visible) { place(); H.update(dt); BT.forEach((b, i) => H.at(i, b.p)); for (const i of [0, 1]) if (H.eng[i].bad.visible) { FX.fire(BT[i].p.clone().add(V(0, 1.5, 0)), 2.6); if (Math.random() < .5) FX.smoke(BT[i].p.clone().add(V(0, 2.4, 0)), 3.4); } }
+    debris.step(dt);
+    if (H.root.visible) {
+      place(); H.update(dt);
+      BT.forEach((b,i)=>H.at(i,b.p));
+      for(const i of [0,1]) {
+        const a=H.eng[i];
+        if(H.form<.25 && a.loss>.54 && Math.random()<dt*19) {
+          const p=tmp.copy(BT[i].p);
+          p.y+=1.2;
+          if(!a.ok.visible) FX.fire(p,2.1);
+          FX.smoke(p,a.ok.visible?1.35:2.6);
+        }
+      }
+    }
     for (const c of CH) { const u = c.userData, r = u.rag; u.man.visible = c.visible; if (!c.visible) continue; u.t += dt; u.jolt = Math.max(0, (u.jolt || 0) - dt * 2.4); for (const b of r.bits) if (!r.broken && b.t < .8 && Math.random() < 1 - Math.exp(-32 * dt)) FX.emit(b.p, { n: 1, color: RD, speed: .6, life: .4, size: .15, g: 6, glow: false }); const pc = PC[CH.indexOf(c)];
       if (r.broken) {
         r.step(dt, { g: 17, wind: tmp.set(0, -6, -15) });
@@ -149,7 +266,7 @@ export function makeDogfight(s, J, fly) {
   };
   onUpdate(step);
   const fire = to => { // one round: flash, tracer, brass
-    const m = T.muzzle(); T.flash = 1; const q = TR[ti++ % TR.length]; q.a.copy(m); q.b.copy(to); q.k = 0; q.d = m.distanceTo(to); q.o.lookAt(to); q.o.position.copy(m); const c = CA[ci++ % CN]; T.P.localToWorld(c.p.set(.24, -.02, .1)); c.v.set(Math.cos(T.yaw) * rand(2, 3.4), rand(1.6, 3), -Math.sin(T.yaw) * 2); };
+    const m = T.muzzle(); T.flash = 1; const q = TR[ti++ % TR.length]; q.a.copy(m); q.b.copy(to); q.k = 0; q.d = m.distanceTo(to); q.o.position.copy(m); q.o.lookAt(to); const c = CA[ci++ % CN]; T.P.localToWorld(c.p.set(.24, -.02, .1)); c.v.set(Math.cos(T.yaw) * rand(2, 3.4), rand(1.6, 3), -Math.sin(T.yaw) * 2); };
 
   // ---------- the ambush ----------
   async function ambush() {
@@ -163,9 +280,9 @@ export function makeDogfight(s, J, fly) {
   // ---------- the game ----------
   let vy = 0, vp = .1; const fwd = V(), piv = V();
   const view = () => { piv.set(0, 1.1 + J.position.y, 1.62 * J.scale.z); fwd.set(Math.sin(vy) * Math.cos(vp), Math.sin(vp), Math.cos(vy) * Math.cos(vp)); C.pos.set(piv.x - Math.sin(vy) * 4.9, piv.y + 2.25, piv.z - Math.cos(vy) * 4.9); C.look.copy(C.pos).addScaledVector(fwd, 20); C.fov = 54; };
-  const play = big => minigame(big ? { title: 'BAGGAGE HANDLER', how: 'Shoot out both shoulder engines. Then shoot the heart.', art: 'handler', fallback: { k: 0, rolls: 0 } } : { title: 'GATLING GUN', how: 'Aim. Hold to fire. Push the edge to spin around.', art: 'gun', fallback: { k: 0, rolls: 0 } }, (mg, done) => {
-    const MS = big ? BAG : RK; s.userData.dog = { E: big ? BT : E, RK: MS, T };
-    const box = mg.ui(big ? '<div>Zek Force One</div><div class="meter"><i style="width:100%"></i></div><div>The Baggage Handler</div><div class="meter"><i id="bh" style="width:100%;background:#ff6a13"></i></div><div id="nn">Shoot the shoulder engines</div>' : '<div>Zek Force One</div><div class="meter"><i style="width:100%"></i></div><div id="nn">12 terrorist planes</div><div id="pc" style="font-size:.8em;opacity:.85">Shoot the parachutes too</div>', 'topbox combat pass'), hud = mg.ui('<canvas></canvas>', 'pass').firstChild, c = hud.getContext('2d'); hud.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none';
+  const play = big => minigame(big ? { title: 'HEADWINDS', how: 'Shoot turbines, then the reactor. Bank with A / D to escape gusts. Tap Shift to reflect missiles or counter a strike.', art: 'headwinds', fallback: { k: 0, rolls: 0 } } : { title: 'GATLING GUN', how: 'Aim. Hold to fire. Push the edge to spin around.', art: 'gun', fallback: { k: 0, rolls: 0 } }, (mg, done) => {
+    const MS = big ? missiles : RK; s.userData.dog = { E: big ? BT : E, RK: MS, T, battle: big ? B : null };
+    const box = mg.ui(big ? '<div>Zek Force One</div><div class="meter"><i style="width:100%"></i></div><div class="form">01  /  INTERCEPTOR</div><div class="meter"><i id="bh" style="width:100%;background:#ff6a13"></i></div><div id="nn">Destroy both turbines</div><div class="telegraph"><i></i></div><div class="counter"></div>' : '<div>Zek Force One</div><div class="meter"><i style="width:100%"></i></div><div id="nn">12 terrorist planes</div><div id="pc" style="font-size:.8em;opacity:.85">Shoot the parachutes too</div>', 'topbox combat pass'), hud = mg.ui('<canvas></canvas>', 'pass').firstChild, c = hud.getContext('2d'); hud.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none';
     const yell = (t, c) => { pop(t, c, mg); }; let hot = 0, cut = 0, hp = 100, k = 0, rolls = 0, cool = 0, wave = 0, atk = 3.6, over = 0, roll = 0, heat = 0, mark = 0, beep = 0, hurt = 0; const aim = V(0, 0, 60), ray = V();
     let pilotFocus = 0;
     // Buffer a few rounds on the audio clock so frame jitter cannot bunch up
@@ -185,30 +302,339 @@ export function makeDogfight(s, J, fly) {
       box.querySelector('#pc').textContent = `Parachutes: ${cut}`;
     }
     const live = () => E.filter(e => e.st === 'fly'), send = L => L.forEach(([i, a, r, h]) => spawn(E[i], a, r, h)); E.slice(0, 5).forEach(e => { e.da = rand(.13, .26) * pick([-1, 1]); e.k = .9; }); view();
-    const ouch = (n, p) => { if (roll || over) return; hp -= n; hurt = 1; FX.boom(p, 1.2); sfx.hull(); shake(.34); if (hp <= 0) { rolls++; roll = .001; hp = 100; yell('BARREL ROLL', '#5fe0ff'); sfx.jet(); MS.forEach(drop); } };
-    // ---------- what the Baggage Handler is thinking ----------
-    const say2 = t => { box.querySelector('#nn').textContent = t; }, jet = V(0, .4, 4); Object.assign(B, { a: 0, to: 0, y: 0, move: 5, act: '', t: 0, gap: 1.4, n: 0, seq: 0, two: false, stag: 0, L: .35, back: false, die: 0, gone: false }); if (big) [0, 1].forEach(i => { BT[i].st = 'fly'; BT[i].hp = BT[i].max; });
-    const rest = gap => { B.act = ''; B.gap = gap; H.charge = 0; H.spin = .5; H.beam.visible = false; H.rest(); };
-    const wreck = b => { b.st = 'off'; const i = b.part; FX.boom(b.p, i < 3 ? 2.8 : 1.6); FX.emit(b.p, { n: 24, color: [0xffe08a, 0xff8a1f, 0xfff3c8], speed: 22, life: 1, size: .7, g: 12, grow: 0 }); sfx.blast(i < 3 ? 1.4 : .9, side(b.p)); shake(i < 3 ? .4 : .2); hitstop(.07); if (i === 3) { B.back = true; sfx.clamp(); return yell('GATE CLOSED', '#ffcf4a'); }
-      if (i < 2) { H.wreck(i); if (BT[1 - i].st === 'fly') { H.board(1); say2('One engine left'); return yell('ENGINE FAILURE', '#ffcf4a'); } B.two = true; BT[3].st = 'off'; H.reach(B.L = .35); rest(1.6); H.wantOpen = 1; H.board(2); BT[2].st = 'fly'; BT[2].hp = BT[2].max; say2('Shoot the heart'); sfx.mech(); return yell('SHOOT THE HEART', '#ff3b2a'); }
-      over = 5.2; B.die = .001; BT.forEach(q => { q.st = 'off'; }); BAG.forEach(drop); H.reach(.35); rest(99); H.board(3); say2('Going down'); yell('CANCELLED', '#ffcf4a'); };
+    const ouch = (n, p) => { if (roll || over || (big && B.shield)) return; hp -= n; hurt = 1; FX.boom(p, 1.2); sfx.hull(); shake(big?.15:.34); if (hp <= 0) { rolls++; roll = .001; hp = 100; yell('BARREL ROLL', '#5fe0ff'); sfx.jet(); MS.forEach(drop); } };
+    // Headwinds. The interceptor and the mech share a rig, a hull meter
+    // and a pool of interceptable missiles. The opening attack is predictable.
+    const jet = V(0,.4,4);
+    const label = box.querySelector('#nn');
+    const say2 = t => { if (label.textContent !== t) label.textContent = t; };
+    Object.assign(B, { a:0, to:0, y:0, act:'patrol', t:0, seq:0, two:false,
+      form:0, flight:0, lane:0, lateral:0, bank:0, broken:0, gust:null, lastSide:0, die:0, gone:false, shield:0, cooldown:0, held:false, bonus:0 });
+    if (big) {
+      C.fn=null;
+      for (const b of BT.slice(0,2)) { b.st='fly'; b.hp=b.max; }
+      mg.offs.push(debris.hide);
+      mg.offs.push(() => {
+        H.beam.visible=false; wake(0,BT,0,0,false);
+        J.position.x=0; fly.roll=0; C.roll=0;
+      });
+    }
+    const setAction = name => {
+      if (B.gust) { B.gust=null; wake(0,BT,0,0,false); }
+      B.act=name; B.t=0; B.n=0; B.fired=false;
+      H.charge=0; H.beam.visible=false;
+      BT[3].st='off';
+      if (B.two) BT[2].st='off';
+    };
+    const opening = (seconds, counter=false) => {
+      setAction('open');
+      B.window=seconds;
+      BT[2].st='fly';
+      say2('Fire at the reactor');
+      if (counter) {
+        B.bonus=seconds;
+        yell('SHORT SQUEEZE  ×2','#64ffcb');
+        sfx.cash();
+      }
+      sfx.clamp();
+    };
+    const breaks=[.24,.47,.68,.85];
+    function impact(b,p) {
+      const loss=1-b.hp/b.max;
+      H.hit(b.part,loss);
+      debris.spark(p);
+      if(b.part<2 && loss>.54) {
+        const a=H.eng[b.part];
+        if(!a.shroud.userData.free) {
+          debris.eject(a.shroud,-a.s);
+          sfx.crack();
+        }
+      }
+      while(b.part===2 && B.broken<breaks.length && loss>=breaks[B.broken]) {
+        const i=B.broken++;
+        debris.eject(H.release(i),i%2?1:-1);
+        sfx.crack(); shake(.14);
+      }
+    }
+    const wreck = b => {
+      b.st='off';
+      const i=b.part;
+      FX.boom(b.p,i===3?1.7:2.8);
+      sfx.blast(i===3?.9:1.4,side(b.p));
+      shake(i<2?.17:.29); hitstop(.045);
+      if (i===3) return opening(3.6,true);
+      if (i<2) {
+        H.wreck(i);
+        if (BT[1-i].st==='fly') {
+          say2('Destroy the last turbine');
+          return yell('TURBINE DOWN','#ffce53');
+        }
+        MS.forEach(drop);
+        B.to=0; B.held=false; B.bonus=0; B.cooldown=B.shield=0;
+        setAction('transform');
+        say2('Airframe separating');
+        sfx.mech(); shake(.22);
+        return;
+      }
+      over=5.2; B.die=.001;
+      setAction('down');
+      BT.forEach(q=>{ q.st='off'; }); MS.forEach(drop);
+      say2('Reactor breached'); yell('LIQUIDATED','#ffce53');
+    };
+    const salvo = count => {
+      while (B.n<count && B.t>.55+B.n*.38) {
+        const r=MS.find(q=>!q.on), n=B.n++;
+        if (!r) continue;
+        r.on=r.o.visible=true; r.hp=2; r.t=0; r.v=6;
+        H.launch(n,r.p); r.o.position.copy(r.p);
+        r.d.set((n%2?1:-1)*13, 7+(n%3)*5, -1);
+        r.q.set(0,.4,2);
+        sfx.rocket();
+      }
+    };
+    // The world faces +Z, so banking screen-left moves along world +X.
+    // The wind pulls the jet out of its safe lane until the pilot counters.
+    const bank = (dt,input) => {
+      const wind=B.gust, side=wind?.side || 0;
+      if (wind) wind.t+=dt;
+      const push=wind && !wind.hit ? Math.min(1,wind.t*2)*side : 0;
+      const target=clamp(input*1.42-push*.54,-1,1);
+      // Closed-form critically damped steering. Preserve lateral velocity
+      // when reversing direction, releasing a key or losing the wind.
+      const rate=9, dx=B.lane-target, v=B.lateral+rate*dx, decay=Math.exp(-rate*dt);
+      B.lane=target+(dx+v*dt)*decay;
+      B.lateral=(B.lateral-rate*v*dt)*decay;
+      B.bank=damp(B.bank,.19*B.lane+.04*B.lateral,13,dt);
+      J.position.x=B.lane*8.1;
+      jet.set(J.position.x,J.position.y+.4,4);
+      if (wind && !wind.hit && Math.random()<dt*24) {
+        const speed=wind.t/wind.duration;
+        FX.emit(jet.clone().add(V(rand(-7,7),rand(-1,6),rand(8,24))),{
+          n:2,dir:V(-side*14*speed,0,-37),speed:1.7,life:.4,size:.18,grow:.15,alpha:.64,color:0xaff2ff
+        });
+      }
+      if (!roll) fly.roll=B.bank;
+      H.wind=damp(H.wind,wind && !wind.hit ? Math.min(1,wind.t/wind.duration) : 0,12,dt);
+      wake(dt,BT,side,H.wind,wind?.hit && !wind.safe);
+      if (!wind) return;
+      wind.safe=B.lane*side>.55;
+      if (!wind.hit && wind.t>=wind.duration) {
+        wind.hit=true; wind.cleared=wind.safe;
+        if (wind.cleared) {
+          yell('TAILWIND','#71f9ff'); sfx.dash();
+          B.bonus=2.4;
+        } else {
+          ouch(19,jet); sfx.whoosh();
+        }
+      }
+      if (wind.t>wind.duration+.38) {
+        B.gust=null;
+        if (B.two) opening(3.2,wind.cleared);
+        else say2(BT[0].st==='fly' && BT[1].st==='fly'?'Destroy both turbines':'Destroy the last turbine');
+      }
+    };
+    const gust = () => {
+      const side=B.lastSide===1?-1:1;
+      B.lastSide=side;
+      B.gust={side,t:0,duration:B.two?1.68:2.14};
+      say2(side>0?'Bank left  /  A':'Bank right  /  D');
+      sfx.jet();
+    };
+    function reflect(r) {
+      if(r.returning) return;
+      r.returning=true;
+      r.hp=0;
+      r.d.set(0,0,0);
+      FX.emit(r.p,{n:10,color:0x5cffee,life:.3,size:.55,speed:7});
+      sfx.ping(side(r.p));
+    }
+    function returnFire(r,dt) {
+      const victim=B.two?BT[2]:BT[0].st==='fly'?BT[0]:BT[1];
+      const d=r.p.distanceTo(victim.p);
+      r.o.lookAt(victim.p);
+      r.p.lerp(victim.p,Math.min(1,dt*65/Math.max(d,.01)));
+      r.o.position.copy(r.p);
+      FX.emit(r.p,{n:1,color:0x39ffed,size:.95,life:.27,grow:.1});
+      if (d>3) return;
+      drop(r); FX.boom(victim.p,1.25); sfx.blast(.75,side(victim.p));
+      victim.hp=Math.max(0,victim.hp-16);
+      impact(victim,victim.p);
+      if(!victim.hp) wreck(victim);
+    }
+    const counters = dt => {
+      B.cooldown=Math.max(0,B.cooldown-dt);
+      B.shield=Math.max(0,B.shield-dt);
+      B.bonus=Math.max(0,B.bonus-dt);
+      const pressed=G.keys.has('ShiftLeft') || G.keys.has('ShiftRight');
+      if (pressed && !B.held && !B.cooldown && !roll) {
+        B.shield=.67; B.cooldown=3.4;
+        sfx.power();
+        for (const r of MS) if (r.on && r.p.distanceTo(jet)<26) {
+          reflect(r);
+        }
+      }
+      B.held=pressed;
+    };
+    const failures=[.31,.8,1.37,1.91];
     const think = dt => {
-      if (B.die) { B.die += dt; if (B.gone) { for (const r of BAG) if (r.o.visible) { r.d.y -= 9 * dt; r.p.addScaledVector(r.d, dt); r.o.position.copy(r.p); r.o.rotateX(dt * 6); r.o.rotateY(dt * 4); } return; } H.hurt = 1; H.lean = damp(H.lean, .5, .8, dt); B.y -= dt * B.die * 1.6; if ((B.gap -= dt * 60) < 80) { B.gap = 99; const q = V(rand(-7, 7), rand(-8, 13), rand(-3, 4)).add(H.root.position); FX.boom(q, rand(1.4, 2.6)); Math.random() < .6 ? sfx.farBlast(side(q)) : sfx.blast(.8, side(q)); shake(.16); }
-        if (B.die > 2.7) { B.gone = true; H.root.visible = false; const c = H.root.position.clone().add(V(0, 6, 0)); for (let i = 0; i < 6; i++) FX.boom(c.clone().add(V(rand(-7, 7), rand(-9, 8), rand(-4, 4))), rand(3.4, 5)); FX.emit(c, { n: 60, color: [0xffe08a, 0xff8a1f, 0xfff3c8], speed: 42, life: 1.6, size: 1, g: 9, grow: 0 }); FX.emit(c, { n: 1, color: 0xffffff, speed: 0, life: .5, size: 70, grow: 1.5 }); sfx.blast(1.5); sfx.cannon(); sfx.blast(1.4, .4); shake(.9); hitstop(.12); BAG.forEach(r => { r.o.visible = true; r.p.copy(c).add(V(rand(-4, 4), rand(-4, 4), 0)); r.d.set(rand(-24, 24), rand(4, 22), rand(-30, 4)); }); say2('All clear'); yell('BAGGAGE CLAIMED', '#3dff8b'); sfx.fanfare(); } return; }
-      if ((B.move -= dt) <= 0) { B.move = rand(4.5, 7); B.to = B.a + pick([-1, 1]) * rand(.5, 1.1); } if (B.act !== 'punch' && B.act !== 'beam') B.a = damp(B.a, B.to, .8, dt); H.lean = damp(H.lean, B.act ? 0 : clamp((B.to - B.a) * .4, -.3, .3), 3, dt); if (roll) return;
-      if (!B.act) { if ((B.gap -= dt) > 0) return; B.act = (B.two ? ['beam', 'bags', 'punch', 'bags'] : ['bags', 'punch', 'bags'])[B.seq++ % (B.two ? 4 : 3)]; B.t = B.n = 0; if (B.act === 'beam') { B.stag = 24; sfx.charge(); yell('HE IS CHARGING', '#ff6a4a'); H.pose(0, -.3, 1.25, -.5); H.pose(1, -.3, -1.25, -.5); } else sfx.lock(); if (B.act === 'punch') { B.back = false; B.L = .35; BT[3].st = 'fly'; BT[3].hp = BT[3].max; sfx.mech(); } }
-      B.t += dt;
-      if (B.act === 'bags') { const N = B.two ? 5 : 3; H.aim(1, jet); H.spin = 3.2; while (B.n < N && B.t > .75 + B.n * .26) { const r = BAG.find(q => !q.on); B.n++; if (!r) continue; r.on = r.o.visible = true; r.hp = 2; r.t = 0; r.v = 5; H.bagAt(r.p); r.d.set(rand(-13, 13), rand(5, 15), rand(-5, 5)); r.q.set(rand(-.6, .6), rand(-.3, .6), rand(-4, 6)); sfx.rocket(); } if (B.t > 1.2 + N * .26) rest(B.two ? rand(.7, 1.3) : rand(1.1, 1.9)); }
-      else if (B.act === 'punch') { const d = H.aim(0, jet) - 5.6; if (B.back) { B.L = damp(B.L, .3, 5, dt); H.reach(B.L); if (B.L < .5) rest(rand(.9, 1.6)); } else { const k = clamp((B.t - 1.1) / 1.7, 0, 1); H.reach(B.L = lerp(.35, d, k * k)); if (k >= 1) { BT[3].st = 'off'; B.back = true; ouch(22, jet.clone().add(V(0, 1, 1))); } } }
-      else { H.charge = Math.min(1, B.t / 2.9); if (B.stag <= 0) { FX.boom(BT[2].p, 1.6); sfx.blast(.8, side(BT[2].p)); H.hurt = 1; yell('DELAYED', '#3dff8b'); return rest(1.5); } if (B.t > 2.9) { if (!H.beam.visible) { sfx.beam(); ouch(28, jet.clone().add(V(0, 1.2, 0))); shake(.4); } const q = BT[2].p, w = (1 - (B.t - 2.9) / .7) * rand(.8, 1.3) * 1.3; H.beam.visible = true; H.beam.position.copy(q).add(jet).multiplyScalar(.5); H.beam.lookAt(jet); H.beam.scale.set(w, w, q.distanceTo(jet)); if (B.t > 3.6) rest(1.4); } }
+      if (B.die) {
+        if (B.gone) return;
+        B.die+=dt;
+        H.death=clamp(B.die/2.7,0,1);
+        H.lean=damp(H.lean,.68,1,dt);
+        H.strike=damp(H.strike,0,6,dt);
+        H.open=damp(H.open,1,5,dt);
+        B.y-=dt*B.die*2.2;
+        while(B.n<failures.length && B.die>=failures[B.n]) {
+          const i=B.n%2, a=H.eng[i];
+          debris.eject(B.n<2?a.wing:a.bad,-a.s);
+          B.n++;
+          H.flinch=.72;
+          FX.boom(BT[i].p,2.1);
+          sfx.farBlast(side(BT[i].p)); shake(.13);
+        }
+        if (B.die>2.7) {
+          B.gone=true;
+          H.root.visible=false;
+          const p=BT[2].p;
+          for(let i=0;i<6;i++) FX.boom(p.clone().add(V(rand(-6,6),rand(-7,6),rand(-4,4))),rand(3,4.6));
+          debris.spark(p,64);
+          FX.emit(p,{n:54,color:[0xffe08a,0xff8a1f,0xfff3c8],speed:42,life:1.6,size:1,g:9,grow:0});
+          FX.emit(p,{n:1,color:0xffffff,speed:0,life:.45,size:56,grow:1.5});
+          sfx.blast(1.5); sfx.cannon(); shake(.52); hitstop(.1);
+          say2('All clear'); yell('CLEAR SKIES','#3dff8b'); sfx.fanfare();
+        }
+        return;
+      }
+      // A pass has a repeating attack clock, but the interceptor must
+      // keep flying across volleys, recovery rolls and the last turbine hit.
+      if (!B.two) {
+        B.flight+=dt;
+        // Ramp up velocity, then cruise at a constant phase rate.
+        const u=Math.min(1,B.flight/.85);
+        const t=B.flight-.85*(u-.5*u*u);
+        const settle=B.act==='transform' ? ease.soft(Math.min((B.t+dt)/1.85,1)) : 0;
+        const weight=1-settle;
+        B.a=.43*Math.sin(t*.8)*weight;
+        B.y=1.75*Math.sin(t*1.7)*weight;
+        H.lean=-.26*Math.cos(t*.8)*weight*ease.soft(u);
+      }
+      if (roll && B.act!=='transform') return;
+      B.t+=dt;
+      if (B.act==='transform') {
+        // Let the parts clear each other before the head locks into place.
+        B.form=H.form=clamp(B.t/3.25,0,1);
+        B.y+=2.7*Math.sin(B.form*Math.PI)**2;
+        const cues=[.47,1.16,1.94,2.85];
+        while (B.n<cues.length && B.t>=cues[B.n]) {
+          [sfx.clamp,sfx.gunUp,sfx.mech,sfx.slam][B.n++]();
+          shake(B.n===4?.22:.1);
+          if (B.n===4) {
+            music('overdrive');
+            FX.emit(BT[2].p,{n:44,color:0x6beaff,speed:21,life:.7,size:.55,grow:0});
+            say2('Storm front online');
+          }
+        }
+        if (B.form===1) {
+          B.two=true; B.seq=0; B.y=0;
+          BT[2].hp=BT[2].max;
+          box.querySelector('.form').textContent='02  /  STORM FRONT';
+          opening(2.7);
+        }
+        return;
+      }
+      counters(dt);
+      const t=B.t;
+      if (!B.two) {
+        // Each pass banks and releases a new fan of homing ordnance.
+        salvo(BT.slice(0,2).every(b=>b.st==='fly') ? 3 : 5);
+        if (t>2.5 && !B.fired) { B.fired=true; gust(); }
+        if (t>5.7) {
+          setAction('patrol');
+          B.seq++;
+        }
+        return;
+      }
+      if (B.act!=='punch') H.strike=Math.max(0,H.strike-3.3*dt);
+      H.open=damp(H.open,['open','beam'].includes(B.act)?1:0,10,dt);
+      B.a=damp(B.a,B.to,1.7,dt);
+      H.lean=damp(H.lean,(B.to-B.a)*.3,8,dt);
+      if (B.act==='open') {
+        if (t<B.window) return;
+        B.to=(B.seq%2?1:-1)*.28;
+        B.bonus=0;
+        const action=['punch','gust','beam','salvo','beam','gust'][B.seq++%6];
+        setAction(action); B.leaked=false;
+        if (action==='gust') { gust(); return; }
+        if (action==='punch') {
+          H.hand=1-H.hand;
+          BT[3].st='fly'; BT[3].hp=BT[3].max;
+          say2('Break the fist or block'); sfx.mech();
+        } else if (action==='beam') {
+          B.stag=24; BT[2].st='fly';
+          say2('Interrupt the beam'); sfx.charge();
+        } else { say2('Intercept the missiles'); sfx.lock(); }
+        return;
+      }
+      if (B.act==='gust') return;
+      if (B.act==='salvo') {
+        salvo(6);
+        if (t>4.65 || (B.n===6 && !MS.some(r=>r.on))) opening(3.1,!B.leaked && !MS.some(r=>r.on));
+        return;
+      }
+      const punch=B.act==='punch', duration=punch?2.42:2.95;
+      if (punch) {
+        H.strike=.17*clamp(t/.5,0,1)+.83*clamp((t-1.68)/.74,0,1)**2;
+        if (t>duration) H.strike=Math.max(0,1-(t-duration)*2.5);
+      } else {
+        H.charge=clamp(t/duration,0,1);
+        if (B.stag<=0 && !B.fired) return opening(2.7,true);
+      }
+      if (t>=duration && !B.fired) {
+        B.fired=true; BT[3].st=BT[2].st='off';
+        if (B.shield) {
+          FX.boom(jet.clone().add(V(0,2,3)),1.5);
+          sfx.bull(); return opening(3.5,true);
+        }
+        ouch(punch?23:32,jet.clone().add(V(0,1,1)));
+        if (!punch) { H.beam.visible=true; sfx.beam(); }
+      }
+      if (H.beam.visible) {
+        const q=BT[2].p,w=Math.max(.01,1.25-(t-duration)*2);
+        H.beam.position.copy(q).add(jet).multiplyScalar(.5);
+        H.beam.lookAt(jet); H.beam.scale.set(w,w,q.distanceTo(jet));
+      }
+      if (t>duration+.65) opening(2.6);
     };
     const next = () => { wave++; if (wave === 1) { yell('MORE OF THEM', '#ff6a4a'); sfx.alarm(); const b = vy; send([[5, b - .5, 44, 7], [6, b + .45, 52, 11], [7, b + 1.9, 46, 5], [8, b - 2.2, 48, 9]]); } else if (wave === 2) { yell('THEIR LEADER', '#ff3b2a'); sfx.alarm(); const b = vy; send([[11, b + .1, 46, 9], [9, b - 1.3, 44, 6], [10, b + 1.4, 48, 8]]); } else if (!over) { over = 3.2; tween(.35, q => { G.ts = lerp(.35, 1, q); }, ease.lin, true); yell('SKY IS CLEAR', '#3dff8b'); sfx.fanfare(); } };
     mg.update(dt => {
-      const f = G.mouse, K2 = G.keys, down = f.down || K2.has('Space'), on = !COARSE || f.down, kx = (K2.has('ArrowLeft') || K2.has('KeyA') ? 1 : 0) - (K2.has('ArrowRight') || K2.has('KeyD') ? 1 : 0), ky = (K2.has('ArrowUp') || K2.has('KeyW') ? 1 : 0) - (K2.has('ArrowDown') || K2.has('KeyS') ? 1 : 0);
+      const f = G.mouse, K2 = G.keys, down = (f.down || K2.has('Space')) && !(big && (B.act==='transform' || B.die)), on = !COARSE || f.down, kx = (K2.has('ArrowLeft') || K2.has('KeyA') ? 1 : 0) - (K2.has('ArrowRight') || K2.has('KeyD') ? 1 : 0), ky = (K2.has('ArrowUp') || K2.has('KeyW') ? 1 : 0) - (K2.has('ArrowDown') || K2.has('KeyS') ? 1 : 0);
       const nx = f.nx, ny = clamp(f.ny + (COARSE ? .16 : 0), -1, 1), e0 = Math.max(0, Math.abs(nx) - .3) / .7; // steer with the edge of the screen: +x on screen is -yaw
-      if (big) think(dt); vy += (on ? -Math.sign(nx) * e0 ** 1.4 * 2.5 : 0) * dt + kx * 2 * dt; vp = damp(vp, clamp((on ? ny * .3 : 0) + .1 + ky * .25, -.16, .5), 4, dt); view();
+      const changing=big && B.act==='transform';
+      if (big) {
+        bank(dt,changing || B.die || roll ? 0 : kx);
+        think(dt);
+        // Track the flight path, leaving the entire screen for targeting.
+        const arc=changing ? Math.sin(Math.PI*B.form) ** 2 : 0;
+        vy=damp(vy,B.a-J.position.x/56,changing?5:2.8,dt);
+        vp=damp(vp, .07+B.y*.016,4,dt);
+        view();
+        C.pos.x+=J.position.x; C.look.x+=J.position.x;
+        C.pos.y+=H.form*.78;
+        C.look.y+=H.form*.52;
+        // The airframe completes a full turn, the gunner horizon only rocks.
+        C.roll=.2*B.bank+.082*Math.sin(fly.roll-B.bank);
+        if (changing) {
+          C.pos.x+=arc*17; C.pos.y+=arc*6; C.pos.z+=arc*14;
+          // Ease the aim as well as the dolly at both ends of the shot.
+          C.look.lerp(tmp.set(H.root.position.x,7+B.y+3.7*H.form,H.root.position.z),arc);
+          C.fov=54-arc*2;
+        }
+      } else {
+        vy += (on ? -Math.sign(nx) * e0 ** 1.4 * 2.5 : 0) * dt + kx * 2 * dt; vp = damp(vp, clamp((on ? ny * .3 : 0) + .1 + ky * .25, -.16, .5), 4, dt); view();
+      }
       ray.set(on ? nx : 0, on ? ny : 0, .5).unproject(cam).sub(cam.position).normalize(); let best = null, bd = 9; const test = (p, size, o) => { tmp.copy(p).sub(cam.position); const d = tmp.length(), a = Math.acos(clamp(tmp.dot(ray) / d, -1, 1)); if (a < Math.max(.036, size / d) && a < bd) { bd = a; best = o; } };
-      const scan = () => { for (const r of MS) if (r.on) test(r.p, 2.2, r); if (!best) for (const e of E) if (e.st === 'fly') test(e.p, e.ace ? 4 : 2.9, e); if (big && !best) for (const b of BT) if (b.st === 'fly') test(b.p, b.size, b); if (!best) for (const q of PC) if (q.o.visible && q.hp > 0) {
+      const scan = () => { for (const r of MS) if (r.on && !r.returning) test(r.p, 2.2, r); if (!best) for (const e of E) if (e.st === 'fly') test(e.p, e.ace ? 4 : 2.9, e); if (big && !best) for (const b of BT) if (b.st === 'fly') test(b.p, b.size, b); if (!best) for (const q of PC) if (q.o.visible && q.hp > 0) {
         const u = q.o.userData;
         if (u.cut ? u.t < fallWindow : u.t > .35) test(q.p, u.cut ? 2.5 : 3.2, q);
       } }; scan(); if (!best && COARSE && on) { const r0 = ray.clone(); ray.set(nx, f.ny, .5).unproject(cam).sub(cam.position).normalize(); scan(); if (!best) ray.copy(r0); } // touching the plane itself counts too
@@ -220,29 +646,71 @@ export function makeDogfight(s, J, fly) {
       mark = Math.max(0, mark - dt * 6); if (hot && (!down || roll)) { hot = 0; firing?.(); firing = null; sfx.gatTail(); }
       if (down && T.spin > 24 && !roll) while (cool <= 0) { cool = Math.max(cool + shotInterval, 0); const rg = best && best.chute ? best.o.userData.rag : null, to = rg ? rg.target(cam.position, ray).add(V(rand(-.12, .12), rand(-.12, .12), 0)) : aim.clone().add(V(rand(-.5, .5), rand(-.5, .5), rand(-.5, .5))); fire(to); firing ??= startBurst(); hot = 1; C.shake = Math.max(C.shake, .048); if (plate && ti % 2) { FX.emit(to, { n: 3, color: [0xfff2c0, 0xffb03a], speed: 12, life: .25, size: .4, g: 9 }); if (ti % 4 === 1) sfx.ping(side(to)); } if (ti % 4 === 0) FX.emit(T.muzzle(), { n: 1, color: 0xb9b4ac, speed: .5, life: .45, size: .35, grow: 3, glow: false, alpha: .3, dir: V(0, .5, -9) });
         if (best) {
-          best.hp--;
+          const damage=best.part!==undefined && best.part!==3 && B.bonus>0 ? 2 : 1;
+          best.hp=Math.max(0,best.hp-damage);
           mark = 1;
           if (best.chute) {
             hitPilot(best, to);
             if (!best.hp) best = null;
             break;
           }
-          if (best.part !== undefined) { H.hurt = Math.max(H.hurt, .5); if (best.part === 2 && B.act === 'beam') B.stag--; } if (Math.random() < .8) sfx.ping(side(to)); FX.emit(to, { n: 5, color: [0xfff2c0, 0xffb03a, 0xff6a1f], speed: 11, life: .3, size: .5, g: 9 }); if (ti % 3 === 0) FX.emit(to, { n: 1, color: 0x2a2724, speed: 1, life: .6, size: 1, grow: 2, glow: false, alpha: .5, dir: V(0, 0, -12) }); if (best.hp <= 0) { if (best.part !== undefined) wreck(best); else if (MS.includes(best)) { drop(best); FX.boom(best.p, 1.1); sfx.blast(.7, side(best.p)); } else { kill(best); k++; hitstop(.05); if (best.ace) yell('CANCELLED', '#ffcf4a'); else if (k % 2) yell(pick(['DEPLANED', 'NO REFUNDS', 'FLIGHT CANCELLED', 'PLEASE EXIT', 'FINAL CALL']), '#ffcf4a'); box.querySelector('#nn').textContent = 12 - k ? `${12 - k} terrorist plane${12 - k > 1 ? 's' : ''}` : 'All clear'; } best = null; break; } } }
+          if (best.part !== undefined) {
+            impact(best,to);
+            if (best.part===2 && B.act==='beam') B.stag-=damage;
+          }
+          if (Math.random() < .8) sfx.ping(side(to)); FX.emit(to, { n: 5, color: [0xfff2c0, 0xffb03a, 0xff6a1f], speed: 11, life: .3, size: .5, g: 9 }); if (ti % 3 === 0) FX.emit(to, { n: 1, color: 0x2a2724, speed: 1, life: .6, size: 1, grow: 2, glow: false, alpha: .5, dir: V(0, 0, -12) }); if (best.hp <= 0) { if (best.part !== undefined) wreck(best); else if (MS.includes(best)) { drop(best); FX.boom(best.p, 1.1); sfx.blast(.7, side(best.p)); } else { kill(best); k++; hitstop(.05); if (best.ace) yell('CANCELLED', '#ffcf4a'); else if (k % 2) yell(pick(['DEPLANED', 'NO REFUNDS', 'FLIGHT CANCELLED', 'PLEASE EXIT', 'FINAL CALL']), '#ffcf4a'); box.querySelector('#nn').textContent = 12 - k ? `${12 - k} terrorist plane${12 - k > 1 ? 's' : ''}` : 'All clear'; } best = null; break; } } }
       // they shoot back: nose swings round, a red warning, then a rocket you can shoot down
       if (!big && !over && !roll) atk -= dt; if (atk <= 0) { const L = live().filter(e => e.ch <= 0 && e.p.length() < 75); if (L.length && MS.filter(r => r.on).length < (wave > 1 ? 3 : 2)) { const e = pick(L); e.ch = 1.15; sfx.lock(); } atk = rand(1.7, 2.7) - wave * .25; }
       for (const e of E) if (e.st === 'fly' && e.ch > 0 && (e.ch -= dt) <= 0) { const r = MS.find(q => !q.on); if (r) { r.on = r.o.visible = true; r.hp = 2; r.t = 0; r.v = 8; r.p.copy(e.p); r.q.set(rand(-.6, .6), rand(-.3, .6), rand(-5, 6)); sfx.rocket(); } }
-      let near = 99; for (const r of MS) if (r.on) { r.t += dt; r.v = damp(r.v, 19, 1.4, dt); tmp.copy(r.q).add(J.position).sub(r.p); const d = tmp.length(); near = Math.min(near, d); tmp.normalize(); r.p.addScaledVector(tmp, r.v * dt); if (r.d) { r.p.addScaledVector(r.d, dt); r.d.multiplyScalar(Math.exp(-1.7 * dt)); } r.o.position.copy(r.p); r.o.position.y += Math.sin(r.t * 7) * .25; if (r.d) { r.o.rotateX(dt * 5); r.o.rotateY(dt * 3.4); } else r.o.lookAt(look.position.copy(r.p).add(tmp)); FX.emit(r.p.clone().addScaledVector(tmp, -1.4), { n: 1, color: 0xd8d8d8, speed: .4, life: 1.1, size: .9, grow: 2, glow: false, alpha: .55 }); FX.emit(r.p.clone().addScaledVector(tmp, -1.2), { n: 1, color: 0xffa03a, speed: .5, life: .18, size: 1 });
-        if (d < 1.7) { drop(r); ouch(15, r.p); } }
-      if (near < 30 && (beep -= dt) <= 0) { beep = lerp(.09, .3, near / 30); sfx.beep(); } if (roll) { roll += dt / 1.25; fly.roll = ease.inOut(Math.min(1, roll)) * TAU; if (roll >= 1) { roll = 0; fly.roll = 0; } } hurt = Math.max(0, hurt - dt * 2.2);
+      let near = 99; for (const r of MS) if (r.on) {
+        if (big && B.shield && r.p.distanceTo(jet)<26) reflect(r);
+        if (r.returning) { returnFire(r,dt); continue; }
+        r.t += dt; r.v = damp(r.v, 19, 1.4, dt); tmp.copy(r.q).add(J.position).sub(r.p); const d = tmp.length(); near = Math.min(near, d); tmp.normalize(); r.p.addScaledVector(tmp, r.v * dt); if (r.d) { r.p.addScaledVector(r.d, dt); r.d.multiplyScalar(Math.exp(-1.7 * dt)); } r.o.position.copy(r.p); r.o.position.y += Math.sin(r.t * 7) * .25; r.o.lookAt(look.position.copy(r.p).add(tmp)); FX.emit(r.p.clone().addScaledVector(tmp, -1.4), { n: 1, color: 0xd8d8d8, speed: .4, life: 1.1, size: .9, grow: 2, glow: false, alpha: .55 }); FX.emit(r.p.clone().addScaledVector(tmp, -1.2), { n: 1, color: 0xffa03a, speed: .5, life: .18, size: 1 });
+        if (d < 1.7) { drop(r); if (big && B.shield) { FX.boom(r.p,1); sfx.ping(); } else { if (big) B.leaked=true; ouch(15, r.p); } } }
+      if (near < 30 && (beep -= dt) <= 0) { beep = lerp(.09, .3, near / 30); sfx.beep(); } if (roll) { roll += dt / 1.25; fly.roll = (big ? B.bank : 0) + ease.inOut(Math.min(1, roll)) * TAU; if (roll >= 1) { roll = 0; fly.roll = big ? B.bank : 0; } } hurt = Math.max(0, hurt - dt * 2.2);
       const bar = box.querySelector('i'); bar.style.width = hp + '%'; bar.style.background = hp < 40 ? '#ff4b3a' : ''; if (big) box.querySelector('#bh').style.width = Math.max(0, ((BT[0].st === 'fly' ? BT[0].hp : 0) + (BT[1].st === 'fly' ? BT[1].hp : 0) + (B.die ? 0 : B.two ? BT[2].hp : BT[2].max)) / (BT[0].max * 2 + BT[2].max) * 100) + '%'; if (!big && !over && !live().length) next(); if (over && (over -= dt) <= 0) { done({ k, rolls, cut, win: big }); return; }
+      if (big) {
+        const charging=B.act==='punch' || B.act==='beam';
+        const left=charging ? (B.act==='punch'?2.42:2.95)-B.t : 0;
+        const danger=charging && left>0 && left<=.67;
+        const meter=box.querySelector('.telegraph i');
+        const progress=charging ? B.t/(B.act==='punch'?2.42:2.95)
+          : B.act==='open' ? 1-B.t/B.window : changing ? B.form : 0;
+        meter.style.transform='scaleX('+clamp(progress,0,1)+')';
+        meter.style.background=charging ? danger?'#fff':'#ff544e' : '#50f4cc';
+        const status=box.querySelector('.counter');
+        const message=changing || B.die ? '' : B.shield ? 'SHIELD ACTIVE'
+          : B.cooldown ? 'SHIFT  /  '+B.cooldown.toFixed(1)+'s'
+          : danger ? 'SHIFT  /  BLOCK NOW' : 'SHIFT  /  SHIELD READY';
+        if (status.textContent!==message) status.textContent=message;
+        status.classList.toggle('now',!!(danger || B.shield));
+      }
       // sights, brackets, and arrows to whoever is behind you
       const W = innerWidth, SH = innerHeight; if (hud.width !== W || hud.height !== SH) { hud.width = W; hud.height = SH; } c.clearRect(0, 0, W, SH); if (hurt) { const g = c.createRadialGradient(W / 2, SH / 2, SH * .3, W / 2, SH / 2, Math.max(W, SH) * .7); g.addColorStop(0, 'rgba(255,30,10,0)'); g.addColorStop(1, `rgba(255,30,10,${hurt * .6})`); c.fillStyle = g; c.fillRect(0, 0, W, SH); }
+      if (big && (changing || B.die)) return;
+      if (big && B.gust) {
+        const g=B.gust, x=W/2, y=SH-65, span=Math.min(116,W*.1);
+        const safe=g.safe?'#6bffae':'#6cecff';
+        c.save(); c.translate(x,y);
+        c.fillStyle='#070e20e8'; c.beginPath(); c.roundRect(-span-26,-26,span*2+52,68,12); c.fill();
+        c.fillStyle='#e65c57'; c.fillRect(-span,9,2*span,7);
+        c.fillStyle=safe; c.fillRect(g.side>0?-span:span*.55,9,span*.45,7);
+        c.fillStyle='#fff'; c.beginPath(); c.arc(-B.lane*span,12,7,0,TAU); c.fill();
+        c.font='bold 16px system-ui'; c.textAlign='center'; c.fillStyle=safe;
+        c.fillText(g.hit ? g.cleared ? 'CLEAR' : 'WIND SHEAR' : g.side>0 ? '◀  A    BANK LEFT' : 'BANK RIGHT    D  ▶',0,-3);
+        c.fillRect(-span,28,2*span*Math.max(0,1-g.t/g.duration),3);
+        c.restore();
+      }
+      if (big && B.shield) {
+        c.strokeStyle='rgba(69,243,255,.78)'; c.lineWidth=14;
+        c.strokeRect(0,0,W,SH);
+      }
       const blink = G.time % .24 < .14; c.lineCap = 'round'; const tag = (p, sz, col, w, hpK) => { tmp.copy(p).sub(cam.position); const vis = tmp.dot(fwd) > 0, q = toScreen(p), M0 = 30; if (vis && q.x > M0 && q.x < W - M0 && q.y > M0 && q.y < SH - M0) { const r = clamp(sz * SH * cam.projectionMatrix.elements[5] / 1.96 / tmp.length(), 13, SH * .22), l = r * .42; c.strokeStyle = col; c.lineWidth = w; c.beginPath(); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { c.moveTo(q.x + a * r, q.y + b * (r - l)); c.lineTo(q.x + a * r, q.y + b * r); c.lineTo(q.x + a * (r - l), q.y + b * r); } c.stroke(); if (hpK < 1) { c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(q.x - r, q.y + r + 7, r * 2, 5); c.fillStyle = col; c.fillRect(q.x - r, q.y + r + 7, r * 2 * hpK, 5); } return; }
         const v = p.clone().applyMatrix4(cam.matrixWorldInverse), sd = v.x > 0 ? 1 : -1, x = sd > 0 ? W - 30 : 30, y = clamp(SH * .5 - v.y / v.length() * SH * .7, 150, SH - 110); c.fillStyle = col; c.strokeStyle = '#000'; c.lineWidth = 4; c.beginPath(); c.moveTo(x + sd * 16, y); c.lineTo(x - sd * 13, y - 18); c.lineTo(x - sd * 13, y + 18); c.closePath(); c.stroke(); c.fill(); };
       for (const e of E) if (e.st === 'fly') { const hot = e.ch > 0 && blink; tag(e.p, e.ace ? 5.4 : 4.2, hot ? '#ffffff' : e.ch > 0 ? '#ff2a1a' : '#ff6a4a', e.ch > 0 ? 5 : 2.5, e.hp / e.max); } if (big) for (const b of BT) if (b.st === 'fly') tag(b.p, b.size * 1.35, b.part === 3 || (b.part === 2 && B.act === 'beam') ? blink ? '#ffffff' : '#ff2a1a' : '#ffcf4a', b.part > 1 ? 5 : 3.5, b.hp / b.max); for (const q of PC) if (q.o.visible && q.hp > 0 && (!q.o.userData.cut || q.o.userData.t < fallWindow) && tmp.copy(q.p).sub(cam.position).dot(fwd) > 0) {
         const falling = q.o.userData.cut;
         tag(q.p, falling ? 2.5 : 3.4, '#ff9ad0', falling ? 1 : 2, q.hp / (falling ? freefallHits : canopyHits));
-      } for (const r of MS) if (r.on) tag(r.p, 1.5 + .7 * (G.time * 3 % 1), blink ? '#ffe14a' : '#ff2a1a', 4, 1);
+      } for (const r of MS) if (r.on && !r.returning) tag(r.p, 1.5 + .7 * (G.time * 3 % 1), blink ? '#ffe14a' : '#ff2a1a', 4, 1);
       if (on || down) {
         // Leave the smaller target visible between the four ticks.
         const open = best?.chute || pilotFocus > 0;
@@ -265,14 +733,30 @@ export function makeDogfight(s, J, fly) {
     });
   });
   async function arrive() { // out of the clouds, straight up in front of the nose
-    C.fn = null; fly.roll = 0; T.yaw = 0; T.pitch = .1; T.spin = 6; T.flash = 0; cine(true); music('flight'); sfx.alarm(); B.a = 0; B.y = -78; H.root.visible = true; H.rest(); shot([-7, 4.5, -22], [0, 2, 10], 58); const cm = camTo([5, 5.5, -25], [0, 7, 34], 62, 3.6, ease.soft); sfx.mech(); const up = tween(3.6, k => { B.y = lerp(-78, 0, k); if (k < .8) { shake(.05); FX.emit(V(rand(-14, 14), rand(-14, -9), 50 + rand(-6, 6)), { n: 2, color: 0xffffff, speed: 5, up: 8, life: 1.6, size: 6, grow: 1.8, glow: false, alpha: .5 }); } }, ease.out);
-    await say('pilot', 'Sir! Something enormous is coming out of the clouds!', { shout: true }); await Promise.all([up, cm]); sfx.blast(1.2); await reveal(asChar(H.root, 3.9, 0), 'THE BAGGAGE HANDLER', 'He loses everything', '#ff7a1a', { dist: 27, side: -.42, up: -5, ty: .5 });
-    sfx.mech(); shot([-7, 8, 29], [0, 13.4, 50], 40); camTo([-5.6, 9, 32], [0, 13.6, 50], 36, 3, ease.lin); await say('handler', 'YOUR BAG IS OVERWEIGHT.', { shout: true }); shot([2.9, 2.55, 6.6], [0, 1.95, 2.3], 38); T.z.setFace('smug'); await say('zek', 'So are you.', { char: T.z }); T.spin = 30; sfx.spin(); vy = 0; vp = .1;
+    C.fn = null; fly.roll = 0; T.yaw = 0; T.pitch = .1; T.spin = 6; T.flash = 0; cine(true); music('headwinds'); sfx.alarm(); B.a = 0; B.y = -78; H.root.visible = true; shot([-7, 4.5, -22], [0, 2, 10], 58); const cm = camTo([5, 5.5, -25], [0, 7, 34], 62, 3.6, ease.soft); sfx.mech(); const up = tween(3.6, k => { B.y = lerp(-78, 0, k); if (k < .8) { shake(.05); FX.emit(V(rand(-14, 14), rand(-14, -9), 50 + rand(-6, 6)), { n: 2, color: 0xffffff, speed: 5, up: 8, life: 1.6, size: 6, grow: 1.8, glow: false, alpha: .5 }); } }, ease.out);
+    await say('pilot', 'Sir, we\'re facing some serious headwinds!', { shout: true }); await Promise.all([up, cm]); sfx.blast(1.2); await reveal(asChar(H.root, 3.9, 0), 'HEADWINDS', 'Adverse market conditions', '#ff4656', { dist: 41, side: -.48, up: 7, ty: 2 });
+    sfx.mech(); shot([-11, 11, 22], [0, 7, 50], 46); camTo([-6, 9, 24], [0, 7, 50], 42, 3, ease.lin); await say('headwinds', 'YOUR PORTFOLIO IS ABOUT TO CRASH.', { shout: true }); shot([2.9, 2.55, 6.6], [0, 1.95, 2.3], 38); T.z.setFace('smug'); await say('zek', 'Good thing I bought puts.', { char: T.z }); T.spin = 30; sfx.spin(); vy = 0; vp = .1;
   }
-  const tidy = () => { C.fn = null; fly.roll = 0; T.spin = 8; T.flash = 0; E.forEach(e => { e.st = 'off'; e.o.visible = false; }); [...RK, ...BAG].forEach(drop); CH.forEach(c => { c.visible = c.userData.man.visible = false; }); TR.forEach(q => { q.k = 1; q.o.visible = false; }); };
-  async function run() {
-    await ambush(); await camTo([0, 3.35, -3], [0, 5.3, 17], 54, .8, ease.soft); const r = await play(false); tidy(); await arrive(); await camTo([0, 3.35, -3], [0, 5.3, 17], 54, .8, ease.soft); const r2 = await play(true); tidy(); H.root.visible = H.beam.visible = false;
-    C.fn = null; fly.roll = 0; T.spin = 8; T.flash = 0; E.forEach(e => { e.st = 'off'; e.o.visible = false; }); RK.forEach(drop); TR.forEach(q => { q.k = 1; q.o.visible = false; }); G.stats.jet = r.k >= 12 ? `Shot down 12 terrorist planes${r.rolls ? `, ${r.rolls} barrel roll${r.rolls > 1 ? 's' : ''}` : ''}${r.cut ? `, ${r.cut} parachute${r.cut > 1 ? 's' : ''}` : ''}` : r.k ? `Shot down ${r.k} terrorist planes` : 'Made it'; if (r2.win) G.stats.jet += r.k ? ' and a giant robot' : ', beat a giant robot';
+  const tidy = () => { C.fn = null; fly.roll = 0; T.spin = 8; T.flash = 0; E.forEach(e => { e.st = 'off'; e.o.visible = false; }); [...RK, ...missiles].forEach(drop); CH.forEach(c => { c.visible = c.userData.man.visible = false; }); TR.forEach(q => { q.k = 1; q.o.visible = false; }); };
+  async function run(bossOnly=false) {
+    let r={ k:0 };
+    if (bossOnly) {
+      T.lift(1); T.open(1); H.root.visible=true;
+      music('headwinds'); shot([0,3.35,-3],[0,5.3,17],54);
+    } else {
+      await ambush();
+      await camTo([0,3.35,-3],[0,5.3,17],54,.8,ease.soft);
+      r=await play(false);
+      tidy();
+      await arrive();
+      await camTo([0,3.35,-3],[0,5.3,17],54,.8,ease.soft);
+    }
+    // Hold the same moving gunner camera across the Go button.
+    C.fn=view;
+    const r2=await play(true);
+    tidy();
+    H.root.visible=H.beam.visible=false;
+    C.fn = null; fly.roll = 0; T.spin = 8; T.flash = 0; E.forEach(e => { e.st = 'off'; e.o.visible = false; }); RK.forEach(drop); TR.forEach(q => { q.k = 1; q.o.visible = false; }); G.stats.jet = r.k >= 12 ? `Shot down 12 terrorist planes${r.rolls ? `, ${r.rolls} barrel roll${r.rolls > 1 ? 's' : ''}` : ''}${r.cut ? `, ${r.cut} parachute${r.cut > 1 ? 's' : ''}` : ''}` : r.k ? `Shot down ${r.k} terrorist planes` : 'Made it'; if (r2.win) G.stats.jet += r.k ? ' and beat Headwinds' : ', beat Headwinds';
     cine(true); music('exec'); T.yaw = 0; T.pitch = .12; const sm = onUpdate(() => { const m = T.muzzle(); FX.emit(m, { n: 1, color: 0xcfd3d8, speed: .15, up: .5, life: 1.1, size: .22, grow: 3, glow: false, alpha: .5, dir: V(0, .4, -3) }); }); shot([2.9, 2.55, 6.6], [0, 1.95, 2.3], 40); camTo([1.9, 2.5, 6], [0, 2.05, 2.2], 38, 4, ease.soft); await wait(.5); T.z.setFace('smug'); await say('zek', 'Send them a bill for the bullets.', { char: T.z }); sm && sm();
     sfx.gunUp(); await tween(.9, k => T.lift(1 - k), ease.in); T.open(0); sfx.thunk();
   }

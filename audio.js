@@ -5,7 +5,7 @@ import * as Guns from './guns.js';
 import { originalScore, originalName, originalTracks } from './tunes.js';
 // true: the original score (tunes.js). false: the recorded arrangements in score/.
 const ORIGINAL_SCORE = true;
-let last = null; export const probe = () => ({ ac, node: last, LV, mix, low: kit && kit.low, track: cur, loop: !!player?.source }); // for sound checks
+let last = null; export const probe = () => ({ ac, node: last, LV, mix, low: kit && kit.low, track: cur, recording: player?.recording, loop: !!player?.source }); // for sound checks
 let ac = null, master, mix, duckBus, fireDuck, musicBus, sfxBus, effectsOut, noiseBuf, verb, muted = false, volume = .8, lvl = 1;
 const loud = () => muted ? 0 : volume;
 let paused = false;
@@ -1637,6 +1637,18 @@ async function renderLoop(track, impulse, cancelled, original) {
 
 let cur = null, player = null, impulse;
 const loops = new Map();
+let docAudio = false, duel = null;
+try { docAudio = localStorage.getItem('zekDocAudio') === '1'; } catch {}
+// A preview link can audition the new mix without changing the saved preference.
+if (new URLSearchParams(location.search).get('doc') === '1') docAudio = true;
+export const getDocAudio = () => docAudio;
+export function setDocAudio(enabled) {
+  if (docAudio === enabled) return;
+  docAudio = enabled;
+  try { localStorage.setItem('zekDocAudio', enabled ? '1' : '0'); } catch {}
+  if (cur && player) prepare(cur, player).catch(console.warn);
+}
+const recording = name => docAudio ? 'doc' + (duel || name) : (ORIGINAL_SCORE ? 'original' : '') + name;
 function fadeOut(p, time) {
   p.request?.abort();
   clearInterval(p.timer);
@@ -1666,13 +1678,13 @@ function output(start, level = 1) {
   out.gain.linearRampToValueAtTime(level, start + .12);
   return out;
 }
-function playLoop({ buffer, level }, start, offset = 0) {
+function playLoop({ buffer, level, key }, start, offset = 0) {
   const source = ac.createBufferSource(), out = output(start, level);
   source.buffer = buffer;
   source.loop = true;
   source.connect(out);
   source.start(start, offset % buffer.duration);
-  player = { source, out };
+  player = { source, out, start: start - offset, recording: key };
 }
 // The shipped loops are these same arrangements rendered once. AudioBuffer
 // playback stays on the audio thread, including during shader compilation.
@@ -1686,34 +1698,54 @@ export async function renderScore(name, cancelled = () => false, original = fals
   }
   return renderLoop((original ? originalTracks : TRACKS)[name], impulse, cancelled, original);
 }
-async function prepare(name, intro) {
-  let buffer, level = 1;
-  try {
-    const url = new URL('./score/' + (ORIGINAL_SCORE ? 'original' : '') + name + '.ogg', import.meta.url);
-    const response = await fetch(url, { signal: intro.request.signal });
-    if (!response.ok) throw Error('Missing score');
-    const bytes = await response.arrayBuffer();
-    if (player !== intro) return;
-    buffer = await ac.decodeAudioData(bytes);
-    // Restore encoder headroom on the gain node, without rewriting millions
-    // of decoded samples on the game thread.
-    level = 4;
-  } catch {
-    if (player !== intro) return;
-    // Keep playing live without a competing offline render during gameplay.
-    if (ORIGINAL_SCORE) return;
-    buffer = await renderScore(name, () => player !== intro);
-  }
-  if (!buffer || intro !== player) return;
-  const loop = { buffer, level };
+async function loadLoop(key, signal) {
+  if (loops.has(key)) return loops.get(key);
+  const response = await fetch(new URL('./score/' + key + '.ogg', import.meta.url), { signal });
+  if (!response.ok) throw Error('Missing score ' + key);
+  const bytes = await response.arrayBuffer();
+  if (signal.aborted) return;
+  const buffer = await ac.decodeAudioData(bytes);
+  if (signal.aborted) return;
+  // Both renderers reserve 12 dB of headroom for the shared mixer.
+  const loop = { buffer, level: 4, key };
   if (loops.size >= 3) loops.delete(loops.keys().next().value);
-  loops.set(name, loop);
+  loops.set(key, loop);
+  return loop;
+}
+
+// A/B changes keep playing the previous mix until the same beat is ready.
+// Each change supersedes any in-flight download or decode, even during pause.
+async function prepare(name, intro) {
+  intro.request?.abort();
+  const request = intro.request = new AbortController();
+  const key = recording(name), signal = request.signal;
+  if (intro.recording === key) return;
+  let loop;
+  try {
+    loop = await loadLoop(key, signal);
+  } catch (err) {
+    if (signal.aborted || player !== intro) return;
+    if (docAudio) {
+      console.warn('Doc audio unavailable, keeping the original', err);
+      if (intro.source) return;
+      try { loop = await loadLoop('original' + name, signal); } catch { return; }
+    } else if (!ORIGINAL_SCORE) {
+      const buffer = await renderScore(name, () => signal.aborted);
+      if (buffer) loop = { buffer, level: 1, key };
+    }
+  }
+  if (!loop || signal.aborted || intro !== player) return;
   const t = Math.max(intro.start, ac.currentTime + .016);
   fadeOut(intro, t);
-  playLoop(loop, t, intro.schedule ? t - intro.start : 0);
+  playLoop(loop, t, intro.source || intro.schedule ? t - intro.start : 0);
 }
+
 export function music(name) {
+  const wasDuel = duel;
+  duel = name === 'headwinds' || name === 'overdrive' ? name : null;
+  if (duel) name = 'boss';
   if (ORIGINAL_SCORE) name = originalName(name);
+  if (name === cur && duel !== wasDuel && docAudio && player) prepare(name, player).catch(console.warn);
   if (name === cur) return;
   if (player) fadeOut(player, ac.currentTime);
   player = null;
@@ -1725,8 +1757,8 @@ export function audioTick() {
   const track = (ORIGINAL_SCORE ? originalTracks : TRACKS)[cur], now = ac.currentTime;
   if (!player) {
     const start = now + .035;
-    if (loops.has(cur)) return playLoop(loops.get(cur), start);
-    player = { start, request: new AbortController(), timer: setInterval(audioTick, 85) };
+    if (loops.has(recording(cur))) return playLoop(loops.get(recording(cur)), start);
+    player = { start, timer: setInterval(audioTick, 85) };
     prepare(cur, player).catch(err => console.warn('Continuing with live score', err));
   }
   // On a slow connection play the opening live until the loop is decoded.
