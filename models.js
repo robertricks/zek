@@ -461,6 +461,19 @@ export function makeSegway() {
   { const d = grp(0, Y + .045, -.012, st); d.rotation.x = .95; rbox(.125, .085, .022, .012, bk, 0, 0, 0, d); const t = tex(128, 80, (c, W, H) => { c.fillStyle = '#04140c'; c.fillRect(0, 0, W, H); c.fillStyle = '#3dff8b'; c.font = '700 46px Bungee'; c.textAlign = 'center'; c.fillText('12', W / 2, 50); c.font = '700 15px Bungee'; c.fillText('MPH', W / 2, 70); }), q = plane(.104, .065, new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 1.1, side: 2 }), 0, 0, -.0125, d); q.rotation.y = Math.PI; q.castShadow = false; const be = sph(.02, mat(0xe0a92e, { metalness: 1, roughness: .2 }), -.115, Y + .032, 0, st, 1, .8, 1); be.castShadow = false; }
   // Deck tread is at .319. The soles of Zek's bare feet sit .028 above his root.
   g.stance = V(0, .291, -.062);
+  // Spheres in part-local space. The rolling contact patches follow the tread,
+  // including during a turn when the two wheels spin in opposite directions.
+  g.contacts = [[g, 0, .285, .3, .115]];
+  for (const wheel of g.wheels) {
+    g.contacts.push([wheel, 0, 0, 0, .12]);
+    for (let i = 0; i < 12; i++) {
+      const a = i * TAU / 12;
+      g.contacts.push([wheel, 0, .18 * Math.cos(a), .18 * Math.sin(a), .076]);
+    }
+  }
+  for (const x of [-.17, 0, .17]) for (const z of [-.14, .03, .2]) g.contacts.push([g, x, .25, z, .1]);
+  for (let i = 1; i <= 7; i++) g.contacts.push([g, 0, .3 + i * .098, .28 + i * .02, .055]);
+  for (const x of [-.26, -.13, 0, .13, .26]) g.contacts.push([g, x, 1, .405, .066]);
   g.mount = z => {
     z.root.position.copy(g.stance);
     z.pose('ride', true);

@@ -79,7 +79,7 @@ export const shake = a => { C.shake = Math.max(C.shake, a); };
 
 // ---------- scopes, timing ----------
 class Scope {
-  constructor() { this.ups = []; this.offs = []; this.doms = []; this.tweens = []; this.dead = false; }
+  constructor() { this.late = []; this.ups = []; this.offs = []; this.doms = []; this.tweens = []; this.dead = false; }
   update(f) { this.ups.push(f); return () => { this.ups = this.ups.filter(x => x !== f); }; }
   listen(t, type, f, o) { t.addEventListener(type, f, o); this.offs.push(() => t.removeEventListener(type, f, o)); }
   ui(html, cls = '') {
@@ -87,12 +87,14 @@ class Scope {
     $('#ui').appendChild(d); this.doms.push(d); return d;
   }
   key(map) { this.listen(window, 'keydown', e => { const f = map[e.code]; if (f && !e.repeat) { e.preventDefault(); f(e); } }); }
-  dispose() { this.dead = true; this.offs.forEach(f => f()); this.doms.forEach(d => d.remove()); this.ups = []; this.tweens = []; this.doms = []; this.offs = []; }
+  dispose() { this.dead = true; this.offs.forEach(f => f()); this.doms.forEach(d => d.remove()); this.ups = []; this.late = []; this.tweens = []; this.doms = []; this.offs = []; }
 }
 export let scope = new Scope();
 let children = [];
 export const onUpdate = f => scope.update(f);
-export const clearUpdates = () => { scope.ups = []; };
+// Kinematic contacts must sample this frame's animated transforms, after the tweens.
+export const afterMotion = f => scope.late.push(f);
+export const clearUpdates = () => { scope.ups = []; scope.late = []; };
 export const onEnd = f => scope.offs.push(f); // runs when the scene is left, however it is left
 export const ui = (h, c) => scope.ui(h, c);
 export function tween(dur, fn, e = ease.inOut, real = false) {
@@ -339,6 +341,7 @@ function runScope(s, dt, rdt) {
     t.t += t.real ? rdt : dt; const k = clamp(t.dur ? t.t / t.dur : 1, 0, 1); t.fn(t.e(k));
     if (k >= 1) { s.tweens = s.tweens.filter(x => x !== t); t.res(); }
   }
+  for (const f of s.late) f(dt);
 }
 export function step(rdt) {
   const dt = rdt * G.ts; G.time += dt; G.real += rdt;

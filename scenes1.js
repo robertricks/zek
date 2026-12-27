@@ -179,18 +179,31 @@ export async function rageScene() {
   await say('zek', '...', { char: z }); z.setFace('angry'); steam = .5; sfx.steam(); tween(1.4, k => z.red(k)); const ch = ui('', 'chat ragechat'), says = [['LeagueStartLarry', 'skill issue'], ['xX_RNGesus_Xx', 'lmao'], ['HardcoreHank', 'uninstall'], ['TouchedGrassOnce', 'cap your res'], ['MirrorMike', 'L2P'], ['LeagueStartLarry', 'skill issue'], ['UberCarryBot', 'WTS carry 5 div']]; const post = async n => { for (let i = 0; i < n && says.length; i++) { const [a, b] = says.shift(), d = document.createElement('div'); d.innerHTML = `<b>${a}:</b> ${b}`; ch.appendChild(d); sfx.tick(); await wait(.32); } }; await post(2); await say('zek', 'That was lag.', { char: z }); await post(2);
   z.setFace('rage'); steam = 1.4; sfx.steam(); music('boss'); shake(.12); C.pos.set(.42, 1.28, -1.72); C.look.set(0, 1.45, .1); C.fov = 38; await say('zek', 'THAT WAS LAAAAAG!', { char: z, shout: true }); post(3); z.setFace('angry'); 
   // roll in and beat the desk: both fists land on the wood
-  z.setFace('rage'); steam = .35; ch.hidden = true; R.mic.visible = false; shot([.35, 1.5, -2.5], [0, 1.27, -1.1], 62); await tween(.5, k => { R.seat.position.z = lerp(.02, -.84, k); }, ease.out); await K.slam(z, [V(-.46, 1.11, -1.5), V(.46, 1.11, -1.5)], .5, 3, p => { FX.emit(p, { n: 9, color: 0xffd27a, speed: 3, life: .5, size: .08, g: 6 }); }); await say('zek', 'Worst game ever made.', { char: z }); z.setFace('angry'); const plow = R.mega.flood.block(-1.6, 1.6, 1.3, 3.2, true); R.mega.aim = -1; /* an invisible square no game can enter, and the hose turned away, so the jump can be seen */ await uninstall(); tween(.6, k => { R.seat.position.z = lerp(-.84, .02, k); }); shot([-.95, 1.7, -1.75], [0, 1.45, .1], 38); z.setFace('smug'); steam = .2; z.red(.45); await wait(.9);
-  // Park facing away from the chair. Approach from behind the deck, then pivot on the spot.
+  z.setFace('rage'); steam = .35; ch.hidden = true; R.mic.visible = false; shot([.35, 1.5, -2.5], [0, 1.27, -1.1], 62); await tween(.5, k => { R.seat.position.z = lerp(.02, -.84, k); }, ease.out); await K.slam(z, [V(-.46, 1.11, -1.5), V(.46, 1.11, -1.5)], .5, 3, p => { FX.emit(p, { n: 9, color: 0xffd27a, speed: 3, life: .5, size: .08, g: 6 }); }); await say('zek', 'Worst game ever made.', { char: z }); z.setFace('angry'); R.mega.aim = -1;
+  // Park before cutting away so the loose cartridges settle against the tires.
   const sg = K.makeSegway(), rider = grp(-1.6, 0, 1.5, s);
   rider.add(sg);
   rider.rotation.y = -.54;
-  onUpdate(() => { plow.x = rider.position.x; });
+  const pile = R.mega.flood;
+  // The tires run on packed games, biting into the loose top layer.
+  const runningHeight = x => Math.max(0, (pile.height(x, 1.14) + pile.height(x, 1.86)) * .5 - .14);
+  const bed = runningHeight(rider.position.x);
+  rider.position.y = bed;
+  pile.track(sg.contacts, true);
+  await uninstall(); tween(.6, k => { R.seat.position.z = lerp(-.84, .02, k); }); shot([-.95, 1.7, -1.75], [0, 1.45, .1], 38); z.setFace('smug'); steam = .2; z.red(.45); await wait(.9);
+  // Follow the rider's joints through the jump, landing and turn.
+  for (const side of ['L', 'R']) {
+    const foot = z['foot' + side];
+    pile.track([[foot, 0, .02, .02, .09], [foot, 0, .02, .16, .09],
+      [z.joints['k' + side], 0, 0, 0, .11], [z['hand' + side], 0, 0, 0, .085]]);
+  }
+  pile.track([[z.pelvis, 0, .05, 0, .23], [z.torso, 0, .3, 0, .24], [z.head, 0, 0, 0, .49]]);
   const p0 = z.root.getWorldPosition(V()), p1 = rider.localToWorld(sg.stance.clone());
   s.attach(z.root);
-  const takeoff = [-.75, 2.05, 3.21], chair = [-.75, 1.46, .7];
+  const takeoff = [-.75, 2.4, 3.21], chair = [-.75, 1.46, .7];
   shot(takeoff, chair, 85);
-  fly([takeoff, [-.72, 1.91, 3.33], [-.68, 1.43, 3.33]],
-      [chair, [-1.12, 1.75, 1.1], [-1.6, 1.16, 1.5]], 81, 1.32);
+  fly([takeoff, [-.72, 2.55, 3.33], [-.68, 2.28 + bed, 3.33]],
+      [chair, [-1.12, 1.85 + bed * .6, 1.1], [-1.6, 1.22 + bed, 1.5]], 79, 1.32);
   z.pose('crouch');
   await wait(.18);
   z.pose('jump');
@@ -210,15 +223,26 @@ export async function rageScene() {
   z.compression = 0;
   await tween(.58, k => {
     const yaw = lerp(-.54, Math.PI / 2, k);
-    sg.wheels.forEach((wheel, i) => wheel.rotation.x += (i ? 1 : -1) * (yaw - rider.rotation.y) * .36 / .245);
+    sg.wheels.forEach((wheel, i) => wheel.rotation.x += (i ? -1 : 1) * (yaw - rider.rotation.y) * .36 / .245);
     rider.rotation.y = yaw;
   }, ease.soft);
   steam = .6; ch.remove(); await say('zek', "I'm going to the kitchen.", { char: z });
-  sfx.dash(); tween(1.3, k => {
-    const x = -1.6 + k * 8;
-    sg.roll(x - rider.position.x);
+  sfx.dash();
+  tween(1.5, k => {
+    const x = -1.6 + 4.7 * k * k;
+    const distance = x - rider.position.x;
+    sg.roll(distance);
     rider.position.x = x;
-  }, ease.in); await wait(.55); await fade(1, .6, '#000');
+    rider.position.y = lerp(rider.position.y, runningHeight(Math.min(3.1, x + .48)), 1 - Math.exp(-distance * 3));
+    // Track the wheels through the first bank of games before he outruns the camera.
+    const pan = 1.65 * (1 - Math.exp(-.6 * (x + 1.6)));
+    C.pos.x = -.68 + pan * 1.2;
+    C.look.x = -1.6 + pan;
+    C.look.y = 1.22 + rider.position.y;
+    C.fov = 79 + pan * 6;
+  }, ease.lin);
+  await wait(1.04);
+  await fade(1, .46, '#000');
 }
 
 // ---------- hallway ----------
