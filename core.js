@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Post } from './post.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { sfx, music, blip, audioTick, setMuted, unlock, clockAlarm, liquidLoop } from './audio.js';
+import { sfx, music, blip, audioTick, setMuted, setVolume, unlock, clockAlarm, liquidLoop } from './audio.js';
 import { ART } from './cards.js';
 
 export { THREE };
@@ -207,7 +207,7 @@ export function setMoney(n) { G.money = n; const e = $('#net'); e.querySelector(
 export const CAST = {
   zek: { n: 'Zek', c: '#2fbf6b', p: 330 }, ben: { n: 'Ben', c: '#ff7a45', p: 150 }, doc: { n: 'Doc', c: '#c9d6e8', p: 105 },
   plan: { n: 'Professor Plantlover', c: '#7ddc6a', p: 240 }, tuna: { n: 'Tuna', c: '#e9b872', p: 480 }, lisa: { n: 'Lisa of AMD', c: '#ff6a1a', p: 270 },
-  claude: { n: 'Claude', c: '#e08a5f', p: 260 }, earl: { n: 'Big Earl', c: '#d8b24a', p: 90 }, dad: { n: "Zek's Dad", c: '#8fd16a', p: 175 }, jensen: { n: 'Jensen', c: '#76b900', p: 160 }, news: { n: 'Breaking News', c: '#ff4b4b', p: 190 }, board: { n: 'The Board', c: '#aab2c8', p: 130 }, pilot: { n: 'Zek Force One', c: '#9fe3ff', p: 170 },
+  claude: { n: 'Claude', c: '#e08a5f', p: 260 }, earl: { n: 'Big Earl', c: '#d8b24a', p: 90 }, dad: { n: "Zek's Dad", c: '#8fd16a', p: 175 }, jensen: { n: 'Jensen', c: '#76b900', p: 160 }, news: { n: 'Breaking News', c: '#ff4b4b', p: 190 }, board: { n: 'The Board', c: '#aab2c8', p: 130 }, pilot: { n: 'Zek Force One', c: '#9fe3ff', p: 170 }, sarge: { n: 'Sergeant Linh', c: '#b9d46a', p: 205 },
 };
 let dlg = null;
 export function say(who, text, { char, shout = false, face, auto = 0 } = {}) {
@@ -295,7 +295,7 @@ export function panel(mg, w, h) {
 // ---------- input ----------
 const track = e => { const m = G.mouse; m.x = e.clientX; m.y = e.clientY; m.nx = m.x / W * 2 - 1; m.ny = 1 - m.y / H * 2; };
 addEventListener('pointermove', track);
-addEventListener('pointerdown', e => { unlock(); track(e); if (G.pause) return; if (e.target === canvas) G.mouse.down = true; if (!e.target.closest('button') && advance()) G.mouse.down = false; });
+addEventListener('pointerdown', e => { unlock(); track(e); if (G.pause) return; if (e.target === canvas) G.mouse.down = true; if (!e.target.closest('button,#vol') && advance()) G.mouse.down = false; });
 addEventListener('pointerup', () => { unlock(); G.mouse.down = false; }); // phones only allow sound from the finger lifting
 addEventListener('pointercancel', () => { G.mouse.down = false; });
 addEventListener('contextmenu', e => e.preventDefault());
@@ -303,7 +303,10 @@ addEventListener('keydown', e => { unlock(); if (G.pause) return; G.keys.add(e.c
 addEventListener('keyup', e => G.keys.delete(e.code));
 addEventListener('blur', () => { G.keys.clear(); G.mouse.down = false; });
 let muted = false;
-$('#btnMute').onclick = e => { muted = !muted; setMuted(muted); e.currentTarget.innerHTML = muted ? '&#128263;' : '&#128266;'; e.currentTarget.blur(); };
+const rng = $('#rngVol'), vbox = $('#vol'), small = matchMedia('(max-width:760px)'); let vtime = 0; const showVol = () => { $('#btnMute').innerHTML = muted || +rng.value === 0 ? '&#128263;' : +rng.value < 45 ? '&#128265;' : '&#128266;'; rng.style.setProperty('--v', (muted ? 0 : rng.value) + '%'); }, stay = () => { clearTimeout(vtime); vtime = setTimeout(() => vbox.classList.remove('open'), 3500); };
+try { const v = localStorage.getItem('zekVolume'); if (v !== null && +v >= 0 && +v <= 100) rng.value = v; } catch { } setVolume(rng.value / 100); showVol();
+rng.oninput = () => { muted = false; setMuted(false); setVolume(rng.value / 100); showVol(); stay(); try { localStorage.setItem('zekVolume', rng.value); } catch { } }; rng.onchange = () => { sfx.tick(); rng.blur(); };
+$('#btnMute').onclick = e => { e.currentTarget.blur(); if (small.matches && !vbox.classList.contains('open')) { vbox.classList.add('open'); return stay(); } muted = !muted; if (!muted && +rng.value === 0) { rng.value = 60; setVolume(.6); } setMuted(muted); showVol(); stay(); }; // on a phone the first tap opens the slider
 $('#btnSkip').onclick = e => { e.currentTarget.blur(); if (G.mgDone) G.mgDone(); };
 const ray = new THREE.Raycaster();
 export function mouseOnPlane(y = 0) {

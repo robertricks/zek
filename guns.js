@@ -14,28 +14,40 @@ export function shot(sr) {
   }
   return fade(a, sr);
 }
-// A bullet going through sheet metal: crunch, then a sour ring. Some skip off with a whine.
+// A resonant filter, one sample at a time.
+const svf = q => { let l = 0, b = 0; return (x, f) => { l += f * b; const h = x - l - q * b; b += f * h; return [l, b, h]; }; }, cf = (hz, sr) => 2 * sin(PI * min(hz, sr / 6.5) / sr);
+// A bullet biting into armour: snap, a heavy knock, torn metal, then a spit of fragments. Some skip off with a whine.
 export function ping(sr, skip) {
-  const a = new Float32Array(sr * (skip ? .42 : .24) | 0), f = rr(520, 1150), Q = [1, 1.47, 2.09, 2.56, 3.39, 4.63].map(k => [k * f * rr(.98, 1.02), .075 / k ** .6, .6 / k ** .35, rr(0, W2)]); let lp = 0, ph = 0, hold = 0;
+  const a = new Float32Array(sr * (skip ? .5 : .34) | 0), f = rr(310, 640), Q = [1, 1.58, 2.24, 2.92, 4.07, 5.43].map(k => [k * f * rr(.97, 1.03), rr(.05, .085) / k ** .55, .5 / k ** .5, rr(0, W2)]), F = svf(.75), H = svf(1.1), fc = rr(900, 1700), bits = [...Array(9)].map(() => [rr(.012, .15), rr(2600, 6200), rr(.004, .013), rr(.1, .34)]); let ph = 0, pw = 0, lp = 0;
   for (let i = 0; i < a.length; i++) {
-    const t = i / sr, w = nz(); if (i % 6 === 0) hold = w; lp += (w - lp) * .5; let x = lp * exp(-t / .006) * 2.4 + hold * exp(-t / .018) * .7; for (const [q, d, v, o] of Q) x += sin(W2 * q * t + o) * exp(-t / d) * v * .7;
-    x += sin(W2 * 130 * t) * exp(-t / .02) * .9; if (skip) { ph += W2 * (900 + 2600 * exp(-t / .13)) / sr; x += sin(ph + sin(ph * .013) * 2) * exp(-t / .12) * min(1, t / .02) * .5; } a[i] = tanh(x * 1.9) * .8;
+    const t = i / sr, w = nz(); lp += (w - lp) * .3; ph += W2 * (62 + 190 * exp(-t / .014)) / sr;
+    let x = (w - lp) * exp(-t / .0014) * 1.9 + sin(ph) * exp(-t / .042) * 1.7 + F(w, cf(fc * (1 + exp(-t / .01)), sr))[1] * exp(-t / .026) * 2.4 + H(w, cf(420, sr))[0] * exp(-t / .05) * 1.5;
+    for (const [q, d, v, o] of Q) x += sin(W2 * q * t + o) * exp(-t / d) * v * .62; for (const [at, q, d, v] of bits) if (t > at) { const u = t - at; if (u < d * 6) x += (sin(W2 * q * u) * .6 + w * .5) * exp(-u / d) * v; }
+    if (skip) { pw += W2 * (760 + 2300 * exp(-t / .16)) / sr; x += sin(pw + sin(pw * .011) * 2.4) * exp(-t / .13) * min(1, t / .025) * .42; } a[i] = tanh(x * 1.25);
   }
-  return fade(a, sr);
+  return fade(a, sr, 25);
 }
-// A jet blowing up: crack, double thump, fireball roar, crackling fire, falling scrap. Two channels.
-export function blast(sr, len = 2.9) {
-  const n = sr * len | 0, L = new Float32Array(n), R = new Float32Array(n), scrap = [...Array(12)].map(() => ({ at: rr(.16, 1.7), f: rr(420, 1900), d: rr(.03, .13), v: rr(.12, .42), p: random() })), t2 = rr(.075, .11); let ph = 0, ph2 = 0; const st = [L, R].map(a => ({ a, b: 0, c: 0, hold: 0, k: 0, kv: 0 }));
+// Something big blowing up: the snap, a punch you feel, a fireball that rolls out and darkens, echoes off the ground, falling scrap. Two channels.
+export function blast(sr, len = 3.2) {
+  const n = sr * len | 0, mono = new Float32Array(n), scrap = [...Array(16)].map(() => ({ at: rr(.22, 2), f: rr(340, 1500), d: rr(.03, .11), v: rr(.08, .26), p: random() })), t2 = rr(.085, .13), body = svf(.9), low = svf(1.2), mid = svf(.7); let ph = 0, p2 = 0, sw = 1, sg = 1;
   for (let i = 0; i < n; i++) {
-    const t = i / sr; ph += W2 * (27 + 92 * exp(-t / .07)) / sr; let sub = sin(ph) * exp(-t / .5) * 1.5; if (t > t2) { const u = t - t2; ph2 += W2 * (24 + 60 * exp(-u / .09)) / sr; sub += sin(ph2) * exp(-u / .62) * 1.1; }
-    st.forEach((s, ch) => {
-      const w = nz(); if (i % 13 === 0) s.hold = nz(); s.b += (w - s.b) * (.6 * exp(-t / .07) + .1 * exp(-t / .5) + .016); s.c += (s.b - s.c) * .4; if (random() < 120 * exp(-t / .75) / sr) s.k = random() ** 2 * 1.5; s.k *= .9935;
-      let x = w * exp(-t / .004) * 1.7 + s.c * (exp(-t / .22) * 3.4 + exp(-t / .85) * 2.6) + sub + s.hold * exp(-t / .3) * 1.1 + w * exp(-t / .2) * .8 + w * s.k * .8 * exp(-t / .8);
-      for (const q of scrap) if (t > q.at && t < q.at + q.d * 6) { const u = t - q.at, e = exp(-u / q.d) * q.v * (ch ? q.p : 1 - q.p); x += (sin(W2 * q.f * u) + sin(W2 * q.f * 1.53 * u) * .7 + sin(W2 * q.f * 2.71 * u) * .45) * e; }
-      s.a[i] = tanh(x * (1.15 + 1.9 * exp(-t / .3))) * .95 * min(1, t / .0005) * (t > len - .5 ? (len - t) / .5 : 1);
-    });
+    const t = i / sr, w = nz(); if (i % 900 === 0) sg = rr(.55, 1.45); sw += (sg - sw) * .0016; ph += W2 * (33 + 135 * exp(-t / .05)) / sr;
+    let x = w * exp(-t / .0022) * 2.2 + sin(ph) * exp(-t / .34) * 2.1; if (t > t2) { const u = t - t2; p2 += W2 * (29 + 70 * exp(-u / .08)) / sr; x += sin(p2) * exp(-u / .5) * 1.25 + w * exp(-u / .006) * .5; }
+    x += body(w, cf(230 + 3600 * exp(-t / .16), sr))[0] * (exp(-t / .2) * 2.3 + exp(-t / .75) * 1.5) * sw + mid(w, cf(620 + 900 * exp(-t / .1), sr))[1] * exp(-t / .13) * 1.5 + low(w, cf(120, sr))[0] * exp(-t / 1.1) * 3.4 * sw; mono[i] = tanh(x * (.75 + .75 * exp(-t / .12)));
   }
-  return [L, R];
+  return [[.031, .067, .113], [.041, .059, .131]].map((D, ch) => { // each ear hears its own echoes, fire and scrap
+    const a = new Float32Array(n), d = D.map(q => q * sr | 0), hp = svf(1); let k = 0;
+    for (let i = 0; i < n; i++) { const t = i / sr, w = nz(); let x = mono[i] + (i > d[0] ? mono[i - d[0]] * .34 : 0) + (i > d[1] ? mono[i - d[1]] * .24 : 0) + (i > d[2] ? mono[i - d[2]] * .2 : 0); if (random() < 46 * exp(-t / .9) / sr) k = random() ** 2; k *= .9955; x += hp(w, cf(1900, sr))[1] * k * .9 * min(1, t / .1);
+      for (const q of scrap) if (t > q.at && t < q.at + q.d * 6) { const u = t - q.at; x += (sin(W2 * q.f * u) + sin(W2 * q.f * 1.53 * u) * .6 + sin(W2 * q.f * 2.71 * u) * .35) * exp(-u / q.d) * q.v * (ch ? q.p : 1 - q.p); } a[i] = tanh(x * .82) * min(1, t / .0004) * (t > len - .7 ? (len - t) / .7 : 1); }
+    return a;
+  });
+}
+// The tank's main gun: a slap, a very deep push, and the breech clanking shut behind it.
+export function cannon(sr) {
+  const n = sr * 1.7 | 0, a = new Float32Array(n), body = svf(.9), low = svf(1.1), C = [410, 655, 1090, 1720]; let ph = 0;
+  for (let i = 0; i < n; i++) { const t = i / sr, w = nz(); ph += W2 * (36 + 150 * exp(-t / .032)) / sr; let x = w * exp(-t / .003) * 2.4 + sin(ph) * exp(-t / .2) * 2.5 + body(w, cf(260 + 3400 * exp(-t / .055), sr))[0] * (exp(-t / .1) * 2.6 + exp(-t / .4)) + low(w, cf(140, sr))[0] * exp(-t / .5) * 2.4; x = tanh(x * 1.15);
+    for (const [at, v] of [[.3, .2], [.41, .3]]) if (t > at) { const u = t - at; C.forEach((f, k) => { x += sin(W2 * f * u) * exp(-u / (.05 / (1 + k * .4))) * v * .5; }); x += w * exp(-u / .005) * v; } a[i] = x; }
+  return fade(a, sr, 200);
 }
 // Our own plane taking a hit: the hull buckles and rattles.
 export function hull(sr) {

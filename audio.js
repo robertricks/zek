@@ -1,51 +1,66 @@
 // All sound is synthesised at runtime: no audio files.
 import * as Guns from './guns.js';
-let last = null; export const probe = () => ({ ac, node: last }); // for sound checks
-let ac = null, master, musicBus, sfxBus, noiseBuf, verb, echo, muted = false;
+let last = null; export const probe = () => ({ ac, node: last, LV }); // for sound checks
+let ac = null, master, mix, duckBus, musicBus, sfxBus, noiseBuf, verb, echo, muted = false, volume = .8, lvl = 1;
+const loud = () => muted ? 0 : (volume / .8) ** 1.7 * .8;
 export function unlock() {
   if (ac) { if (ac.state !== 'running') ac.resume().catch(() => { }); return; }
   const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
-  ac = new A(); master = ac.createGain(); master.gain.value = muted ? 0 : .8;
-  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = .004; comp.release.value = .18; master.connect(comp); comp.connect(ac.destination); last = comp;
+  ac = new A(); build(); warmGuns();
+}
+// Everything meets in `mix`, is evened out by a gentle equaliser, held together by a compressor, caught by a limiter, and only then turned up or down.
+function build() {
+  mix = ac.createGain(); master = ac.createGain(); master.gain.value = loud(); const eq = (type, f, gain, q = .8) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.gain.value = gain; b.Q.value = q; return b; };
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = .004; comp.release.value = .18; const lim = ac.createDynamicsCompressor(); lim.threshold.value = -5; lim.ratio.value = 20; lim.knee.value = 3; lim.attack.value = .001; lim.release.value = .09;
+  [mix, eq('highpass', 30, 0, .7), eq('lowshelf', 95, 1.5), eq('peaking', 330, -2.5), eq('peaking', 2600, 1), eq('highshelf', 7000, -2.5), comp, lim, master, ac.destination].reduce((a, b) => (a.connect(b), b)); last = master;
   noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  musicBus = ac.createGain(); musicBus.gain.value = .3; musicBus.connect(master);
-  sfxBus = ac.createGain(); sfxBus.gain.value = .55; sfxBus.connect(master);
+  musicBus = ac.createGain(); musicBus.gain.value = .3; duckBus = ac.createGain(); musicBus.connect(duckBus); duckBus.connect(mix);
+  sfxBus = ac.createGain(); sfxBus.gain.value = .55; sfxBus.connect(mix);
   // a room for everything to sit in
   const len = ac.sampleRate * 2.4 | 0, ir = ac.createBuffer(2, len, ac.sampleRate); for (let c = 0; c < 2; c++) { const b = ir.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { const k = i / len; lp += (Math.random() * 2 - 1 - lp) * (.75 - k * .6); b[i] = lp * Math.pow(1 - k, 2.6); } }
   verb = ac.createConvolver(); verb.buffer = ir; const vg = ac.createGain(); vg.gain.value = .55; verb.connect(vg); vg.connect(musicBus);
   // tempo echo, darker on every repeat
-  echo = ac.createDelay(1); echo.delayTime.value = .3; const fb = ac.createGain(), lp = ac.createBiquadFilter(), eg = ac.createGain(); fb.gain.value = .38; lp.type = 'lowpass'; lp.frequency.value = 2400; eg.gain.value = .5; echo.connect(lp); lp.connect(fb); fb.connect(echo); lp.connect(eg); eg.connect(musicBus); eg.connect(verb); warmGuns();
+  echo = ac.createDelay(1); echo.delayTime.value = .3; const fb = ac.createGain(), lp = ac.createBiquadFilter(), eg = ac.createGain(); fb.gain.value = .38; lp.type = 'lowpass'; lp.frequency.value = 2400; eg.gain.value = .5; echo.connect(lp); lp.connect(fb); fb.connect(echo); lp.connect(eg); eg.connect(musicBus); eg.connect(verb);
 }
 // A hidden page draws nothing, so hold the sound there too instead of letting the queued music run on by itself.
 addEventListener('visibilitychange', () => { if (ac) (document.hidden ? ac.suspend() : ac.resume()).catch(() => { }); });
 export const audioOn = () => !!ac && ac.state === 'running';
-export function setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : .8; }
+const turn = () => { if (master) master.gain.setTargetAtTime(loud(), ac.currentTime, .015); };
+export function setMuted(m) { muted = m; turn(); }
+export function setVolume(v) { volume = Math.max(0, Math.min(1, v)); turn(); }
+// Renders a sound to a buffer without playing it, to measure how loud it really is.
+export async function bounce(fn, sec = 3) {
+  const keep = [ac, master, mix, duckBus, musicBus, sfxBus, noiseBuf, verb, echo, last, kit, volume, muted, base], c = new OfflineAudioContext(2, 48000 * sec, 48000); ac = c; kit = null; volume = .8; muted = false; base = .4;
+  try { build(); fn(); } finally { [ac, master, mix, duckBus, musicBus, sfxBus, noiseBuf, verb, echo, last, kit, volume, muted, base] = keep; } return c.startRendering();
+}
 function tone(f, d = .1, type = 'square', vol = .3, { to, at = 0, bus, atk = .004 } = {}) {
-  if (!ac) return; const t = clk() + at, o = ac.createOscillator(), g = ac.createGain();
+  if (!ac) return; if (!bus) vol *= lvl; const t = clk() + at, o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + d);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + atk); g.gain.exponentialRampToValueAtTime(.0008, t + d);
   o.connect(g); g.connect(bus || sfxBus); o.start(t); o.stop(t + d + .03);
 }
 function noise(d = .2, vol = .3, f = 1200, { type = 'lowpass', to, at = 0, bus, q = 1, atk = .004 } = {}) {
-  if (!ac) return; const t = clk() + at, s = ac.createBufferSource(), g = ac.createGain(), b = ac.createBiquadFilter();
+  if (!ac) return; if (!bus) vol *= lvl; const t = clk() + at, s = ac.createBufferSource(), g = ac.createGain(), b = ac.createBiquadFilter();
   s.buffer = noiseBuf; s.loop = true; b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, t); if (to) b.frequency.exponentialRampToValueAtTime(to, t + d);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + atk); g.gain.exponentialRampToValueAtTime(.0008, t + d);
   s.connect(b); b.connect(g); g.connect(bus || sfxBus); s.start(t, Math.random() * .5); s.stop(t + d + .03);
 }
 // Gunfire has its own path: a fast limiter straight to the output, so it stays loud and rough without clipping.
 // The takes are made one at a time in quiet moments after the first click; loadGuns() finishes whatever is still missing.
-let kit = null; const takes = {}, WANT = [['shot', 7], ['ping', 8], ['tail', 1], ['hull', 1], ['blast', 3]];
+let kit = null; const takes = {}, WANT = [['shot', 7], ['ping', 8], ['tail', 1], ['hull', 1], ['cannon', 2], ['blast', 4]];
+// Every take is brought to the same loudness, judged by its loudest twentieth of a second.
+const LEVEL = { shot: .5, ping: .42, tail: .3, hull: .46, cannon: .6, blast: .56 }, even = (L, sr, to) => { const n = sr * .05 | 0; let top = 1e-6, pk = 1e-6; for (const d of L) { let e = 0; for (let i = 0; i < d.length; i++) { e += d[i] * d[i]; if (i >= n) e -= d[i - n] ** 2; if (e > top) top = e; if (Math.abs(d[i]) > pk) pk = Math.abs(d[i]); } } const k = Math.min(to / Math.sqrt(top / n), 1 / pk); for (const d of L) for (let i = 0; i < d.length; i++) d[i] *= k; };
 function makeTake() {
-  const j = WANT.find(([n, c]) => (takes[n] || (takes[n] = [])).length < c); if (!j) return false; const [n] = j, sr = n === 'shot' || n === 'ping' ? ac.sampleRate : 24000, c = n === 'ping' ? Guns.ping(sr, takes.ping.length > 5) : Guns[n](sr), L = Array.isArray(c) ? c : [c], b = ac.createBuffer(L.length, L[0].length, sr); L.forEach((d, i) => b.copyToChannel(d, i)); takes[n].push(b); return true;
+  const j = WANT.find(([n, c]) => (takes[n] || (takes[n] = [])).length < c); if (!j) return false; const [n] = j, sr = n === 'shot' || n === 'ping' ? ac.sampleRate : 24000, c = n === 'ping' ? Guns.ping(sr, takes.ping.length > 5) : Guns[n](sr), L = Array.isArray(c) ? c : [c]; even(L, sr, LEVEL[n]); const b = ac.createBuffer(L.length, L[0].length, sr); L.forEach((d, i) => b.copyToChannel(d, i)); takes[n].push(b); return true;
 }
 const warmGuns = () => { const go = () => { if (makeTake()) setTimeout(next, 220); }, next = () => window.requestIdleCallback ? requestIdleCallback(go, { timeout: 1500 }) : go(); setTimeout(next, 2500); };
 export function loadGuns() {
   if (kit || !ac) return kit; while (makeTake());
-  const lim = ac.createDynamicsCompressor(), out = ac.createGain(), inp = ac.createGain(); lim.threshold.value = -9; lim.ratio.value = 14; lim.knee.value = 4; lim.attack.value = .001; lim.release.value = .07; out.gain.value = .8; inp.connect(lim); lim.connect(out); out.connect(master);
+  const lim = ac.createDynamicsCompressor(), out = ac.createGain(), inp = ac.createGain(); lim.threshold.value = -9; lim.ratio.value = 14; lim.knee.value = 4; lim.attack.value = .001; lim.release.value = .07; out.gain.value = .8; inp.connect(lim); lim.connect(out); out.connect(mix);
   return kit = { inp, ...takes };
 }
 function clip(name, vol = 1, { rate = 1, vary = .06, pan = 0, at = 0, cut = 0, wet = 0 } = {}) {
-  if (!ac || !loadGuns()) return; const L = kit[name], s = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime + at; s.buffer = L[Math.floor(Math.random() * L.length)]; s.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * vary); g.gain.value = vol; let n = s;
+  if (!ac || !loadGuns()) return; const L = kit[name], s = ac.createBufferSource(), g = ac.createGain(), t = clk() + at; s.buffer = L[Math.floor(Math.random() * L.length)]; s.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * vary); g.gain.value = vol * lvl; let n = s;
   if (cut) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; n.connect(f); n = f; } if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); n.connect(p); n = p; } n.connect(g); g.connect(kit.inp); if (wet) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); w.connect(verb); } s.start(t);
 }
 // The electric motor behind the barrels: a snarl that climbs with their speed. set(speed 0..1, firing)
@@ -114,8 +129,14 @@ export const sfx = {
   jet: () => { noise(3.4, .55, 300, { type: 'bandpass', to: 2600, q: .7, atk: 1.2 }); tone(140, 3, 'sawtooth', .08, { to: 520 }); },
   gat: () => clip('shot', .95 + Math.random() * .15, { vary: .07 }),
   gatTail: () => clip('tail', .9, { vary: .04, wet: .5 }),
-  ping: (pan = 0) => clip('ping', .7 + Math.random() * .4, { vary: .16, pan }),
-  blast: (size = 1, pan = 0) => { clip('blast', Math.min(1.5, 1.05 * size), { rate: 1.16 - size * .2, pan: pan * .7, wet: .6 }); clip('ping', .5 * size, { rate: .42, pan, vary: .1 }); },
+  ping: (pan = 0) => clip('ping', .8 + Math.random() * .3, { vary: .13, pan, wet: .12 }),
+  blast: (size = 1, pan = 0) => { clip('blast', Math.min(1.5, 1.05 * size), { rate: 1.16 - size * .2, pan: pan * .7, wet: .45 }); clip('ping', .45 * size, { rate: .4, pan, vary: .1 }); if (size > 1.2) clip('blast', .5, { rate: .72, pan: -pan * .5, at: .19, cut: 900, wet: .7 }); },
+  cannon: () => { clip('cannon', 1.1, { vary: .04, wet: .35 }); },
+  dirt: (pan = 0) => { clip('blast', .5, { rate: 1.5, pan, cut: 2200, wet: .3 }); noise(.5, .16, 2400, { type: 'bandpass', to: 700, at: .05 }); },
+  rip: () => { for (let i = 0; i < 7; i++) noise(.035, .3, 1500 + i * 420, { type: 'bandpass', q: 1.4, at: i * .02 }); tone(520, .16, 'triangle', .3, { to: 130 }); },
+  clamp: () => { noise(.03, .5, 2600); tone(210, .11, 'triangle', .5, { to: 90 }); tone(1240, .16, 'sine', .1, { at: .02 }); noise(.16, .12, 5200, { type: 'highpass', at: .04 }); },
+  power: () => { tone(90, 1.1, 'sawtooth', .16, { to: 520 }); tone(180, 1.1, 'sine', .3, { to: 1040 }); for (const [i, f] of [523, 784, 1047].entries()) tone(f, .5, 'sine', .2, { at: .85 + i * .07 }); },
+  star: () => { tone(2637, .5, 'sine', .3); tone(3951, .9, 'sine', .2, { at: .08 }); },
   farBlast: (pan = 0) => clip('blast', .62, { rate: .8, pan: pan * .8, cut: 1500, wet: .8 }),
   hull: () => { clip('hull', 1.2); clip('blast', 1, { rate: 1.05, wet: .4 }); },
   spin: () => { tone(120, 1.1, 'sawtooth', .1, { to: 620 }); noise(1.1, .14, 700, { type: 'bandpass', q: 3, to: 3200, atk: .3 }); },
@@ -132,6 +153,16 @@ export const sfx = {
   choir: () => { [261, 329, 392, 523, 659].forEach(f => { tone(f, 2.8, 'sawtooth', .05, { atk: .6 }); tone(f * 1.005, 2.8, 'triangle', .11, { atk: .6 }); }); },
   bell: () => { for (let i = 0; i < 3; i++) { tone(1300, .8, 'sine', .3, { at: i * .28 }); tone(2590, .5, 'sine', .14, { at: i * .28 }); } },
 };
+// Measured levels: how far each sound is turned up or down so that all of its kind come out equally loud.
+const LV = { tick: 1.7, key: 2.5, chalk: 2, beep: 3, lock: 2.3, hit: 7.6, pour: 5.5, kibble: 4.4, sizzle: 1.2, chop: 2.6, squeak: 2.7, zap: 3.4, thunk: 1.3, gulp: .93, dart: 1, breathIn: 2, breathOut: .98, plug: 1.1, bonk: 1.7, clamp: 1.7, rip: 2.5, dash: 2.2, whoosh: 2.4, splash: 1.5, steam: .45, stepper: 4.8, buzz: 16, go: .89, good: 1, coin: 1, cash: .98, ice: .83, magic: .94, bad: 1.9, ring: 1.2, hang: 1.2, quack: 1.6, bark: 1.8, horn: 2.3, fire: 3.5, inflate: .88, rocket: 2.8, alarm: 2.1, spin: 2.8, gunUp: 1.8, fall: .58, jet: 1.8, engine: 1.2, crack: .69, clink: .44, drop: .51, node: .65, star: .48, bell: .47, choir: .95, cheer: 1.4, fanfare: 1.6, power: 1.1, death: 1.5, slam: 1.5, table: .78, dartHit: .71, drum: .61, boom: 1.1, bull: .6, ton80: .66, hull: .2, blast: .25, cannon: .28, farBlast: .29, dirt: .34, gat: .34, ping: .31, gatTail: .28 };
+const DUCK = { slam: .5, boom: .9, blast: .7, farBlast: .4, hull: .6, cannon: .45, gat: .16, bull: 1.6, ton80: 1.8, fanfare: 1, alarm: 1, crash: 1 }; // the music steps back for these
+for (const k of Object.keys(sfx)) { const f = sfx[k]; sfx[k] = (...a) => { const was = lvl; lvl = LV[k] ?? 1; if (DUCK[k] && duckBus) { const t = ac.currentTime, g = duckBus.gain; g.cancelScheduledValues(t); g.setTargetAtTime(.5, t, .025); g.setTargetAtTime(1, t + DUCK[k], .3); } try { return f(...a); } finally { lvl = was; } }; }
+// The tank's diesel: chugs at rest, digs in when it moves. set(speed 0..1)
+export function tankMotor() {
+  if (!ac) return null; const g = ac.createGain(), lp = ac.createBiquadFilter(), am = ac.createGain(), lfo = ac.createOscillator(), lg = ac.createGain(), O = [['sawtooth', 1, .5], ['square', .5, .4], ['sawtooth', 2.02, .2]].map(([ty, k, v]) => { const o = ac.createOscillator(), q = ac.createGain(); o.type = ty; o.frequency.value = 40 * k; q.gain.value = v; o.connect(q); q.connect(am); o.start(); return [o, k]; }), n = ac.createBufferSource(), ng = ac.createGain();
+  n.buffer = noiseBuf; n.loop = true; ng.gain.value = .35; n.connect(ng); ng.connect(am); n.start(); lfo.type = 'triangle'; lfo.frequency.value = 9; lg.gain.value = .4; am.gain.value = .6; lfo.connect(lg); lg.connect(am.gain); lfo.start(); lp.type = 'lowpass'; lp.frequency.value = 240; g.gain.value = 0; am.connect(lp); lp.connect(g); g.connect(sfxBus); let off = false;
+  return { set(v) { const t = ac.currentTime; for (const [o, k] of O) o.frequency.setTargetAtTime((38 + v * 44) * k, t, .12); lfo.frequency.setTargetAtTime(9 + v * 13, t, .12); lp.frequency.setTargetAtTime(220 + v * 520, t, .1); g.gain.setTargetAtTime(.2 + v * .16, t, .1); }, stop() { if (off) return; off = true; g.gain.setTargetAtTime(0, ac.currentTime, .15); setTimeout(() => { for (const [o] of O) o.stop(); n.stop(); lfo.stop(); g.disconnect(); }, 900); } };
+}
 // The bedside clock: four piercing beeps, a breath, repeat, with the plastic case rattling on the desk. Returns stop().
 export function clockAlarm() {
   if (!ac) return () => { }; const g = ac.createGain(), bp = ac.createBiquadFilter(); bp.type = 'peaking'; bp.frequency.value = 2900; bp.gain.value = 9; bp.Q.value = 1.4; g.connect(bp); bp.connect(sfxBus); let n = 0;

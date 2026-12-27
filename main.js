@@ -7,13 +7,14 @@ import { momScene } from './mom.js';
 import { tunaScene, callScene, benScene } from './scenes2.js';
 import { kitchenScene, laptopScene } from './scenes3.js';
 import { driveScene, dartsScene, jetScene } from './scenes4.js';
+import { landingScene } from './vietnam.js';
 import { boardScene, finaleScene } from './scenes5.js';
 
 const CH = [
   ['Oracle Manor', mansionScene, 25000], ['The gaming room', bedroomScene, 25000], ['Path of Exile', arpgScene, 25000], ['That was lag', rageScene, 25000],
   ['Puts and calls', tradeScene, 25000], ["Mom's office", momScene, 1e13], ['Tuna time', tunaScene, 1e13], ['DOC DOC DOC', callScene, 1e13], ['A cold one with Ben', benScene, 1e13],
   ['Haute cuisine', kitchenScene, 1e13], ['Graph grammar fishing', laptopScene, 1e13], ['The Volvo', driveScene, 1e13], ['Darts with Dad', dartsScene, 1e13],
-  ['Zek Force One', jetScene, 1e13], ['The AMD board', boardScene, 1e13], ['The rats', finaleScene, 1e13],
+  ['Zek Force One', jetScene, 1e13], ['Emergency landing', landingScene, 1e13], ['The AMD board', boardScene, 1e13], ['The rats', finaleScene, 1e13],
 ];
 let jump = null;
 // The scene picker works from the title and from inside any scene; the game holds still behind it.

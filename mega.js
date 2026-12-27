@@ -20,8 +20,8 @@ function play(c, W, H, [, kind, a, b], t) { // a tiny attract screen, drawn in c
 const title = (c, s, x, y, w, size) => { c.font = `${size}px Bungee`; c.textAlign = 'center'; const k = Math.min(1, w / c.measureText(s).width); c.font = `${size * k}px Bungee`; c.lineWidth = size * k * .24; c.lineJoin = 'round'; c.strokeStyle = '#0a0a0c'; c.strokeText(s, x, y); c.fillStyle = '#fff'; c.fillText(s, x, y); };
 const CODE = ['const fun = Infinity', 'while (true) shipGame()', 'player.jump(9000)', 'if (boring) addGoat()', 'enemy.hp *= 1.5', 'physics.gravity = "some"', 'spawn(nugget, 400)', 'boss.apologize()', 'score += score', 'fix(bug); add(bug)', 'level.make({ hats: 12 })', 'sleep(0) // never'];
 
-export function megaComputer(s, x = 5.2, z = -2.75) {
-  const g = grp(x, 0, z, s); g.rotation.y = -Math.PI / 2; // back to the wall, screen toward the desk
+export function megaComputer(s, x = -.25, z = 4.28, ry = Math.PI) {
+  const g = grp(x, 0, z, s); g.rotation.y = ry; // back to the wall behind the chair, screen toward the desk
   const hull = mat(0x23262e, { roughness: .42, metalness: .55 }), dk = mat(0x0d0e12, { roughness: .6, metalness: .3 }), trim = mat(0xd97a45, { roughness: .32, metalness: .5 }), st = mat(0x9aa3ae, { roughness: .28, metalness: 1 }), warm = glow(0xff7a35, 2.6), hz = mat(0xffffff, { roughness: .6, map: tex(512, 64, (c, W, H) => { R(c, '#f2b21c', 0, 0, W, H); c.fillStyle = '#111'; for (let i = -1; i < 9; i++) { c.beginPath(); c.moveTo(i * 64, H); c.lineTo(i * 64 + 32, H); c.lineTo(i * 64 + 64, 0); c.lineTo(i * 64 + 32, 0); c.fill(); } }) });
   // cabinets
   rbox(4.7, .16, 1.24, .04, dk, 0, .08, -.6, g); rbox(2, 3.75, 1.16, .07, hull, 0, 2.02, -.6, g); for (const k of [-1, 1]) { rbox(1.14, 3.1, 1.04, .06, hull, k * 1.6, 1.7, -.62, g); rbox(.98, 2.9, .05, .03, dk, k * 1.6, 1.7, -.1, g); box(.035, 3.5, .03, warm, k * .95, 2.02, -.015, g); rbox(1.2, .1, 1.1, .03, trim, k * 1.6, 3.28, -.62, g); } rbox(2.1, .12, 1.22, .04, trim, 0, 3.92, -.6, g);
@@ -51,7 +51,7 @@ export function megaComputer(s, x = 5.2, z = -2.75) {
   // yesterday's output
   const PZ = 1.42, pile = grp(0, 0, PZ, g), hAt = r => .5 * Math.max(0, 1 - r / .92) ** .8; for (let i = 0; i < 120; i++) { const a = i * 2.4, r = Math.sqrt(i / 120) * .9, o = M(geo[i % 12], cv, Math.cos(a) * r * 1.25, hAt(r) * rand(.55, 1) + .035, Math.sin(a) * r * .72, pile); o.rotation.set(-Math.PI / 2 + rand(-.45, .45), rand(-.45, .45), rand(TAU)); } fuse(pile);
   const live = [...Array(16)].map((_, i) => { const o = M(geo[i % 12], cv, 0, 0, 0, g); o.visible = false; return { o, st: 0, t: 0, v: V(), w: V(), fy: 0 }; });
-  const li = lamp(s, 0xff8a4a, 13, x - 1.7, 1.7, z + 1.2, 7); fuse(g, [led, bub, belt, ...roll, ...spin.map(q => q[0]), gF, gB, pile, ...live.map(q => q.o)]);
+  const li = lamp(s, 0xff8a4a, 13, x + Math.sin(ry) * 1.7 + Math.cos(ry) * 1.2, 1.7, z + Math.cos(ry) * 1.7 - Math.sin(ry) * 1.2, 7); fuse(g, [led, bub, belt, ...roll, ...spin.map(q => q[0]), gF, gB, pile, ...live.map(q => q.o)]);
 
   // ---------- running ----------
   const D = 2.6; let n = 9400, gi = 0, gt = 0, last = -1, sp = 0, li0 = 0, lt = 0; const lines = [...Array(9)].map(() => pick(CODE)), api = { g, root: g, head: grp(0, 2.5, 0, g), loud: false, get n() { return n; } };

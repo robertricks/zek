@@ -34,7 +34,7 @@
 <div id="card"><div class="stripes"></div><div class="cardText"><div id="cardName"></div><div id="cardSub"></div></div></div>
 <div id="fade"></div>
 <div id="menu" hidden></div>
-<div id="tools"><button id="btnSkip" hidden>SKIP &#9654;&#9654;</button><button id="btnMenu" aria-label="Pick a scene" hidden><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><rect x="2" y="3" width="9" height="8" rx="2"/><rect x="13" y="3" width="9" height="8" rx="2"/><rect x="2" y="13" width="9" height="8" rx="2"/><rect x="13" y="13" width="9" height="8" rx="2"/></svg><span>Scenes</span></button><button id="btnMute" aria-label="Toggle sound">&#128266;</button></div>
+<div id="tools"><button id="btnSkip" hidden>SKIP &#9654;&#9654;</button><button id="btnMenu" aria-label="Pick a scene" hidden><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><rect x="2" y="3" width="9" height="8" rx="2"/><rect x="13" y="3" width="9" height="8" rx="2"/><rect x="2" y="13" width="9" height="8" rx="2"/><rect x="13" y="13" width="9" height="8" rx="2"/></svg><span>Scenes</span></button><div id="vol"><button id="btnMute" aria-label="Toggle sound">&#128266;</button><label><input id="rngVol" type="range" min="0" max="100" value="80" aria-label="Volume"></label></div></div>
 <div id="boot"><div id="bootMsg">Summoning the Oracle&hellip;</div></div>
 <script>
 window.addEventListener('error',function(e){var b=document.getElementById('boot');if(b&&!window.__started){b.textContent='Could not start the game. Try a recent Chrome, Edge, Firefox or Safari. ('+(e.message||'load error')+')';}});
