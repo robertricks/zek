@@ -76,7 +76,7 @@ async function test() {
     }
     await start();
     const result = await page.evaluate(async () => {
-      const { G, C, step, draw, toScreen } = await import('./core.js');
+      const { G, C, step, draw, toScreen, renderer } = await import('./core.js');
       const { battle:b, E:targets, RK, armor } = G.scene.userData.dog;
       const events = new Set();
       const { sfx } = await import('./audio.js');
@@ -92,12 +92,21 @@ async function test() {
       armor[1].traverse(o=>{
         if(o.isMesh) original.push([o.geometry.attributes.position,o.geometry.attributes.position.array.slice()]);
       });
-      let returned = false, lastForm = 0;
+      // Use simulation time. Hitstop resolves on the next task, and this
+      // test advances up to 12 ticks between browser paints.
+      const startTime=G.time;
+      // Measure submitted work across shadow, scene and post passes.
+      // Wall-clock timing depends on the GPU and other open windows.
+      const info=renderer.info, reset=info.autoReset, samples=[];
+      info.autoReset=false;
+      let returned = false, lastForm = 0, transformStart, phaseTwo;
       for (let frame=0; frame<3600 && G.mgDone; frame++) {
         if (b.die && b.broken>=18 && b.die<.13) events.add('stripped');
         if (b.form < lastForm) throw Error('Transformation reversed');
         lastForm = b.form;
         events.add(b.act);
+        if (b.act==='transform') transformStart ??= G.time-startTime;
+        if (b.two) phaseTwo ??= G.time-startTime;
         if (RK.some(r => r.returning)) returned = true;
         if (!returned && b.flight>5.7) throw Error('Opening salvo could not be reflected');
         G.keys.clear();
@@ -141,7 +150,10 @@ async function test() {
         }
         const target = targets[4].st==='fly' ? targets[4] : targets.find(t => t.st==='fly');
         // Let the mech show its whole move set before finishing it.
-        G.mouse.down = !!target && returned && (focus || targetLeg || !b.two || events.has('salvo') || b.act==='beam');
+        // Spare one railgun long enough to verify a dodge, even when
+        // the turbines could already be finished with the damage bonus.
+        const awaitShot=b.act==='crossfire' && !targets[4].hp && !b.fired;
+        G.mouse.down = !!target && !awaitShot && returned && (focus || targetLeg || !b.two || events.has('salvo') || b.act==='beam');
         if (G.mouse.down) {
           const aim = focus ? armor[1].localToWorld(target.p.clone().set(-1.62,1.3,1.8))
             : targetLeg ? shin.localToWorld(target.p.clone().set(.19,-1.08,.91)) : target.p;
@@ -156,12 +168,19 @@ async function test() {
           const angle=forward.angleTo(C.look.clone().sub(C.pos));
           if (!(angle<.05)) throw Error('Transformation camera jumped by '+angle);
         }
-        if (frame%12===0) { draw(); await new Promise(r=>setTimeout(r,0)); }
+        if (frame%12===0) {
+          info.reset();
+          draw();
+          if (b.two && !b.die && G.mouse.down) samples.push(info.render.calls);
+          await new Promise(r=>setTimeout(r,0));
+        }
       }
       G.mouse.down=false;
       G.keys.clear();
       if(armor.some(p=>!p.userData.free)) throw Error('Armor remained attached to the destroyed rig');
-      return { events:[...events], returned, finished:!G.mgDone, transformed:b.form===1, plates:b.broken, gone:b.gone };
+      info.autoReset=reset;
+      const meanCalls=samples.reduce((sum,n)=>sum+n,0)/samples.length;
+      return { events:[...events], transformStart, phaseTwo, meanCalls, returned, finished:!G.mgDone, transformed:b.form===1, plates:b.broken, gone:b.gone };
     });
     console.log(result);
     for (const key of ['patrol','bank','track','crossfire','disarm','dodge','transform','dent','shear','shin','perfect','left coil','right coil','punch','follow-up','counter','beam','salvo','stripped','down']) {
@@ -172,6 +191,9 @@ async function test() {
     assert.equal(result.plates,26);
     assert.ok(result.gone);
     assert.ok(result.returned && result.transformed && result.finished);
+    assert.ok(result.meanCalls>0 && result.meanCalls<450, 'Excessive draw calls during mech fire');
+    assert.ok(result.transformStart<12, 'Turbine phase took too long');
+    assert.ok(result.phaseTwo-result.transformStart<2.9, 'Airframe separation took too long');
     await page.waitForFunction(() => window.__G.stats.jet?.includes('Headwinds'));
     assert.deepEqual(errors, []);
   } finally {

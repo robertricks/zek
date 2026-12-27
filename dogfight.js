@@ -23,12 +23,12 @@ export function turret(J) {
   const sg = sign('COMPLAINTS', { w: .5, h: .13, fg: '#ffcf4a', bg: '#0c0d10', size: 220 }); for (const s of [-1, 1]) { const q = s > 0 ? sg : sg.clone(); q.position.set(s * .206, .06, -.02); q.rotation.y = s * Math.PI / 2; P.add(q); }
   const dr = cyl(.27, .27, .34, gn, -.47, -.12, -.02, P, 30); dr.rotation.z = Math.PI / 2; cyl(.275, .275, .04, au, -.47, -.12, -.02, P, 30).rotation.z = Math.PI / 2; for (let i = 0; i < 9; i++) { const k = i / 8, a = Math.PI * (1 - k), o = cyl(.022, .022, .2, br, lerp(-.42, -.12, k), .16 + Math.sin(a) * .15, .06, P, 8); o.rotation.x = Math.PI / 2; } // drum and belt
   const grips = [1, -1].map(s => { const h = grp(s * .17, .02, -.42, P); cyl(.032, .032, .2, mat(0x0a0a0c), 0, 0, 0, h, 12); box(.04, .03, .14, st, 0, .1, .07, h); return h; });
-  const B = grp(0, 0, .72, P); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU, b = cyl(.036, .036, 1.9, lt, Math.cos(a) * .118, Math.sin(a) * .118, .95, B, 14); b.rotation.x = Math.PI / 2; const h = cyl(.022, .022, .02, mat(0x020202), Math.cos(a) * .118, Math.sin(a) * .118, 1.905, B, 10); h.rotation.x = Math.PI / 2; } for (const [q, r] of [[.35, .175], [1.05, .17], [1.72, .18]]) { const c = cyl(r, r, .06, q > 1.5 ? au : st, 0, 0, q, B, 30); c.rotation.x = Math.PI / 2; } const ax = cyl(.03, .03, 1.7, st, 0, 0, .85, B, 10); ax.rotation.x = Math.PI / 2;
-  fuse(B); fuse(P, [B, ...grips]); fuse(Y, [P, z.root]);
+  const bore=mat(0x020202), B = grp(0, 0, .72, P); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU, b = cyl(.036, .036, 1.9, lt, Math.cos(a) * .118, Math.sin(a) * .118, .95, B, 14); b.rotation.x = Math.PI / 2; const h = cyl(.022, .022, .02, bore, Math.cos(a) * .118, Math.sin(a) * .118, 1.905, B, 10); h.rotation.x = Math.PI / 2; } for (const [q, r] of [[.35, .175], [1.05, .17], [1.72, .18]]) { const c = cyl(r, r, .06, q > 1.5 ? au : st, 0, 0, q, B, 30); c.rotation.x = Math.PI / 2; } const ax = cyl(.03, .03, 1.7, st, 0, 0, .85, B, 10); ax.rotation.x = Math.PI / 2;
+  fuse(B); fuse(P, [B, ...grips]); fuse(Y, [P, z.root]); fuse(R,[Y,...door]);
   const fl = new THREE.Sprite(new THREE.SpriteMaterial({ blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, map: tex(128, 128, c => { c.fillStyle = '#000'; c.fillRect(0, 0, 128, 128); c.translate(64, 64); const g = c.createRadialGradient(0, 0, 0, 0, 0, 40); g.addColorStop(0, '#fff'); g.addColorStop(.3, '#ffd34a'); g.addColorStop(1, '#000'); c.fillStyle = g; c.fillRect(-64, -64, 128, 128); c.fillStyle = '#ffb02e'; for (let i = 0; i < 7; i++) { c.rotate(TAU / 7); c.beginPath(); c.moveTo(-7, 8); c.lineTo(0, 62); c.lineTo(7, 8); c.fill(); } }) })); fl.position.set(0, 0, 2.05); fl.visible = false; B.add(fl); const li = new THREE.PointLight(0xffb04a, 0, 9, 1.4); li.position.set(0, .2, 2); P.add(li);
   z.reach = { L: { p: V(), w: 1 }, R: { p: V(), w: 1 } }; Y.visible = false; const T = { R, Y, P, B, z, door, fl, li, spin: 0, yaw: 0, pitch: 0, flash: 0, muzzle: () => P.localToWorld(V(0, 0, 2.75)) };
   T.lift = k => { Y.visible = k > .001; Y.position.y = -1.95 * (1 - k); }; T.open = k => door.forEach((d, i) => { d.rotation.z = (i ? -1 : 1) * 2.15 * k; });
-  T.update = dt => { Y.rotation.y = T.yaw; P.rotation.x = -T.pitch + rand(-.009, .009) * T.flash; P.position.z = .66 - T.flash * .11; B.rotation.z += T.spin * dt; T.flash = Math.max(0, T.flash - dt * 16); fl.visible = T.flash > .1; fl.scale.setScalar(.6 + T.flash * rand(.7, 1.35)); fl.material.rotation = rand(TAU); li.intensity = T.flash * 22; if (!Y.visible) return; Y.updateWorldMatrix(true, true); grips[0].getWorldPosition(z.reach.L.p); grips[1].getWorldPosition(z.reach.R.p); z.headX = -T.pitch * .5; z.update(dt); }; return T;
+  T.update = dt => { Y.rotation.y = T.yaw; P.rotation.x = -T.pitch + rand(-.009, .009) * T.flash; P.position.z = .66 - T.flash * .11; B.rotation.z += T.spin * dt; T.flash = Math.max(0, T.flash - dt * 16); fl.visible = T.flash > .1; fl.scale.setScalar(.6 + T.flash * rand(.7, 1.35)); fl.material.rotation = rand(TAU); li.intensity = T.flash * 22; if (!Y.visible) return; grips[0].getWorldPosition(z.reach.L.p); grips[1].getWorldPosition(z.reach.R.p); z.headX = -T.pitch * .5; z.update(dt); }; return T;
 }
 
 // Two expanding slipstreams. Reuse one vertex buffer so the gust costs
@@ -229,9 +229,9 @@ export function makeDogfight(s, J, fly) {
   const tm = new THREE.MeshBasicMaterial({ color: 0xffd86a, transparent: true, opacity: .95, blending: THREE.AdditiveBlending, depthWrite: false }); tm.color.multiplyScalar(2); const tg = new THREE.BoxGeometry(.075, .075, 4.2), TR = [...Array(16)].map(() => { const o = new THREE.Mesh(tg, tm); o.visible = false; all.add(o); return { o, k: 1, a: V(), b: V(), d: 1 }; });
   const CN = 40, cs = new THREE.InstancedMesh(new THREE.CylinderGeometry(.022, .022, .13, 8), mat(0xe0a83a, { metalness: 1, roughness: .25 }), CN), CA = [...Array(CN)].map(() => ({ p: V(0, -999, 0), v: V(), r: 0 })), mx = new THREE.Matrix4(), qu = new THREE.Quaternion(), eu = new THREE.Euler(), one = V(1, 1, 1), look = new THREE.Object3D(), tmp = V(), dir = V(); cs.frustumCulled = false; all.add(cs); let ci = 0, ti = 0, chi = 0;
   s.userData.dog = { E, RK, T };
-  const debris=shrapnel(all), wake = slipstream(all), H = makeHeadwinds(), B = { a: 0, y: 0, radius:90 };
+  const debris=shrapnel(all), wake = slipstream(all), H = makeHeadwinds(s), B = { a: 0, y: 0, radius:90 };
   const trails=wingTrails(all,H), flyPass=interceptorRun(H,B);
-  const BT = [126,126,258,14,14,14].map((max,part) => ({
+  const BT = [90,90,258,14,14,14].map((max,part) => ({
     part, p: V(), hp: 0, max, size: [3.5,3.5,2.85,3,2.3,2.3][part], st:'off'
   }));
   for(const gun of BT.slice(4)){
@@ -438,6 +438,29 @@ export function makeDogfight(s, J, fly) {
       form:0, flight:0, lane:0, lateral:0, bank:0, broken:0, gust:null, lastSide:0, die:0, gone:false, shield:0, cooldown:0, held:false, bonus:0 });
     if (big) {
       C.fn=null;
+      // Hidden subtrees still receive a full matrix update in Three. Park
+      // the previous wave until cleanup so the scene can dispose its assets.
+      const parked=[...E.map(e=>e.o),...CH.flatMap(c=>[c,c.userData.man]),...RK.map(r=>r.o)];
+      all.remove(...parked);
+      // Only objects above the roof can cast onto the visible gun station.
+      // Keep the gunner and barrel shadows live during banks and rolls.
+      const casters=[];
+      const silhouettes=new Set();
+      T.R.updateWorldMatrix(true,true);
+      T.R.traverse(o=>{
+        if(!o.isMesh || !o.castShadow) return;
+        const g=o.geometry;
+        if(!g.boundingSphere) g.computeBoundingSphere();
+        // Skip fasteners and trim below the size of a hand.
+        if(g.boundingSphere.radius*o.matrixWorld.getMaxScaleOnAxis()>=.19) silhouettes.add(o);
+      });
+      J.traverse(o=>{
+        if(o.castShadow && !silhouettes.has(o)){ casters.push(o); o.castShadow=false; }
+      });
+      mg.offs.push(()=>{
+        all.add(...parked);
+        for(const o of casters) o.castShadow=true;
+      });
       for (const b of BT.slice(0,2)) { b.st='fly'; b.hp=b.max; }
       for(const gun of BT.slice(4)) gun.hp=gun.max;
       mg.offs.push(debris.hide,clearRails);
@@ -802,10 +825,10 @@ export function makeDogfight(s, J, fly) {
       B.t+=dt;
       if (B.act==='transform') {
         // Let the parts clear each other before the head locks into place.
-        B.form=H.form=clamp(B.t/3.25,0,1);
+        B.form=H.form=clamp(B.t/2.65,0,1);
         B.y+=2.7*Math.sin(B.form*Math.PI)**2;
-        const cues=[.47,1.16,1.94,2.85];
-        while (B.n<cues.length && B.t>=cues[B.n]) {
+        const cues=[.145,.357,.597,.877];
+        while (B.n<cues.length && B.form>=cues[B.n]) {
           [sfx.clamp,sfx.gunUp,sfx.mech,sfx.slam][B.n++]();
           shake(B.n===4?.22:.1);
           if (B.n===4) {

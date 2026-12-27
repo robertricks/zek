@@ -1,10 +1,11 @@
 // Who Zek Force One is up against: the raiders' jets, the men inside them, their parachutes, and Headwinds.
 // Everything faces +z.
 import { THREE, V, TAU, rand, pick, clamp, lerp, damp } from './core.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import * as K from './models.js';
 import { skull, foil, loft as makeSkin } from './jets.js';
 export { fighter } from './jets.js';
-const { mat, glow, box, rbox, cyl, sph, plane, tex, grp, sign, tube, M, fuse } = K, RED = 0xc81e1e;
+const { mat, glow, box, cyl, sph, plane, tex, grp, sign, tube, M, fuse } = K, RED = 0xc81e1e;
 const phys = (color, o = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: .4, metalness: .4, clearcoat: .7, clearcoatRoughness: .2, envMap: K.shineEnv('high'), envMapIntensity: .75, ...o });
 const quiet = g => { g.traverse(o => { o.castShadow = false; }); return g; };
 
@@ -94,7 +95,7 @@ function buckle(panel, amount, hit) {
 
 // Bullet scars live in the struck mesh's local coordinates. Repeated hits
 // deepen the same gouge, including when the armour subsequently tumbles.
-function armorWear(root) {
+function armorWear(root,scene) {
   const map=tex(128,128,c=>{
     const soot=c.createRadialGradient(64,64,4,64,64,62);
     soot.addColorStop(0,'#090915fc'); soot.addColorStop(.42,'#261b20da');
@@ -116,13 +117,32 @@ function armorWear(root) {
   });
   const metal=new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,
     polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-3});
-  const quad=new THREE.PlaneGeometry(), spots=[], cast=new THREE.Raycaster(), surfaces=[];
+  const spots=[], cast=new THREE.Raycaster(), surfaces=[];
+  // Keep a lightweight transform on each moving surface. Submit all scars
+  // in one draw after Three has updated both the rig and ejected plates.
+  const limit=52, batch=new THREE.InstancedMesh(new THREE.PlaneGeometry(),metal,limit);
+  batch.frustumCulled=false;
+  batch.count=0;
+  batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(batch);
+  const before=scene.onBeforeRender;
+  scene.onBeforeRender=function(...args) {
+    before.apply(this,args);
+    batch.count=0;
+    for(const mark of spots) {
+      let o=mark.parent;
+      while(o && o.visible && o!==scene) o=o.parent;
+      if(o===scene) batch.setMatrixAt(batch.count++,mark.matrixWorld);
+    }
+    if(batch.count) batch.instanceMatrix.needsUpdate=true;
+  };
   const axis=V(0,0,1);
   let cursor=0;
   return (origin,dir)=>{
     surfaces.length=0;
-    root.updateWorldMatrix(true,true);
+    root.updateWorldMatrix(true,false);
     root.traverseVisible(o=>{
+      if(o!==root) o.updateWorldMatrix(false,false);
       if(o.isMesh && !o.material.transparent) surfaces.push(o);
     });
     cast.set(origin,dir);
@@ -132,8 +152,8 @@ function armorWear(root) {
     const p=object.worldToLocal(point.clone());
     let mark=spots.find(o=>o.parent===object && o.position.distanceToSquared(p)<.11);
     if(!mark){
-      if(spots.length<52){
-        mark=new THREE.Mesh(quad,metal);
+      if(spots.length<limit){
+        mark=new THREE.Object3D();
         mark.userData.scar=true;
         spots.push(mark);
       }else mark=spots[cursor++%spots.length];
@@ -156,8 +176,12 @@ function armorWear(root) {
 
 // A delta interceptor that breaks open into a biped. All of the flight
 // hardware stays on the same hinges through the change of silhouette.
-export function makeHeadwinds() {
+export function makeHeadwinds(scene) {
   const root = grp(), body = grp(0,0,0,root);
+  // At gunner distance one bevel segment captures a rounded corner. Keep
+  // two on the gauntlets, which can fill the screen during the punch.
+  const rbox=(w,h,d,r,m,x,y,z,parent,segments=1)=>M(
+    new RoundedBoxGeometry(w,h,d,segments,r),m,x,y,z,parent);
   root.scale.setScalar(2.3);
   // Panels share a sheet of worn paint, inset seams and dark fasteners.
   const paint=tex(512,512,c=>{
@@ -179,12 +203,27 @@ export function makeHeadwinds() {
   paint.wrapS=paint.wrapT=THREE.RepeatWrapping;
   const grain=paint.clone();
   grain.colorSpace=THREE.NoColorSpace;
-  const finish={map:paint,roughnessMap:grain,roughness:.36,bumpMap:grain,bumpScale:.17,
-    clearcoat:.76,clearcoatRoughness:.23,envMapIntensity:1.06};
+  const finish={map:paint,roughnessMap:grain,roughness:.31,bumpMap:grain,bumpScale:.065,
+    metalness:.48,clearcoat:.93,clearcoatRoughness:.13,envMapIntensity:1.15};
   const red = phys(0xd32334,finish), navy = phys(0x293454,finish), graphite = mat(0x0a101e,{roughness:.58,metalness:.3}),
     steel = phys(0x8498ae), gold = phys(0xffac34), white = phys(0xe1ecf8),
     glass = phys(0x05243a, { roughness:.1, clearcoat:1 }), blue = glow(0x1bceff, 4),
     hot = glow(0xff2041, 5), plasma = glow(0xff681d, 3);
+  // Bake the alloy tint into the vertices and merge only within each
+  // moving part. The painted shells, glass and powered lights stay separate.
+  const alloys=new Set([steel,gold,white,graphite]);
+  const hardware=new THREE.MeshStandardMaterial({vertexColors:true,
+    envMap:K.shineEnv('high'),envMapIntensity:1.06,metalness:.68,roughness:.27});
+  function fuse(part,keep=[]) {
+    part.traverse(o=>{
+      if(!alloys.has(o.material)) return;
+      const count=o.geometry.attributes.position.count, rgb=new Float32Array(count*3);
+      for(let i=0;i<count;i++) o.material.color.toArray(rgb,i*3);
+      o.geometry.setAttribute('color',new THREE.BufferAttribute(rgb,3));
+      o.material=hardware;
+    });
+    return K.fuse(part,keep);
+  }
   const face = (p, x, y, z, r, depth, m, sides = 16) => {
     const o = cyl(r,r,depth,m,x,y,z,p,sides);
     o.rotation.x = Math.PI/2;
@@ -294,6 +333,11 @@ export function makeHeadwinds() {
     plate(cheek,s,[[.74,-.15],[1.2,.23],[1.03,-.64],[.49,-1.07],[.42,-.51]],.32,steel,.88);
     plate(cheek,s,[[1,-.2],[1.62,.15],[1.46,-.34],[.77,-.88]],.27,navy,.54);
     for(let j=0;j<3;j++) box(.24,.047,.08,graphite,s*(.87-j*.05),-.32-j*.122,1.07,cheek).rotation.z=.44*s;
+    // Inset comms pod, brow edge and a dark recess beneath the cheek.
+    face(cheek,s*1.12,.29,.62,.26,.27,graphite,8);
+    face(cheek,s*1.12,.29,.77,.18,.08,gold,8);
+    face(cheek,s*1.12,.29,.83,.104,.054,steel,6);
+    plate(cheek,s,[[.48,-.47],[1.05,-.29],[.87,-.77],[.53,-.97]],.08,graphite,1.01);
     fuse(cheek); socket(cheek,s*.82,-.38,.84,.43,.62);
   }
   plate(head,1,[[0,1.58],[.21,1.12],[.12,.36],[0,.22],[-.12,.36],[-.21,1.12]],.33,red,1.05);
@@ -307,8 +351,8 @@ export function makeHeadwinds() {
 
   // A single continuous radome, canopy and spine folds down behind the
   // reactor. The engine nacelles and wing roots remain on their hinges.
-  const lacquer=phys(0xe31525,{roughness:.33,metalness:.16,clearcoat:.54,
-    clearcoatRoughness:.23,envMapIntensity:.74,map:paint});
+  const lacquer=phys(0xdb101f,{roughness:.29,metalness:.28,clearcoat:.93,
+    clearcoatRoughness:.13,envMapIntensity:.95,map:paint});
   const spine=grp(0,3.15,0,body);
   const jetSkin=loft([[12.6,.02,.02,.02,1,-.36],[11,.51,.41,.44,1,-.27],
     [8.7,1.02,.85,.75,1,-.12],[6,1.37,1.12,.98,1,0],
@@ -319,7 +363,7 @@ export function makeHeadwinds() {
   loft([[12.77,.01,.01,.01,1,-.37],[12,.26,.22,.22,1,-.33],[10.97,.54,.44,.48,1,-.27]],graphite,spine,{N:12});
   const canopy=[[8.38,.05,.03,.05,1,.81],[7,.73,.84,.27,1,.95],
     [5,.94,1.17,.24,.95,1.23],[3.4,.87,1.03,.23,1,1.37],[1.2,.41,.12,.1,1,1.4]];
-  loft(canopy,phys(0x031125,{roughness:.21,metalness:.62,clearcoat:.63,envMapIntensity:.62}),spine,{half:true,N:36});
+  loft(canopy,phys(0x041127,{roughness:.105,metalness:.68,clearcoat:.92,clearcoatRoughness:.08,envMapIntensity:.85}),spine,{half:true,N:36});
   for(const [z,w,h,,,y] of [canopy[1],canopy[3]]) {
     const arch=Array.from({length:17},(_,j)=>[w*Math.cos(j*Math.PI/16),y+h*Math.sin(j*Math.PI/16),z]);
     tube(arch,.066,graphite,spine,false,24);
@@ -362,6 +406,9 @@ export function makeHeadwinds() {
     plate(shoulder,s,[[.78,1.07],[2.12,1.16],[1.57,.66]],.12,navy,1.8);
     box(.64,.068,.1,gold,s*1.53,1.03,1.88,shoulder).rotation.z=s*.055;
     for(const j of [-1,1]) face(shoulder,s*(1.52+j*.3),1.49,1.86,.057,.06,graphite,8);
+    // Machined rim at the outboard edge of each breakaway collar.
+    plate(shoulder,s,[[1.89,1.69],[2.55,1.09],[2.44,.97],[1.82,1.49]],.08,steel,1.8);
+    for(let j=0;j<3;j++) box(.096,.24,.06,j===0?gold:graphite,s*(1.94+j*.115),1.33-j*.106,1.89,shoulder).rotation.z=s*.52;
     fuse(trim); fuse(shoulder);
 
     const rib=skin(hull,'Chest',s,12,.91,1.48,.94);
@@ -384,7 +431,7 @@ export function makeHeadwinds() {
       c.translate(405,234); c.rotate(Math.PI/2);
       c.fillStyle='#fff4dc'; c.font='900 86px Arial'; c.fillText('07',-57,27);
     });
-    const enamel=phys(0xffffff,{map:surface,roughness:.35,metalness:.2,clearcoat:.54,clearcoatRoughness:.27});
+    const enamel=phys(0xffffff,{map:surface,roughness:.295,metalness:.28,clearcoat:.85,clearcoatRoughness:.14});
     foil([[0,0,5.7,-5.9,.81],[s*2.6,0,2.92,-5.7,.62],[s*6.7,.04,-1.33,-5.17,.32],
       [s*9.23,.21,-3.94,-5.25,.11]],enamel,wing,(x,z)=>[Math.abs(x)/9.23,(z+6)/11.75]);
     tube([[s*2.6,0,2.92],[s*6.7,.04,-1.33],[s*9.23,.21,-3.94]],.072,lacquer,wing,false,14);
@@ -476,6 +523,8 @@ export function makeHeadwinds() {
     plate(pauldron,s,[[-.96,1.38],[1.32,1.79],[2.17,.6],[1.89,.37],[1,1.21]],.42,white,.51);
     plate(pauldron,s,[[1.41,.7],[2.24,.52],[2,-.72],[1.41,-1.14]],.46,red,.52);
     for(let j=0;j<3;j++) box(.51,.11,.12,j===0?blue:graphite,s*1.78,.26-.24*j,.8,pauldron).rotation.z=-s*.2;
+    plate(pauldron,s,[[-1,1.39],[-.52,1.77],[1.34,1.85],[1.61,1.51],[-.42,1.58]],.18,red,.78);
+    for(let j=0;j<4;j++) box(.21,.11,.14,j===0?gold:graphite,s*(.12+.25*j),1.61,.92,pauldron);
     fuse(pauldron);
     // Hydraulic lines and rotating cuff.
     tube([[s*.38,-.3,-.1],[s*.83,-.95,0],[s*.71,-1.61,.2],[s*.38,-1.95,0]],.11,graphite,arm,false,12);
@@ -494,6 +543,8 @@ export function makeHeadwinds() {
     plate(bracer,s,[[-.55,-.34],[.84,-.11],[.71,-1.93],[-.46,-1.75]],.33,red,.62);
     for(let i=0;i<3;i++) box(.81,.088,.15,i===0?blue:graphite,0,-.68-i*.29,.83,bracer).rotation.z=.25*s;
     plate(bracer,s,[[.62,.04],[1.04,.74],[1.02,-1.53],[.65,-1.95]],.56,steel,.21);
+    plate(bracer,s,[[-.52,-.34],[.81,-.12],[.79,-.32],[-.51,-.56]],.06,white,.86);
+    for(const k of [-1,1])face(bracer,k*.4,-1.56,.82,.064,.09,gold,6);
     fuse(bracer); socket(bracer,0,-1.13,.68,.92,1.32);
     face(elbow,0,0,.74,.33,.11,gold,10);
     face(elbow,0,0,.82,.23,.14,navy,8);
@@ -505,18 +556,25 @@ export function makeHeadwinds() {
     }
     fuse(piston);
     const hand=grp(0,-2.43,0,elbow);
-    rbox(1.59,1.16,1.32,.16,graphite,0,-.4,0,hand);
+    rbox(1.59,1.16,1.32,.16,graphite,0,-.4,0,hand,2);
     for(let i=0;i<4;i++){
       const x=(i-1.5)*.39;
-      rbox(.34,.81,.55,.069,steel,x,-.68,.54,hand);
-      rbox(.365,.46,.88,.07,navy,x,-1.02,.29,hand);
+      rbox(.34,.81,.55,.069,steel,x,-.68,.54,hand,2);
+      rbox(.365,.46,.88,.07,navy,x,-1.02,.29,hand,2);
       box(.29,.084,.32,gold,x,-1.26,.48,hand);
     }
-    rbox(.45,.89,.71,.11,steel,-s*.79,-.48,.05,hand).rotation.z=-s*.36;
+    rbox(.45,.89,.71,.11,steel,-s*.79,-.48,.05,hand,2).rotation.z=-s*.36;
     const glove=skin(hand,'Gauntlet',s,7,-.72,1.56,.65);
     plate(glove,s,[[-.88,.22],[.88,.22],[.7,-.69],[0,-.84],[-.75,-.68]],.25,red,.78);
     const knuckle=plasma.clone();
-    face(glove,0,-.33,.95,.3,.14,knuckle,8);
+    face(glove,0,-.33,.94,.43,.14,graphite,12);
+    face(glove,0,-.33,1.02,.35,.08,gold,12);
+    face(glove,0,-.33,1.07,.26,.06,knuckle,8);
+    for(const k of [-1,1]){
+      box(.09,.6,.1,white,k*.62,-.21,.95,glove).rotation.z=-k*.17;
+      face(glove,k*.48,-.56,.94,.062,.11,steel,6);
+    }
+    fuse(glove);
     socket(glove,0,-.32,.84,1.02,.67);
     for(let i=0;i<8;i++) {
       const theta=i*TAU/8;
@@ -535,6 +593,8 @@ export function makeHeadwinds() {
     plate(tasset,s,[[-.57,-.15],[.72,.15],[.72,-1.64],[.13,-2.01],[-.56,-1.41]],.17,white,.76);
     plate(tasset,s,[[-.52,-.46],[.69,-.11],[.63,-.6],[.02,-.98]],.08,navy,.91);
     box(.11,1.61,.33,red,s*.66,-.78,.54,tasset);
+    for(let j=0;j<3;j++) box(.59,.066,.09,graphite,s*.13,-1.05-j*.16,.9,tasset).rotation.z=-s*.3;
+    box(.74,.1,.08,gold,s*.09,-.49,1,tasset).rotation.z=s*.3;
     fuse(tasset); socket(tasset,0,-.86,.74,.93,1.15);
     rbox(1.25,1.92,1.44,.13,steel,0,-.91,0,thigh);
     box(1.28,.28,1.46,graphite,0,-1.33,0,thigh);
@@ -565,6 +625,7 @@ export function makeHeadwinds() {
     box(1.17,.1,.13,blue,0,.17,1.56,toe);
     fuse(toe); socket(toe,0,.14,1.56,1.18,.39);
     const jet=jetFlame(boot,0,-1.72,0,.61,2.86,true,0x37e3ff);
+    plate(greave,s,[[.51,-.58],[.78,-.76],[.58,-1.53],[.41,-1.48]],.09,white,.92);
     fuse(greave); fuse(boot,[toe]); fuse(shin,[boot,knee,greave,calf]); fuse(thigh,[shin,tasset]);
     elbow.scale.set(1.16,1.02,1.15);
     hand.scale.setScalar(1.23);
@@ -593,7 +654,7 @@ export function makeHeadwinds() {
   const down=V(0,-1,0), destination=V(), aimArm=new THREE.Quaternion();
   const rig={
     target:V(0,.4,4), windup:0, coil:0,
-    scar:armorWear(root), plates, buckle,
+    scar:armorWear(root,scene), plates, buckle,
     root, beam, spine, yaw:0, pitch:.2, railPower:0, volley:0, wind:0, eng:sides, form:0, open:0, charge:0, hurt:0, lean:0, clock:0, strike:0, hand:0,
     loss:0, kick:0, death:0, flinch:0, sway:0, impulse:0,
     hit(part,loss){

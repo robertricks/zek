@@ -508,14 +508,31 @@ const mono = P => { // smooth monotone curve through [x, y] keys
 // What shiny things see: a real sky and horizon, a sunset street, or a photo studio. Rendered once, kept for good.
 const envs = new Map(); export function shineEnv(kind = 'day') {
   if (envs.has(kind)) return envs.get(kind); const s = new THREE.Scene(), B = (r, g, b) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), side: 2 }), t = tex(2048, 1024, (c, W, H) => {
-    const L = { day: [[0, '#1f5fb4'], [.3, '#5a9ade'], [.47, '#d3e8f7'], [.5, '#f0f6fa']], dusk: [[0, '#39488a'], [.25, '#7f86b8'], [.4, '#e8a8a0'], [.5, '#ffe0b0']], high: [[0, '#0f3f92'], [.35, '#3f82d0'], [.5, '#e4f2fc']], night: [[0, '#05070f'], [.4, '#141a30'], [.5, '#3a3550']], studio: [[0, '#0c0e12'], [.5, '#1c2026']] }[kind], g = c.createLinearGradient(0, 0, 0, H / 2); L.forEach(([o, k]) => g.addColorStop(o * 2 > 1 ? 1 : o * 2, k)); c.fillStyle = g; c.fillRect(0, 0, W, H / 2 + 2);
-    const q = c.createLinearGradient(0, H / 2, 0, H); ({ day: ['#7d7a68', '#4c4a40'], dusk: ['#3a2c34', '#141218'], high: ['#f4f9fd', '#a9c4e2'], night: ['#23232a', '#0c0d10'], studio: ['#24282e', '#0a0b0d'] })[kind].forEach((k, i) => q.addColorStop(i, k)); c.fillStyle = q; c.fillRect(0, H / 2, W, H / 2);
+    const L = { day: [[0, '#1f5fb4'], [.3, '#5a9ade'], [.47, '#d3e8f7'], [.5, '#f0f6fa']], dusk: [[0, '#39488a'], [.25, '#7f86b8'], [.4, '#e8a8a0'], [.5, '#ffe0b0']], high: [[0, '#102653'], [.26, '#204c95'], [.405, '#77b4ee'], [.475, '#deeefa'], [.5, '#fff0cf']], night: [[0, '#05070f'], [.4, '#141a30'], [.5, '#3a3550']], studio: [[0, '#0c0e12'], [.5, '#1c2026']] }[kind], g = c.createLinearGradient(0, 0, 0, H / 2); L.forEach(([o, k]) => g.addColorStop(o * 2 > 1 ? 1 : o * 2, k)); c.fillStyle = g; c.fillRect(0, 0, W, H / 2 + 2);
+    const q = c.createLinearGradient(0, H / 2, 0, H); ({ day: ['#7d7a68', '#4c4a40'], dusk: ['#3a2c34', '#141218'], high: ['#dae7f4', '#425778'], night: ['#23232a', '#0c0d10'], studio: ['#24282e', '#0a0b0d'] })[kind].forEach((k, i) => q.addColorStop(i, k)); c.fillStyle = q; c.fillRect(0, H / 2, W, H / 2);
     if (kind === 'day' || kind === 'dusk') { c.fillStyle = kind === 'day' ? 'rgba(255,255,255,.75)' : 'rgba(255,170,150,.45)'; for (let i = 0; i < 70; i++) { c.beginPath(); c.ellipse(rand(W), rand(H * .2, H * .44), rand(30, 130), rand(5, 20), 0, 0, TAU); c.fill(); } c.fillStyle = kind === 'day' ? '#2c4a2c' : '#1a1220'; for (let x = 0; x < W; x += 14) { const h = kind === 'day' ? 14 + Math.sin(x * .013) * 8 + rand(12) : Math.random() < .3 ? rand(20, 95) : rand(8, 20); c.fillRect(x, H / 2 - h, 15, h + 4); } }
     if (kind === 'night') for (let i = 0; i < 1500; i++) { c.fillStyle = pick(['#ffd890', '#ffe9c0', '#cfe0ff']); c.fillRect(rand(W), H / 2 - rand(4, 130), 4, 5); }
-    if (kind === 'high') { c.fillStyle = 'rgba(255,255,255,.8)'; for (let i = 0; i < 120; i++) { c.beginPath(); c.ellipse(rand(W), H / 2 + rand(-8, 60), rand(30, 120), rand(8, 24), 0, 0, TAU); c.fill(); } }
+    if (kind === 'high') {
+      // Cloud banks catch the sun above the darker gaps. Baked once into
+      // the filtered sky so highlights move with the aircraft at no per-frame cost.
+      for(let i=0;i<64;i++){
+        const x=(i*331)%W, y=H*(.54+.18*Math.sin(i*3.73)**2);
+        const w=70+(i*57)%142, h=17+(i*11)%46;
+        const band=c.createLinearGradient(0,y-h,0,y+h);
+        band.addColorStop(0,'#fff8e9'); band.addColorStop(.36,'#e9f4ff');
+        band.addColorStop(1,'#5c76a0');
+        c.fillStyle=band;
+        c.beginPath(); c.ellipse(x,y,w,h,.06*Math.sin(i),0,TAU); c.fill();
+      }
+    }
   }); s.add(new THREE.Mesh(new THREE.SphereGeometry(60, 48, 32), new THREE.MeshBasicMaterial({ map: t, side: 1 })));
   const bx = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); s.add(o); };
   if (kind === 'studio') { for (const x of [-5, 5]) bx(1.6, .1, 26, x, 9, 0, B(9, 9.4, 10)); bx(5, .1, 9, 0, 11, 0, B(5, 5.2, 5.6)); for (const x of [-16, 16]) bx(.1, 1.1, 34, x, 4.2, 0, B(3.4, 3.7, 4.2)); bx(12, 4, .1, 0, 5, 20, B(1.5, 1.6, 1.8)); bx(12, 1.2, .1, 0, 5, -20, B(1.3, 1.35, 1.5)); } else if (kind === 'night') { for (const [x, z] of [[-18, -9], [9, -20], [20, 12], [-12, 22]]) bx(2.4, 1.4, 2.4, x, 9, z, B(22, 16, 9)); bx(6, .1, 10, 0, 30, 0, B(1.6, 1.9, 2.6)); } else { const o = new THREE.Mesh(new THREE.SphereGeometry(kind === 'dusk' ? 3.4 : 2.2, 20, 14), kind === 'dusk' ? B(26, 13, 6) : B(60, 57, 50)); o.position.set(...(kind === 'dusk' ? [22, 7, -44] : [26, 38, 22])); s.add(o); }
+  if(kind==='high') {
+    bx(46,1.4,5,-6,1.8,-44,B(4.8,5.7,7.6));
+    bx(4,3,32,-41,10,4,B(2.1,3.5,6.5));
+    bx(3,2,28,42,3,-8,B(6,4.1,2.35));
+  }
   const pm = new THREE.PMREMGenerator(renderer), r = pm.fromScene(s, 0, .1, 200).texture; pm.dispose(); t.dispose(); r.userData = { keep: 1 }; envs.set(kind, r); return r;
 }
 // The lens artwork: x runs from the tailgate (0) to the side of the car (1), y is real height on the car.
