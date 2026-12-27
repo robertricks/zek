@@ -3,6 +3,7 @@ import { THREE, V, G, C, FX, $, TAU, ease, rand, pick, clamp, lerp, damp, newSce
 import * as K from './models.js';
 import { hoard, ROOMS } from './props.js';
 import { orbitISS, holidayWall } from './decor.js';
+import { megaComputer } from './mega.js';
 const { mat, glow, box, rbox, cyl, sph, plane, tex, grp, sign, lamp, glue, at3 } = K;
 
 const NA = [[-168, 66], [-156, 71], [-130, 70], [-110, 68], [-95, 69], [-86, 67], [-94, 60], [-92, 57], [-82, 55], [-79, 52], [-77, 56], [-78, 62], [-70, 61], [-64, 58], [-57, 53], [-60, 47], [-65, 45], [-70, 43], [-74, 40], [-76, 35], [-81, 31], [-80, 26], [-82, 28], [-84, 30], [-90, 29.4], [-94, 29.6], [-97, 27], [-97, 21], [-91, 18.5], [-87, 21], [-88, 16], [-83, 14], [-83, 9.5], [-78, 8.5], [-83, 8], [-92, 14.5], [-105, 20], [-109, 26], [-113, 31], [-110, 23], [-117, 33], [-124, 40], [-124, 48], [-133, 56], [-150, 60], [-160, 56], [-165, 61]];
@@ -132,9 +133,9 @@ export function gamingRoom(s, screenDraw) {
   for (const [i, k] of ['king', 'space'].entries()) { const p = K.portrait(k); p.position.set(i ? 4.6 : -4.6, 2.9, -5.4); s.add(p); }
   const bd = grp(4.7, 0, 1.9, s); rbox(2.6, .4, 3.4, .08, dk, 0, .3, 0, bd); rbox(2.5, .35, 3.2, .15, mat(0xe9e4f5), 0, .62, 0, bd); rbox(2.55, .22, 2.3, .1, mat(0x1f8f4b, { roughness: 1 }), 0, .76, -.45, bd); rbox(1.0, .22, .6, .1, mat(0xffffff), -.55, .88, 1.2, bd); rbox(1.0, .22, .6, .1, mat(0xffffff), .55, .88, 1.2, bd); rbox(2.7, 1.5, .16, .06, dk, 0, .9, 1.72, bd);
   const rg = K.M(new THREE.CircleGeometry(2, 48), mat(0x3a2a6a, { roughness: 1 }), 0, .012, .2, s); rg.rotation.x = -Math.PI / 2; const wn = plane(2.2, 2.2, glow(0xbfe2ff, 1.3), -6.46, 2.6, .6, s); wn.rotation.y = Math.PI / 2; for (const a of [[.06, 2.3, 0, 0], [.06, .06, 0, 0]]) { box(.05, 2.3, .07, mat(0xffffff), -6.44, 2.6, .6, s); box(.05, .07, 2.3, mat(0xffffff), -6.44, 2.6, .6, s); }
-  holidayWall(s, 5.5); lamp(s, 0xff4fc3, 9, -3.5, 3, -3.6, 11); lamp(s, 0x3f7bff, 16, 3.8, 3, -3.4, 11); lamp(s, 0xffd9b0, 15, 0, 4.3, 2.4, 12); lamp(s, 0xfff0dd, 3.4, 0, 1.7, -1.7, 4);
+  holidayWall(s, 5.5); const mega = megaComputer(s); lamp(s, 0xff4fc3, 9, -3.5, 3, -3.6, 11); lamp(s, 0x3f7bff, 16, 3.8, 3, -3.4, 11); lamp(s, 0xffd9b0, 15, 0, 4.3, 2.4, 12); lamp(s, 0xfff0dd, 3.4, 0, 1.7, -1.7, 4);
   let last = 0; onUpdate((dt, t) => { pc.update(dt, t); loot.update(dt, t); for (let n = 0; n < 56; n++) keys.setColorAt(n, kc.setHSL((t * .25 + (n % 14) * .05 + Math.floor(n / 14) * .03) % 1, 1, .5).multiplyScalar(1.6)); keys.instanceColor.needsUpdate = true; if (t - last > .08 || t < last) { last = t; drawT(); } });
-  const seat = grp(0, 0, .02, s); seat.rotation.y = Math.PI; const chair = K.makeChair(); seat.add(chair); K.fuse(D, [mic, pc, loot]); return { seat, chair, mic, desk: D, main, keys: V(-.1, 1.1, -1.5) };
+  const seat = grp(0, 0, .02, s); seat.rotation.y = Math.PI; const chair = K.makeChair(); seat.add(chair); K.fuse(D, [mic, pc, loot]); return { seat, chair, mic, mega, desk: D, main, keys: V(-.1, 1.1, -1.5) };
 }
 export function poeScreen(c, W, H, t) { // attract screen for the in-game game
   const g = c.createRadialGradient(W / 2, H / 2, 20, W / 2, H / 2, W / 2); g.addColorStop(0, '#4a3426'); g.addColorStop(1, '#090607'); c.fillStyle = g; c.fillRect(0, 0, W, H);
@@ -154,6 +155,10 @@ export async function bedroomScene() {
   shot([1.9, 1.9, -.4], [0, 1.35, -1], 44); typing = 0; tween(1.1, k => { R.seat.position.z = lerp(-.84, .02, k); }, ease.inOut); await camTo([-1.15, 1.85, -1.5], [.1, 1.4, .1], 44, 1.6);
   await reveal(z, 'ZEK', 'The Oracle of Little Rock', '#2fbf6b', { dist: 1.95, side: .42, up: .12 });
   shot([-1.0, 1.55, -.75], [-1.62, 1.17, -1.8], 38); camTo([-1.2, 1.4, -1.05], [-1.62, 1.17, -1.8], 34, 1.8); await wait(.7); face.visible = false; face9.visible = true; ring = 1; hush = clockAlarm(); await wait(1.7); await say('zek', "9 AM. That's my bedtime alarm."); hush(); hush = null; ring = 0; sfx.table(); shake(.05); await wait(.3);
+  // the other thing in here that never sleeps
+  const MG = R.mega, tall = innerWidth < innerHeight; z.headY = -.75; z.setFace('w'); shot(tall ? [-1.5, 2.2, 3.4] : [-1.9, 2.0, 1.7], [2.6, 1.9, -1.5], 56); camTo(tall ? [-1.2, 2.2, 3.1] : [-1.5, 2.0, 1.45], [2.8, 1.95, -1.6], 54, 3, ease.soft); await wait(1.3); await reveal(MG, 'CLAUDE', 'Makes video games 24/7', '#e08a5f', { dist: tall ? 5.6 : 6, side: 1.05, up: .25, ty: tall ? .3 : 1.5 });
+  MG.loud = true; await say('zek', 'Claude. How many games today?', { char: z }); shot([2.6, 2.2, -1.6], [5.2, 2.6, -2.75], tall ? 62 : 48); camTo([3.0, 2.3, -1.9], [5.2, 2.6, -2.75], tall ? 62 : 48, 4, ease.lin); await say('claude', `${MG.n.toLocaleString('en-US')} so far. One of them is good.`);
+  shot([2.95, 1.8, -1.05], [4.05, .7, -2.7], 50); camTo([3.1, 1.65, -1.25], [4.05, .68, -2.7], 46, 3.4, ease.soft); await say('zek', 'Ship them all.', { char: z }); await wait(.7); MG.loud = false; z.headY = 0;
   shot([1.6, 2.1, .9], [4.7, .7, 1.9], 44); hint('Bed: never used'); await camTo([2.3, 1.8, .8], [4.7, .7, 1.9], 42, 1.9, ease.soft); hint('');
   shot([-.62, 1.8, -1.95], [-.5, 1.56, .1], 51); camTo([-.66, 1.8, -1.95], [-.58, 1.58, .1], 50, 5, ease.lin); z.setFace('smug'); await say('zek', "I've been up since Tuesday. One map before the market opens.", { char: z }); z.setFace('w'); typing = 1; tween(1, k => { R.seat.position.z = lerp(.02, -.84, k); });
   await camTo([-.75, 1.95, .75], [0, 1.62, -2.5], 44, 1.5); sfx.whoosh(); fade(1, .9, '#000'); await camTo([0, 1.63, -2.05], [0, 1.62, -2.6], 40, 1, ease.in);

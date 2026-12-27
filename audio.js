@@ -1,10 +1,12 @@
 // All sound is synthesised at runtime: no audio files.
+import * as Guns from './guns.js';
+let last = null; export const probe = () => ({ ac, node: last }); // for sound checks
 let ac = null, master, musicBus, sfxBus, noiseBuf, verb, echo, muted = false;
 export function unlock() {
   if (ac) { if (ac.state !== 'running') ac.resume().catch(() => { }); return; }
   const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
   ac = new A(); master = ac.createGain(); master.gain.value = muted ? 0 : .8;
-  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = .004; comp.release.value = .18; master.connect(comp); comp.connect(ac.destination);
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = .004; comp.release.value = .18; master.connect(comp); comp.connect(ac.destination); last = comp;
   noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   musicBus = ac.createGain(); musicBus.gain.value = .3; musicBus.connect(master);
   sfxBus = ac.createGain(); sfxBus.gain.value = .55; sfxBus.connect(master);
@@ -12,7 +14,7 @@ export function unlock() {
   const len = ac.sampleRate * 2.4 | 0, ir = ac.createBuffer(2, len, ac.sampleRate); for (let c = 0; c < 2; c++) { const b = ir.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { const k = i / len; lp += (Math.random() * 2 - 1 - lp) * (.75 - k * .6); b[i] = lp * Math.pow(1 - k, 2.6); } }
   verb = ac.createConvolver(); verb.buffer = ir; const vg = ac.createGain(); vg.gain.value = .55; verb.connect(vg); vg.connect(musicBus);
   // tempo echo, darker on every repeat
-  echo = ac.createDelay(1); echo.delayTime.value = .3; const fb = ac.createGain(), lp = ac.createBiquadFilter(), eg = ac.createGain(); fb.gain.value = .38; lp.type = 'lowpass'; lp.frequency.value = 2400; eg.gain.value = .5; echo.connect(lp); lp.connect(fb); fb.connect(echo); lp.connect(eg); eg.connect(musicBus); eg.connect(verb);
+  echo = ac.createDelay(1); echo.delayTime.value = .3; const fb = ac.createGain(), lp = ac.createBiquadFilter(), eg = ac.createGain(); fb.gain.value = .38; lp.type = 'lowpass'; lp.frequency.value = 2400; eg.gain.value = .5; echo.connect(lp); lp.connect(fb); fb.connect(echo); lp.connect(eg); eg.connect(musicBus); eg.connect(verb); warmGuns();
 }
 // A hidden page draws nothing, so hold the sound there too instead of letting the queued music run on by itself.
 addEventListener('visibilitychange', () => { if (ac) (document.hidden ? ac.suspend() : ac.resume()).catch(() => { }); });
@@ -29,6 +31,28 @@ function noise(d = .2, vol = .3, f = 1200, { type = 'lowpass', to, at = 0, bus, 
   s.buffer = noiseBuf; s.loop = true; b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, t); if (to) b.frequency.exponentialRampToValueAtTime(to, t + d);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + atk); g.gain.exponentialRampToValueAtTime(.0008, t + d);
   s.connect(b); b.connect(g); g.connect(bus || sfxBus); s.start(t, Math.random() * .5); s.stop(t + d + .03);
+}
+// Gunfire has its own path: a fast limiter straight to the output, so it stays loud and rough without clipping.
+// The takes are made one at a time in quiet moments after the first click; loadGuns() finishes whatever is still missing.
+let kit = null; const takes = {}, WANT = [['shot', 7], ['ping', 8], ['tail', 1], ['hull', 1], ['blast', 3]];
+function makeTake() {
+  const j = WANT.find(([n, c]) => (takes[n] || (takes[n] = [])).length < c); if (!j) return false; const [n] = j, sr = n === 'shot' || n === 'ping' ? ac.sampleRate : 24000, c = n === 'ping' ? Guns.ping(sr, takes.ping.length > 5) : Guns[n](sr), L = Array.isArray(c) ? c : [c], b = ac.createBuffer(L.length, L[0].length, sr); L.forEach((d, i) => b.copyToChannel(d, i)); takes[n].push(b); return true;
+}
+const warmGuns = () => { const go = () => { if (makeTake()) setTimeout(next, 220); }, next = () => window.requestIdleCallback ? requestIdleCallback(go, { timeout: 1500 }) : go(); setTimeout(next, 2500); };
+export function loadGuns() {
+  if (kit || !ac) return kit; while (makeTake());
+  const lim = ac.createDynamicsCompressor(), out = ac.createGain(), inp = ac.createGain(); lim.threshold.value = -9; lim.ratio.value = 14; lim.knee.value = 4; lim.attack.value = .001; lim.release.value = .07; out.gain.value = .8; inp.connect(lim); lim.connect(out); out.connect(master);
+  return kit = { inp, ...takes };
+}
+function clip(name, vol = 1, { rate = 1, vary = .06, pan = 0, at = 0, cut = 0, wet = 0 } = {}) {
+  if (!ac || !loadGuns()) return; const L = kit[name], s = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime + at; s.buffer = L[Math.floor(Math.random() * L.length)]; s.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * vary); g.gain.value = vol; let n = s;
+  if (cut) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; n.connect(f); n = f; } if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); n.connect(p); n = p; } n.connect(g); g.connect(kit.inp); if (wet) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); w.connect(verb); } s.start(t);
+}
+// The electric motor behind the barrels: a snarl that climbs with their speed. set(speed 0..1, firing)
+export function gunMotor() {
+  if (!ac || !loadGuns()) return null; const g = ac.createGain(), sh = ac.createWaveShaper(), bp = ac.createBiquadFilter(), am = ac.createGain(), O = [['sawtooth', 1], ['square', 1.007], ['sawtooth', 2.99]].map(([ty, k], i) => { const o = ac.createOscillator(), v = ac.createGain(); o.type = ty; v.gain.value = [.5, .3, .22][i]; o.connect(v); v.connect(am); o.start(); return [o, k]; }), lfo = ac.createOscillator(), lg = ac.createGain();
+  lfo.type = 'square'; lg.gain.value = .35; am.gain.value = .6; lfo.connect(lg); lg.connect(am.gain); lfo.start(); sh.curve = Guns.crush; bp.type = 'bandpass'; bp.Q.value = .7; g.gain.value = 0; am.connect(sh); sh.connect(bp); bp.connect(g); g.connect(kit.inp); let off = false;
+  return { set(v, hot) { const t = ac.currentTime, f = 34 + v * 128; for (const [o, k] of O) o.frequency.setTargetAtTime(f * k, t, .03); lfo.frequency.setTargetAtTime(6 + v * 28, t, .03); bp.frequency.setTargetAtTime(380 + v * 1700, t, .04); g.gain.setTargetAtTime(v < .02 ? 0 : v * (hot ? .2 : .11), t, .04); }, stop() { if (off) return; off = true; g.gain.setTargetAtTime(0, ac.currentTime, .05); setTimeout(() => { for (const [o] of O) o.stop(); lfo.stop(); g.disconnect(); }, 400); } };
 }
 export const blip = p => tone(p * (1 + Math.random() * .16), .055, 'triangle', .22);
 export const sfx = {
@@ -88,7 +112,12 @@ export const sfx = {
   horn: () => { tone(370, .35, 'sawtooth', .16); tone(466, .35, 'sawtooth', .16); },
   engine: () => { tone(70, 1.4, 'sawtooth', .3, { to: 190 }); noise(1.2, .2, 300, { to: 900 }); },
   jet: () => { noise(3.4, .55, 300, { type: 'bandpass', to: 2600, q: .7, atk: 1.2 }); tone(140, 3, 'sawtooth', .08, { to: 520 }); },
-  gat: () => { noise(.055, .55, 2200, { to: 260 }); tone(170, .05, 'sawtooth', .28, { to: 55 }); noise(.02, .2, 5200, { type: 'highpass' }); },
+  gat: () => clip('shot', .95 + Math.random() * .15, { vary: .07 }),
+  gatTail: () => clip('tail', .9, { vary: .04, wet: .5 }),
+  ping: (pan = 0) => clip('ping', .7 + Math.random() * .4, { vary: .16, pan }),
+  blast: (size = 1, pan = 0) => { clip('blast', Math.min(1.5, 1.05 * size), { rate: 1.16 - size * .2, pan: pan * .7, wet: .6 }); clip('ping', .5 * size, { rate: .42, pan, vary: .1 }); },
+  farBlast: (pan = 0) => clip('blast', .62, { rate: .8, pan: pan * .8, cut: 1500, wet: .8 }),
+  hull: () => { clip('hull', 1.2); clip('blast', 1, { rate: 1.05, wet: .4 }); },
   spin: () => { tone(120, 1.1, 'sawtooth', .1, { to: 620 }); noise(1.1, .14, 700, { type: 'bandpass', q: 3, to: 3200, atk: .3 }); },
   gunUp: () => { tone(70, 1.3, 'sawtooth', .16, { to: 150 }); noise(1.3, .16, 500, { type: 'bandpass', q: 2, to: 1200 }); for (let i = 0; i < 6; i++) noise(.03, .22, 2600, { type: 'bandpass', q: 4, at: i * .2 }); },
   lock: () => { for (let i = 0; i < 4; i++) tone(1180, .06, 'square', .1, { at: i * .12 }); },
