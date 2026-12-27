@@ -41,6 +41,7 @@ async function test() {
       const maneuvers=new Set();
       let nearest=Infinity, farthest=0, distant=0;
       const holds={volley:0,wind:0};
+      let firstApproach;
       const peak = {}, bounds = {left:1,right:0,top:1,bottom:0};
       function sample(frame) {
         const pose = {
@@ -59,6 +60,8 @@ async function test() {
         G.keys.clear();
         if (i<560 && b.gust) G.keys.add(b.gust.side>0?'KeyA':'KeyD');
         step(1/60);
+        // Flight time from the first rack release to the shield cue used below.
+        if (firstApproach===undefined && RK[0].on && RK[0].p.z<17) firstApproach=RK[0].t;
         if(previous && holds[b.maneuver]!==undefined && b.t>.16 && b.t<6.13){
           const x=b.radius*Math.sin(b.a), z=b.radius*Math.cos(b.a);
           const [px,py,pz]=previous.boss;
@@ -100,9 +103,10 @@ async function test() {
         }
         if (i%60===0) await new Promise(r=>setTimeout(r,0));
       }
-      return {peak,bounds,passes:b.seq,maneuvers:[...maneuvers],nearest,farthest,holds,distant};
+      return {peak,bounds,passes:b.seq,maneuvers:[...maneuvers],nearest,farthest,holds,distant,firstApproach};
     });
     console.log(motion);
+    assert.ok(motion.firstApproach>2.25 && motion.firstApproach<2.6, 'Opening missile flight time outside reaction window');
     assert.ok(motion.passes>=4);
     for (const move of ['skim','knife-edge','pull-up','charge','break','dive','roll','rake','climb','hook','slash']) {
       assert.ok(motion.maneuvers.includes(move), 'Missing maneuver '+move);

@@ -850,7 +850,7 @@ export function makeDogfight(s, J, fly) {
       r.exhaust.scale.z=.42+ignite*(.86+.1*Math.sin(r.t*69));
       // Close the extra distance at cruise speed. Brake before entering
       // shield range so the last-second reflect window stays playable.
-      const boost=(B.two?20:16)+(B.two?14:25)*ease.soft(clamp((range-30)/34,0,1));
+      const boost=(B.two?20:16)+(B.two?14:37)*ease.soft(clamp((range-30)/34,0,1));
       r.v=damp(r.v,23+boost*ignite,5,dt);
       r.o.scale.setScalar(missileScale*clamp(range/24,.37,1));
       if(!r.committed && range<12) {
