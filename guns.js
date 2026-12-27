@@ -48,6 +48,13 @@ export function blast(sr, len = 3.2) {
     return a;
   });
 }
+// What a big explosion does to the floor: a long note falling through the bottom of the scale, shoved twice more as the
+// fireball breathes, with enough dirt on top for small speakers to suggest what they cannot play.
+export function quake(sr) {
+  const n = sr * 3 | 0, a = new Float32Array(n), low = svf(1), hits = [[0, 1, 104], [rr(.15, .19), .85, 66], [rr(.42, .55), .6, 48]], ph = [0, 0, 0]; let wob = 1, to = 1;
+  for (let i = 0; i < n; i++) { const t = i / sr; if (i % 1300 === 0) to = rr(.5, 1.5); wob += (to - wob) * .0012; let x = 0; hits.forEach(([at, v, top], j) => { if (t < at) return; const u = t - at; ph[j] += W2 * (34 + top * exp(-u / .06)) / sr; x += (sin(ph[j]) + sin(ph[j] * 2 + .5) * .42 * exp(-u / .3) + sin(ph[j] * 3) * .2 * exp(-u / .18)) * v * exp(-u / .62) * min(1, u / .003); }); x += low(nz(), cf(105, sr))[0] * exp(-t / 1) * 4.2 * wob; a[i] = tanh(x * 1.5); }
+  return fade(a, sr, 500);
+}
 // The tank's main gun: a slap, a very deep push, and the breech clanking shut behind it.
 export function cannon(sr) {
   const n = sr * 1.7 | 0, a = new Float32Array(n), body = svf(.9), low = svf(1.1), C = [410, 655, 1090, 1720]; let ph = 0;

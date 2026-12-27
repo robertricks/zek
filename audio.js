@@ -47,9 +47,9 @@ function noise(d = .2, vol = .3, f = 1200, { type = 'lowpass', to, at = 0, bus, 
 }
 // Gunfire has its own path: a fast limiter straight to the output, so it stays loud and rough without clipping.
 // The takes are made one at a time in quiet moments after the first click; loadGuns() finishes whatever is still missing.
-let kit = null; const takes = {}, WANT = [['shot', 7], ['ping', 8], ['thud', 3], ['tail', 1], ['hull', 1], ['cannon', 2], ['blast', 4]];
+let kit = null; const takes = {}, WANT = [['shot', 7], ['ping', 8], ['thud', 3], ['tail', 1], ['hull', 1], ['cannon', 2], ['blast', 4], ['quake', 2]];
 // Every take is brought to the same loudness, judged by its loudest twentieth of a second.
-const LEVEL = { shot: .5, thud: .5, ping: .42, tail: .3, hull: .46, cannon: .6, blast: .56 }, even = (L, sr, to) => { const n = sr * .05 | 0; let top = 1e-6, pk = 1e-6; for (const d of L) { let e = 0; for (let i = 0; i < d.length; i++) { e += d[i] * d[i]; if (i >= n) e -= d[i - n] ** 2; if (e > top) top = e; if (Math.abs(d[i]) > pk) pk = Math.abs(d[i]); } } const k = Math.min(to / Math.sqrt(top / n), 1 / pk); for (const d of L) for (let i = 0; i < d.length; i++) d[i] *= k; };
+const LEVEL = { shot: .5, thud: .5, ping: .42, tail: .3, hull: .46, cannon: .6, blast: .56, quake: .62 }, even = (L, sr, to) => { const n = sr * .05 | 0; let top = 1e-6, pk = 1e-6; for (const d of L) { let e = 0; for (let i = 0; i < d.length; i++) { e += d[i] * d[i]; if (i >= n) e -= d[i - n] ** 2; if (e > top) top = e; if (Math.abs(d[i]) > pk) pk = Math.abs(d[i]); } } const k = Math.min(to / Math.sqrt(top / n), 1 / pk); for (const d of L) for (let i = 0; i < d.length; i++) d[i] *= k; };
 function makeTake() {
   const j = WANT.find(([n, c]) => (takes[n] || (takes[n] = [])).length < c); if (!j) return false; const [n] = j, sr = n === 'shot' || n === 'ping' ? ac.sampleRate : 24000, c = n === 'ping' ? Guns.ping(sr, takes.ping.length > 5) : Guns[n](sr), L = Array.isArray(c) ? c : [c]; even(L, sr, LEVEL[n]); const b = ac.createBuffer(L.length, L[0].length, sr); L.forEach((d, i) => b.copyToChannel(d, i)); takes[n].push(b); return true;
 }
@@ -72,6 +72,7 @@ export function gunMotor() {
 export const blip = p => tone(p * (1 + Math.random() * .16), .055, 'triangle', .22);
 export const sfx = {
   tick: () => tone(900, .04, 'square', .12),
+  clack: (v = 1, pan = 0) => { noise(.035, .5 * v, 1500 + Math.random() * 2600, { type: 'bandpass', q: 1.6, atk: .001 }); tone(170 + Math.random() * 190, .045, 'triangle', .3 * v, { atk: .001 }); }, // plastic on plastic
   go: () => { tone(440, .1); tone(660, .1, 'square', .3, { at: .09 }); tone(880, .22, 'square', .3, { at: .18 }); },
   whoosh: () => noise(.35, .4, 400, { type: 'bandpass', to: 3500, atk: .1 }),
   slam: () => { tone(120, .5, 'sawtooth', .5, { to: 35 }); noise(.35, .5, 1800, { to: 100 }); tone(220, .6, 'sawtooth', .18); tone(277, .6, 'sawtooth', .18); tone(330, .6, 'sawtooth', .18); },
@@ -132,6 +133,8 @@ export const sfx = {
   ping: (pan = 0) => clip('ping', .8 + Math.random() * .3, { vary: .13, pan, wet: .12 }),
   blast: (size = 1, pan = 0) => { clip('blast', Math.min(1.5, 1.05 * size), { rate: 1.16 - size * .2, pan: pan * .7, wet: .45 }); clip('ping', .45 * size, { rate: .4, pan, vary: .1 }); clip('thud', 1.9 * Math.min(1.4, size), { rate: .78 - size * .12, low: true }); if (size > 1.2) clip('blast', .5, { rate: .72, pan: -pan * .5, at: .19, cut: 900, wet: .7 }); },
   cannon: () => { clip('cannon', 1.25, { vary: .04, wet: .4 }); clip('thud', 2.6, { rate: .62, low: true }); clip('thud', 1.3, { rate: .5, at: .11, low: true }); clip('blast', .5, { rate: .62, cut: 700, wet: .8, at: .05 }); },
+  quake: (v = 1, pan = 0, at = 0) => clip('quake', 2.6 * v, { rate: 1, pan: pan * .3, at, low: true }),
+  bigBlast: (k = 1, pan = 0, d = 20) => { const v = Math.max(.55, Math.min(1.25, 26 / (d + 10))) * Math.min(1.25, .55 + k * .5); clip('blast', 1.45 * v, { rate: 1.02 - k * .14, pan: pan * .6, wet: .5 }); clip('ping', .5 * v, { rate: .4, pan, vary: .1 }); clip('quake', 2.8 * v, { rate: 1.12 - k * .12, low: true, at: .035 }); clip('thud', 2.6 * v, { rate: .6, low: true, at: .03 }); clip('blast', .75 * v, { rate: .6, pan: -pan * .5, at: .16, cut: 800, wet: .8 }); }, // a crack, a fireball, and the ground moving
   crumble: (pan = 0) => { clip('blast', .7, { rate: .9, pan, cut: 1300, wet: .4 }); clip('thud', 1.8, { rate: .7, low: true }); for (let i = 0; i < 9; i++) { const at = .04 + Math.random() * .7; noise(.05 + Math.random() * .08, .5, 500 + Math.random() * 1800, { type: 'bandpass', q: 1.6, at }); tone(130 + Math.random() * 260, .07, 'triangle', .4, { at, to: 70 }); } },
   crash: () => { clip('blast', 1.1, { rate: 1, wet: .5 }); clip('thud', 2.6, { rate: .6, low: true }); clip('thud', 1.4, { rate: .8, at: .16, low: true }); for (let i = 0; i < 16; i++) { const at = Math.random() * 1.1; noise(.06, .9, 700 + Math.random() * 3200, { type: 'bandpass', q: 2, at }); tone(1800 + Math.random() * 2600, .18, 'sine', .09, { at }); } },
   mech: () => { clip('thud', 2.2, { rate: .5, low: true }); clip('hull', .5, { rate: .6, wet: .6 }); tone(52, 1.5, 'sawtooth', .5, { to: 88, atk: .12 }); tone(53.4, 1.5, 'square', .25, { to: 90, atk: .12 }); noise(1.4, .3, 380, { type: 'bandpass', q: 3, to: 1300, atk: .2 }); clip('thud', 1.6, { rate: .6, at: 1.4, low: true }); },
