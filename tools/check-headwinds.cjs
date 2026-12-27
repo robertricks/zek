@@ -87,12 +87,14 @@ async function test() {
           return play(...args);
         };
       }
+      const shin=armor.find(p=>p.name==='Shin L'), knee=armor.find(p=>p.name==='Knee L');
       const original = [];
       armor[1].traverse(o=>{
         if(o.isMesh) original.push([o.geometry.attributes.position,o.geometry.attributes.position.array.slice()]);
       });
       let returned = false, lastForm = 0;
       for (let frame=0; frame<3600 && G.mgDone; frame++) {
+        if (b.die && b.broken>=18 && b.die<.13) events.add('stripped');
         if (b.form < lastForm) throw Error('Transformation reversed');
         lastForm = b.form;
         events.add(b.act);
@@ -119,6 +121,11 @@ async function test() {
         }
         if (events.has('follow-up') && b.act==='open' && b.bonus>2.6) events.add('counter');
         const focus=b.two && !b.seq && !armor[1].userData.free;
+        const targetLeg=b.two && !b.seq && !focus && !shin.userData.free;
+        if(!b.seq && b.two && shin.userData.free){
+          if(knee.userData.free || !shin.userData.armor.hits) throw Error('Shin damage did not stay local');
+          events.add('shin');
+        }
         const hits=armor[1].userData.armor.hits;
         if (b.two && !b.seq && hits>4 && hits<16) {
           if (armor.some((panel,i)=>i!==1 && panel.userData.armor.hits)) throw Error('Damage crossed panels');
@@ -134,9 +141,11 @@ async function test() {
         }
         const target = targets[4].st==='fly' ? targets[4] : targets.find(t => t.st==='fly');
         // Let the mech show its whole move set before finishing it.
-        G.mouse.down = !!target && returned && (focus || !b.two || events.has('salvo') || b.act==='beam');
+        G.mouse.down = !!target && returned && (focus || targetLeg || !b.two || events.has('salvo') || b.act==='beam');
         if (G.mouse.down) {
-          const p = toScreen(focus ? armor[1].localToWorld(target.p.clone().set(-1.62,1.3,1.8)) : target.p);
+          const aim = focus ? armor[1].localToWorld(target.p.clone().set(-1.62,1.3,1.8))
+            : targetLeg ? shin.localToWorld(target.p.clone().set(.19,-1.08,.91)) : target.p;
+          const p = toScreen(aim);
           G.mouse.nx = p.x / innerWidth * 2 - 1;
           G.mouse.ny = 1 - p.y / innerHeight * 2;
         }
@@ -151,15 +160,16 @@ async function test() {
       }
       G.mouse.down=false;
       G.keys.clear();
+      if(armor.some(p=>!p.userData.free)) throw Error('Armor remained attached to the destroyed rig');
       return { events:[...events], returned, finished:!G.mgDone, transformed:b.form===1, plates:b.broken, gone:b.gone };
     });
     console.log(result);
-    for (const key of ['patrol','bank','track','crossfire','disarm','dodge','transform','dent','shear','perfect','left coil','right coil','punch','follow-up','counter','beam','salvo','down']) {
+    for (const key of ['patrol','bank','track','crossfire','disarm','dodge','transform','dent','shear','shin','perfect','left coil','right coil','punch','follow-up','counter','beam','salvo','stripped','down']) {
       assert.ok(result.events.includes(key), key);
     }
     assert.ok(result.events.includes('armorHit') && result.events.includes('plateBreak'));
     assert.ok(!result.events.includes('ping'), 'No ricochet on direct mech hits');
-    assert.equal(result.plates,4);
+    assert.equal(result.plates,26);
     assert.ok(result.gone);
     assert.ok(result.returned && result.transformed && result.finished);
     await page.waitForFunction(() => window.__G.stats.jet?.includes('Headwinds'));

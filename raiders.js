@@ -51,6 +51,47 @@ export function warhead() {
   return quiet(g);
 }
 
+// Bend every layer in the plate's own frame. Individual bolts, vents and
+// painted insets can have different offsets and rotations within that frame.
+function buckle(panel, amount, hit) {
+  const a=panel.userData.armor;
+  if(panel.userData.free || a.bend>=1) return;
+  const next=Math.min(1,a.bend+amount), delta=next-a.bend;
+  a.bend=next;
+  a.jolt=1;
+  const v=V(), toPanel=new THREE.Matrix4(), toMesh=new THREE.Matrix4();
+  const inverse=panel.matrixWorld.clone().invert();
+  const strike=hit ? hit.clone().applyMatrix4(inverse) : null;
+  const offset=V();
+  function fold() {
+    const u=clamp(((a.vertical?-v.y:v.x*a.sign)-a.hinge)/a.width,0,1);
+    // Fixed rivet line, a sharp crease, then the loose edge curls outward.
+    const lip=Math.max(0,u-.57);
+    const bite=strike ? Math.max(0,1-((v.x-strike.x)**2+(v.y-strike.y)**2)/.65) : 0;
+    offset.set(-a.sign*.11*u*u,-.24*u,
+      a.curl*(u*u*.7+lip*1.4)-.36*bite*u).multiplyScalar(delta);
+    return v.add(offset).applyMatrix4(toMesh);
+  }
+  panel.traverse(o=>{
+    if(!o.isMesh || o.material.transparent) return;
+    toPanel.multiplyMatrices(inverse,o.matrixWorld);
+    toMesh.copy(toPanel).invert();
+    const g=o.geometry, pos=g.attributes.position;
+    for(let i=0;i<pos.count;i++){
+      v.fromBufferAttribute(pos,i).applyMatrix4(toPanel);
+      fold();
+      pos.setXYZ(i,v.x,v.y,v.z);
+    }
+    pos.needsUpdate=true;
+    g.computeVertexNormals(); g.computeBoundingSphere();
+    if(g.boundingBox) g.computeBoundingBox();
+    for(const scar of o.children) if(scar.userData.scar){
+      v.copy(scar.position).applyMatrix4(toPanel);
+      scar.position.copy(fold());
+    }
+  });
+}
+
 // Bullet scars live in the struck mesh's local coordinates. Repeated hits
 // deepen the same gouge, including when the armour subsequently tumbles.
 function armorWear(root) {
@@ -93,6 +134,7 @@ function armorWear(root) {
     if(!mark){
       if(spots.length<52){
         mark=new THREE.Mesh(quad,metal);
+        mark.userData.scar=true;
         spots.push(mark);
       }else mark=spots[cursor++%spots.length];
       object.add(mark);
@@ -106,28 +148,7 @@ function armorWear(root) {
     if(panel!==root) {
       const armor=panel.userData.armor;
       armor.hits++;
-      // Local plastic deformation across all the nested trim and painted
-      // layers. Apply only the incremental bend, with the inner edge fixed.
-      if(armor.hits<=16){
-        panel.traverse(o=>{
-          if(!o.isMesh || o.material.transparent) return;
-          const g=o.geometry, v=g.attributes.position;
-          const k=armor.sign;
-          for(let i=0;i<v.count;i++){
-            const x=v.getX(i)*k;
-            const fold=clamp((x-armor.hinge)/armor.width,0,1);
-            v.setZ(i,v.getZ(i)+fold*fold*.072);
-            v.setY(i,v.getY(i)-fold*.023);
-          }
-          v.needsUpdate=true;
-          g.computeVertexNormals(); g.computeBoundingSphere();
-          for(const scar of o.children) if(scar.material===metal){
-            const bend=clamp((scar.position.x*k-armor.hinge)/armor.width,0,1);
-            scar.position.z+=bend*bend*.072;
-            scar.position.y-=bend*.023;
-          }
-        });
-      }
+      buckle(panel,1/armor.limit,point);
     }
     return {point,panel:panel===root?null:panel};
   };
@@ -175,6 +196,45 @@ export function makeHeadwinds() {
     o.position.z = z;
     return o;
   };
+  // Each skin rides on its actual joint. Keep the load-bearing parts and
+  // the newly exposed hardware attached when the skin tears away.
+  const skins=[], sockets=new Map();
+  function skin(parent,part,s,hits,hinge,width,curl,vertical=false) {
+    const p=grp(0,0,0,parent);
+    p.name=part==='Belt' || part==='Face guard'?part:part+(s>0?' L':' R');
+    p.userData.armor={sign:s,hits:0,limit:hits,hinge,width,curl,vertical,bend:0};
+    skins.push(p);
+    return p;
+  }
+  function socket(p,x,y,z,w,h) {
+    const g=grp(x,y,z,p.parent);
+    // Tall limbs expose twin rams. The broad chest and wrist pieces
+    // cover round drives, while smaller guards hide cooling fins.
+    if(h>w*1.2){
+      box(w,h,.08,graphite,0,0,0,g);
+      for(const k of [-1,1]){
+        cyl(.095,.095,h*.94,steel,k*w*.26,0,.09,g,8);
+        cyl(.14,.14,h*.49,k>0?navy:gold,k*w*.26,k*h*.19,.09,g,8);
+        cyl(.15,.15,.07,hot,k*w*.26,-k*h*.052,.09,g,8);
+      }
+      tube([[-.09,h*.48,.12],[.09,h*.11,.24],[-.09,-h*.33,.17],[-.08,-h*.49,.08]],.046,graphite,g,false,8);
+    } else if(w>=1 && h>.55){
+      const r=Math.min(w,h)*.47;
+      face(g,0,0,0,r,.16,graphite,10);
+      for(let i=0;i<8;i++){
+        const a=i*TAU/8;
+        box(r*.32,r*.26,.13,i%2?steel:gold,r*.79*Math.sin(a),r*.79*Math.cos(a),.12,g).rotation.z=-a;
+      }
+      face(g,0,0,.13,r*.5,.09,hot,8);
+      face(g,0,0,.19,r*.33,.08,graphite,8);
+    } else {
+      box(w,h,.08,graphite,0,0,0,g);
+      for(let i=-2;i<=2;i++) box(w*.81,h*.097,.08,i%2?hot:steel,0,i*h*.16,.065,g);
+    }
+    fuse(g);
+    g.visible=false;
+    sockets.set(p,g);
+  }
   const hull = grp(0,2.85,0,body);
   plate(hull,1,[[-2.25,.78],[-1.2,1.54],[1.2,1.54],[2.25,.78],[1.2,-1.43],[-1.2,-1.43]],1.94,navy,0);
   face(hull,0,0,1.07,1.03,.25,graphite,12);
@@ -207,9 +267,12 @@ export function makeHeadwinds() {
   const waist = grp(0,1.45,0,body);
   cyl(1.01,1.15,1.6,graphite,0,-.7,0,waist,12);
   for (let j=0;j<3;j++) plate(waist,1,[[-1,.15],[0,-.16],[1,.15],[.86,-.2],[0,-.52],[-.86,-.2]],.22,j===1?steel:navy,1).position.y=-j*.4;
-  rbox(2.69,.84,1.6,.11,red,0,-1.65,0,waist);
-  face(waist,0,-1.58,.92,.47,.18,gold,6);
-  fuse(waist);
+  const belt=skin(waist,'Belt',1,11,-1,2.15,.59);
+  rbox(2.44,.72,1.4,.1,graphite,0,-1.65,0,waist);
+  rbox(2.69,.84,.24,.09,red,0,-1.65,.69,belt);
+  face(belt,0,-1.58,.92,.47,.18,gold,6);
+  socket(belt,0,-1.65,.73,1.92,.61);
+  fuse(waist,[belt]);
 
   // The flight computer unfolds into a swept, louvred helmet. Its
   // tracking light travels on a smoked glass rail below the prow.
@@ -225,18 +288,22 @@ export function makeHeadwinds() {
     plate(head,s,[[.03,.26],[.23,1.3],[.93,.83],[1.31,.58],[.65,.49]],.23,steel,.8);
     plate(head,s,[[.03,.27],[1.44,.71],[1.01,.36],[.08,.16]],.15,gold,1.02);
     plate(head,s,[[0,.04],[.97,.23],[.72,.02],[0,-.11]],.08,hot,.99);
-    plate(head,s,[[.86,.32],[1.34,1.88],[1.42,1.74],[1.24,-.52],[.77,-1.06]],.59,red,.15);
-    plate(head,s,[[.94,.31],[1.35,1.89],[1.19,.27]],.09,steel,.56);
-    plate(head,s,[[.74,-.15],[1.2,.23],[1.03,-.64],[.49,-1.07],[.42,-.51]],.32,steel,.88);
-    plate(head,s,[[1,-.2],[1.62,.15],[1.46,-.34],[.77,-.88]],.27,navy,.54);
-    for(let j=0;j<3;j++) box(.24,.047,.08,graphite,s*(.87-j*.05),-.32-j*.122,1.07,head).rotation.z=.44*s;
+    const cheek=skin(head,'Helmet',s,7,.48,.91,.57);
+    plate(cheek,s,[[.86,.32],[1.34,1.88],[1.42,1.74],[1.24,-.52],[.77,-1.06]],.59,red,.15);
+    plate(cheek,s,[[.94,.31],[1.35,1.89],[1.19,.27]],.09,steel,.56);
+    plate(cheek,s,[[.74,-.15],[1.2,.23],[1.03,-.64],[.49,-1.07],[.42,-.51]],.32,steel,.88);
+    plate(cheek,s,[[1,-.2],[1.62,.15],[1.46,-.34],[.77,-.88]],.27,navy,.54);
+    for(let j=0;j<3;j++) box(.24,.047,.08,graphite,s*(.87-j*.05),-.32-j*.122,1.07,cheek).rotation.z=.44*s;
+    fuse(cheek); socket(cheek,s*.82,-.38,.84,.43,.62);
   }
   plate(head,1,[[0,1.58],[.21,1.12],[.12,.36],[0,.22],[-.12,.36],[-.21,1.12]],.33,red,1.05);
-  plate(head,1,[[-.62,-.34],[0,-.18],[.62,-.34],[.31,-1.12],[0,-1.24],[-.31,-1.12]],.38,navy,1.05);
+  const jaw=skin(head,'Face guard',-1,8,.2,.96,.58,true);
+  plate(jaw,1,[[-.62,-.34],[0,-.18],[.62,-.34],[.31,-1.12],[0,-1.24],[-.31,-1.12]],.38,navy,1.05);
   for(let i=0;i<5;i++) {
-    for(const s of [-1,1]) box(.39-i*.035,.063,.09,i===0?blue:steel,s*(.19-i*.018),-.42-i*.128,1.27,head).rotation.z=s*.35;
+    for(const s of [-1,1]) box(.39-i*.035,.063,.09,i===0?blue:steel,s*(.19-i*.018),-.42-i*.128,1.27,jaw).rotation.z=s*.35;
   }
-  fuse(head,[scan]);
+  fuse(jaw); socket(jaw,0,-.69,.83,.75,.62);
+  fuse(head,[scan,...skins]);
 
   // A single continuous radome, canopy and spine folds down behind the
   // reactor. The engine nacelles and wing roots remain on their hinges.
@@ -297,8 +364,10 @@ export function makeHeadwinds() {
     for(const j of [-1,1]) face(shoulder,s*(1.52+j*.3),1.49,1.86,.057,.06,graphite,8);
     fuse(trim); fuse(shoulder);
 
-    plate(hull,s,[[.96,.42],[2.46,1.19],[2.03,-.45],[1.06,-1.32]],.52,red,1);
-    for(let j=0;j<4;j++) box(.72,.095,.16,j===0?blue:graphite,s*1.56,.32-j*.22,1.33,hull).rotation.z=s*.39;
+    const rib=skin(hull,'Chest',s,12,.91,1.48,.94);
+    plate(rib,s,[[.96,.42],[2.46,1.19],[2.03,-.45],[1.06,-1.32]],.52,red,1);
+    for(let j=0;j<4;j++) box(.72,.095,.16,j===0?blue:graphite,s*1.56,.32-j*.22,1.33,rib).rotation.z=s*.39;
+    fuse(rib); socket(rib,s*1.56,-.15,1,1.02,1.13);
     const wing=grp(s*1.45,3.14,-1,body);
     const surface=tex(768,512,(c,w,h)=>{
       c.fillStyle='#df1323'; c.fillRect(0,0,w,h);
@@ -414,12 +483,18 @@ export function makeHeadwinds() {
     cyl(.66,.65,.1,blue,0,-1.73,0,arm,10);
     cyl(.54,.43,2.18,graphite,0,-1.08,0,arm,10);
     for(const k of [-1,1]) cyl(.13,.13,1.56,k===1?gold:steel,k*.39,-1.1,.37,arm,10);
+    const bicep=skin(arm,'Upper arm',s,8,.19,1.26,.67,true);
+    plate(bicep,s,[[-.61,-.21],[.65,-.14],[.71,-1.14],[.16,-1.57],[-.51,-1.18]],.23,red,.66);
+    plate(bicep,s,[[-.61,-.3],[.65,-.21],[.59,-.55],[-.6,-.67]],.09,white,.84);
+    box(.64,.11,.08,navy,0,-.88,.84,bicep);
     const elbow=grp(0,-2,0,arm);
     face(elbow,0,0,0,.56,1.13,steel,10);
     rbox(1.27,1.86,1.32,.15,navy,0,-1.14,0,elbow);
-    plate(elbow,s,[[-.55,-.34],[.84,-.11],[.71,-1.93],[-.46,-1.75]],.33,red,.62);
-    for(let i=0;i<3;i++) box(.81,.088,.15,i===0?blue:graphite,0,-.68-i*.29,.83,elbow).rotation.z=.25*s;
-    plate(elbow,s,[[.62,.04],[1.04,.74],[1.02,-1.53],[.65,-1.95]],.56,steel,.21);
+    const bracer=skin(elbow,'Forearm',s,10,.18,1.69,.87,true);
+    plate(bracer,s,[[-.55,-.34],[.84,-.11],[.71,-1.93],[-.46,-1.75]],.33,red,.62);
+    for(let i=0;i<3;i++) box(.81,.088,.15,i===0?blue:graphite,0,-.68-i*.29,.83,bracer).rotation.z=.25*s;
+    plate(bracer,s,[[.62,.04],[1.04,.74],[1.02,-1.53],[.65,-1.95]],.56,steel,.21);
+    fuse(bracer); socket(bracer,0,-1.13,.68,.92,1.32);
     face(elbow,0,0,.74,.33,.11,gold,10);
     face(elbow,0,0,.82,.23,.14,navy,8);
     const piston=cyl(.38,.47,1,steel,0,-2.1,0,elbow,10);
@@ -438,9 +513,11 @@ export function makeHeadwinds() {
       box(.29,.084,.32,gold,x,-1.26,.48,hand);
     }
     rbox(.45,.89,.71,.11,steel,-s*.79,-.48,.05,hand).rotation.z=-s*.36;
-    plate(hand,s,[[-.88,.22],[.88,.22],[.7,-.69],[0,-.84],[-.75,-.68]],.25,red,.78);
+    const glove=skin(hand,'Gauntlet',s,7,-.72,1.56,.65);
+    plate(glove,s,[[-.88,.22],[.88,.22],[.7,-.69],[0,-.84],[-.75,-.68]],.25,red,.78);
     const knuckle=plasma.clone();
-    face(hand,0,-.33,.95,.3,.14,knuckle,8);
+    face(glove,0,-.33,.95,.3,.14,knuckle,8);
+    socket(glove,0,-.32,.84,1.02,.67);
     for(let i=0;i<8;i++) {
       const theta=i*TAU/8;
       box(.38,.31,.24,steel,.67*Math.sin(theta),-1.18,.67*Math.cos(theta)-.12,hand).rotation.y=theta;
@@ -448,44 +525,54 @@ export function makeHeadwinds() {
     cyl(.65,.6,.22,red,0,-.99,-.14,hand,8);
     cyl(.51,.51,.24,steel,0,-1.07,-.14,hand,8);
     cyl(.36,.36,.28,knuckle,0,-1.11,-.14,hand,8);
-    fuse(hand); fuse(elbow,[piston,hand]); fuse(arm,[elbow]);
+    fuse(hand,[glove]); fuse(elbow,[piston,hand,bracer]); fuse(arm,[elbow,bicep]);
     // Telescoping leg spar. The knee and the boot retain their own
     // pivots so the extra reach never stretches the foot or its exhaust.
     const thigh=grp(s*.84,-1.47,0,waist), shin=grp(0,-2.64,0,thigh);
     cyl(.51,.48,1.24,graphite,0,-2.04,0,thigh,10);
     cyl(.54,.52,.24,gold,0,-2.17,0,thigh,10);
-    plate(thigh,s,[[-.57,-.15],[.72,.15],[.72,-1.64],[.13,-2.01],[-.56,-1.41]],.17,white,.76);
-    plate(thigh,s,[[-.52,-.46],[.69,-.11],[.63,-.6],[.02,-.98]],.08,navy,.91);
-    box(.11,1.61,.33,red,s*.66,-.78,.54,thigh);
+    const tasset=skin(thigh,'Thigh',s,9,.1,1.7,.72,true);
+    plate(tasset,s,[[-.57,-.15],[.72,.15],[.72,-1.64],[.13,-2.01],[-.56,-1.41]],.17,white,.76);
+    plate(tasset,s,[[-.52,-.46],[.69,-.11],[.63,-.6],[.02,-.98]],.08,navy,.91);
+    box(.11,1.61,.33,red,s*.66,-.78,.54,tasset);
+    fuse(tasset); socket(tasset,0,-.86,.74,.93,1.15);
     rbox(1.25,1.92,1.44,.13,steel,0,-.91,0,thigh);
     box(1.28,.28,1.46,graphite,0,-1.33,0,thigh);
     cyl(.58,.58,1.44,graphite,0,0,0,shin,12).rotation.z=Math.PI/2;
     rbox(1.45,2.62,1.42,.15,navy,0,-1.42,0,shin);
-    plate(shin,s,[[-.56,.3],[.64,.46],[.91,-.78],[.52,-2.3],[-.61,-1.9]],.19,red,.74);
-    for(let i=0;i<3;i++) box(.74,.08,.11,steel,0,-.4-i*.27,.89,shin);
-    plate(shin,s,[[-.61,.42],[.4,.58],[.84,-.14],[.1,-.46],[-.51,-.27]],.17,steel,.88);
-    box(.54,.09,.04,blue,0,.06,1,shin);
+    const greave=skin(shin,'Shin',s,9,-.21,2.35,.83,true);
+    plate(greave,s,[[-.56,.3],[.64,.46],[.91,-.78],[.52,-2.3],[-.61,-1.9]],.19,red,.74);
+    for(let i=0;i<3;i++) box(.74,.08,.11,steel,0,-.4-i*.27,.89,greave);
+    socket(greave,0,-1.32,.72,1,1.55);
+    const knee=skin(shin,'Knee',s,6,-.54,1.31,.56);
+    plate(knee,s,[[-.61,.42],[.4,.58],[.84,-.14],[.1,-.46],[-.51,-.27]],.17,steel,.88);
+    box(.54,.09,.04,blue,0,.06,1,knee);
+    fuse(knee);
     for(const k of [-1,1]) cyl(.12,.12,1.62,gold,k*.73,-1.3,.14,shin,8);
-    plate(shin,s,[[.62,-.18],[1.06,.26],[1.03,-1.42],[.64,-2.23]],.55,steel,.41);
-    plate(shin,s,[[-.56,-1.38],[.69,-1.65],[.67,-2.16],[-.52,-1.89]],.14,navy,.95);
-    box(1.14,.095,.09,gold,0,-1.69,1.04,shin).rotation.z=-s*.21;
+    const calf=skin(shin,'Calf',s,6,.02,2,.67,true);
+    plate(calf,s,[[.62,-.18],[1.06,.26],[1.03,-1.42],[.64,-2.23]],.55,steel,.41);
+    fuse(calf);
+    plate(greave,s,[[-.56,-1.38],[.69,-1.65],[.67,-2.16],[-.52,-1.89]],.14,navy,.95);
+    box(1.14,.095,.09,gold,0,-1.69,1.04,greave).rotation.z=-s*.21;
     face(thigh,0,-1.74,.74,.4,.15,graphite,12);
     cyl(.59,.44,1.44,graphite,0,-2.66,0,shin,10);
     plate(shin,s,[[-.53,-1.91],[.68,-2.27],[.4,-3.25],[-.38,-3.01]],.17,steel,.65);
     box(.84,.095,.16,blue,0,-2.73,.76,shin);
     const boot=grp(0,-3.39,0,shin);
     rbox(1.65,.86,2.33,.14,graphite,0,0,.4,boot);
-    rbox(1.59,.46,1,.11,steel,0,.23,1.06,boot);
-    box(1.17,.1,.13,blue,0,.17,1.56,boot);
+    const toe=skin(boot,'Boot',s,6,-.71,1.43,.6);
+    rbox(1.59,.46,1,.11,steel,0,.23,1.06,toe);
+    box(1.17,.1,.13,blue,0,.17,1.56,toe);
+    fuse(toe); socket(toe,0,.14,1.56,1.18,.39);
     const jet=jetFlame(boot,0,-1.72,0,.61,2.86,true,0x37e3ff);
-    fuse(boot); fuse(shin,[boot]); fuse(thigh,[shin]);
+    fuse(greave); fuse(boot,[toe]); fuse(shin,[boot,knee,greave,calf]); fuse(thigh,[shin,tasset]);
     elbow.scale.set(1.16,1.02,1.15);
     hand.scale.setScalar(1.23);
     return {s,wing,rail,gun,coil,pod,ok,bad,fan,impeller,exhaust,arm,elbow,piston,hand,thigh,shin,boot,jet,
       shoulder,trim,pauldron,lip,shroud,backup,knuckle,kick:0,loss:0};
 
   });
-  fuse(hull,[core,cage,...shutters,...sides.flatMap(a=>[a.shoulder,a.trim])]);
+  fuse(hull,[core,cage,...skins,...shutters,...sides.flatMap(a=>[a.shoulder,a.trim])]);
   hull.scale.set(1.12,1.07,1);
   head.scale.setScalar(.92);
   const beam = M(new THREE.CylinderGeometry(1,1,1,20,1,true),new THREE.MeshBasicMaterial({
@@ -494,14 +581,19 @@ export function makeHeadwinds() {
   beam.geometry.rotateX(Math.PI/2); beam.visible=false;
   const ease=(v,a,b)=>{const k=clamp((v-a)/(b-a),0,1); return k*k*(3-2*k);};
   const plates=[sides[0].shoulder,sides[1].shoulder,sides[0].pauldron,sides[1].pauldron];
-  plates.forEach((p,i)=>{p.userData.armor={index:i,sign:i%2?-1:1,hits:0,hinge:i<2?.68:.06,width:1.84};});
+  plates.forEach((p,i)=>{
+    p.name=(i<2?'Collar':'Pauldron')+(i%2?' R':' L');
+    p.userData.armor={sign:i%2?-1:1,hits:0,limit:16,hinge:i<2?.68:.06,width:1.84,bend:0,curl:1.08};
+  });
+  plates.push(...skins);
+  plates.forEach((p,index)=>{p.userData.armor.index=index;});
   for(const a of sides) {
-    a.wing.userData.armor={sign:a.s,hits:0,hinge:4.4,width:4.88};
+    a.wing.userData.armor={sign:a.s,hits:0,limit:16,hinge:4.4,width:4.88,curl:.86,bend:0};
   }
   const down=V(0,-1,0), destination=V(), aimArm=new THREE.Quaternion();
   const rig={
     target:V(0,.4,4), windup:0, coil:0,
-    scar:armorWear(root), plates,
+    scar:armorWear(root), plates, buckle,
     root, beam, spine, yaw:0, pitch:.2, railPower:0, volley:0, wind:0, eng:sides, form:0, open:0, charge:0, hurt:0, lean:0, clock:0, strike:0, hand:0,
     loss:0, kick:0, death:0, flinch:0, sway:0, impulse:0,
     hit(part,loss){
@@ -517,10 +609,12 @@ export function makeHeadwinds() {
       this.hurt=.45;
     },
     wreck(i){ sides[i].ok.visible=false; sides[i].bad.visible=true; },
-    release(stage) {
+    release(panel) {
       this.flinch=1;
-      this.impulse=(stage%2?1:-1)*.26;
-      return plates[stage];
+      this.impulse=-panel.userData.armor.sign*.26;
+      const mount=sockets.get(panel);
+      if(mount) mount.visible=true;
+      return mount;
     },
     at(i,v){
       if(i>=4) return sides[i-4].gun.localToWorld(v.set(0,0,2.2));
@@ -534,6 +628,15 @@ export function makeHeadwinds() {
     },
     update(dt){
       this.clock+=dt;
+      for(const p of skins){
+        const a=p.userData.armor;
+        if(!a.bend || p.userData.free) continue;
+        // Torn edges shudder under fire, then settle in the damaged pose.
+        a.jolt=damp(a.jolt,0,11,dt);
+        const loose=clamp((a.bend-.35)/.65,0,1);
+        p.position.z=.18*loose+a.jolt*.09*Math.sin(this.clock*53);
+        p.rotation.z=-a.sign*loose*(.095+.046*Math.sin(this.clock*18+a.index));
+      }
       scan.position.x=.64*Math.sin(this.clock*2.5)*(1-this.charge);
       scan.position.y=.02+.15*Math.abs(scan.position.x);
       const t=this.clock, f=this.form, split=ease(f,.02,.46), unfold=ease(f,.17,.73),

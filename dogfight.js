@@ -467,12 +467,35 @@ export function makeDogfight(s, J, fly) {
       }
       sfx.clamp();
     };
-    const breaks=[.24,.47,.68,.85];
+    const breaches=[];
     function shear(panel) {
-      const {index,sign}=panel.userData.armor;
-      debris.eject(H.release(index),-sign);
+      if(panel.userData.free) return;
+      const {sign}=panel.userData.armor;
+      const socket=H.release(panel);
+      if(socket) breaches.push({socket,age:0,next:0});
+      debris.eject(panel,-sign);
       B.broken++;
-      sfx.plateBreak(sign*.48); shake(.14);
+      sfx.plateBreak(-sign*.48);
+      shake(.11);
+    }
+    // Direct hits can strip any piece first. Reactor damage progressively
+    // flexes the weakest remaining mounts, alternating sides on ties.
+    const shells=H.plates;
+    let straining=null;
+    function stressArmor(loss) {
+      if(!B.two || B.broken===shells.length) return;
+      const target=loss*(shells.length-6);
+      if(!B.die && target<=B.broken) return;
+      if(!straining || straining.userData.free) {
+        const side=B.broken%2?-1:1;
+        const rank=p=>p.userData.free?-Infinity:p.userData.armor.hits*2+
+          Number(p.userData.armor.sign===side)-p.userData.armor.index/shells.length;
+        straining=shells.reduce((a,b)=>rank(a)>=rank(b)?a:b);
+      }
+      const a=straining.userData.armor;
+      const stress=B.die ? 1 : Math.min(1,target-B.broken);
+      if(stress-a.bend>.07) H.buckle(straining,stress-a.bend);
+      if(stress>=1) shear(straining);
     }
     function impact(b,p) {
       const loss=1-b.hp/b.max;
@@ -485,10 +508,7 @@ export function makeDogfight(s, J, fly) {
           sfx.plateBreak(side(p));
         }
       }
-      while(b.part===2 && B.broken<breaks.length && loss>=breaks[B.broken]) {
-        const intact=H.plates.filter(p=>!p.userData.free);
-        shear(intact.sort((a,b)=>b.userData.armor.hits-a.userData.armor.hits)[0]);
-      }
+      if(b.part===2) stressArmor(loss);
     }
     const wreck = b => {
       b.st='off';
@@ -720,13 +740,29 @@ export function makeDogfight(s, J, fly) {
           FX.emit(gun.p,{n:2,speed:4,size:.41,life:.26,color:0xff4018});
       }
     }
-    let chargeDust=0;
+    let chargeDust=0, nextBreak=.13;
     const failures=[.31,.8,1.37,1.91];
     const think = dt => {
+      // Follow the moving joint, not the discarded piece, for the hot leak.
+      for(let i=breaches.length-1;i>=0;i--){
+        const leak=breaches[i];
+        if((leak.age+=dt)>1.65){ breaches.splice(i,1); continue; }
+        if(leak.age>=leak.next){
+          leak.next=leak.age+rand(.08,.19);
+          leak.socket.getWorldPosition(tmp);
+          if(leak.age<.54) debris.spark(tmp,3);
+          FX.smoke(tmp,.62,0x292532);
+        }
+      }
       if(B.act!=='punch') H.coil=damp(H.coil,0,9,dt);
       if (B.die) {
         if (B.gone) return;
         B.die+=dt;
+        // Cascade the last fasteners between engine and wing failures.
+        if(B.die>=nextBreak) {
+          stressArmor(1);
+          nextBreak+=.235;
+        }
         H.death=clamp(B.die/2.7,0,1);
         H.lean=damp(H.lean,.68,1,dt);
         H.strike=damp(H.strike,0,6,dt);
@@ -952,10 +988,17 @@ export function makeDogfight(s, J, fly) {
           : aim.clone().add(V(rand(-.5,.5),rand(-.5,.5),rand(-.5,.5))));
         fire(to); firing ??= startBurst(); hot=1; C.shake=Math.max(C.shake,.048);
         const panel=contact?.panel;
-        if(panel && B.two && panel.userData.armor.index!==undefined && panel.userData.armor.hits>=16) {
-          shear(panel);
-          B.bonus=2.2;
-          yell('ARMOR STRIPPED  ×2','#70ffbb');
+        if(B.two && panel?.userData.armor.index!==undefined) {
+          const {hits,limit}=panel.userData.armor;
+          if(hits===Math.ceil(limit*.5)) {
+            debris.spark(to,13);
+            FX.emit(to,{n:4,color:0xff9427,speed:4,size:.6,life:.19});
+          }
+          if(hits>=limit) {
+            shear(panel);
+            B.bonus=2.2;
+            yell('ARMOR STRIPPED  ×2','#70ffbb');
+          }
         }
         if(contact && !best){
           debris.spark(to,4);
@@ -973,7 +1016,7 @@ export function makeDogfight(s, J, fly) {
             break;
           }
           if (best.part !== undefined) {
-            sfx.armorHit(side(to),best.part<=2);
+            sfx.armorHit(side(to),!panel && best.part<=2);
             impact(best,to);
             if (best.part===2 && B.act==='beam') B.stag-=damage;
           } else if (Math.random() < .8) sfx.ping(side(to));
