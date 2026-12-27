@@ -69,6 +69,15 @@ export const sfx = {
   thunk: () => { noise(.05, .6, 700); tone(150, .1, 'sine', .5, { to: 70 }); },
   dart: () => { noise(.16, .55, 5200, { type: 'bandpass', to: 900, q: .9, atk: .02 }); tone(1500, .1, 'sawtooth', .05, { to: 300 }); },
   dartHit: () => { tone(125, .2, 'sine', 1, { to: 44 }); noise(.045, 1, 1500, { to: 300 }); noise(.012, .7, 6000, { type: 'highpass' }); for (let i = 0; i < 5; i++) tone(340 - i * 12, .045, 'triangle', .14 * (1 - i / 5), { at: .02 + i * .035 }); },
+  bull: () => { // a gong, a siren going up, and a jackpot
+    tone(98, 1.6, 'sine', .9, { to: 62 }); for (const [f, v] of [[196, .22], [523, .14], [741, .1], [1187, .07]]) tone(f, 1.7, 'triangle', v); noise(.3, .6, 2600, { to: 200 }); tone(420, .5, 'sawtooth', .16, { to: 1680, at: .06 }); tone(424, .5, 'square', .06, { to: 1690, at: .06 });
+    [1047, 1319, 1568, 2093, 1568, 2093, 2637, 3136].forEach((f, i) => { tone(f, .22, 'square', .11, { at: .5 + i * .065 }); tone(f * 2, .3, 'sine', .07, { at: .5 + i * .065 }); }); noise(1.4, .3, 1400, { type: 'bandpass', q: .6, atk: .25, at: .3 });
+  },
+  ton80: () => { // air horns over a stamping crowd
+    const horn = (at, d) => { for (const [f, v] of [[466, .13], [470, .13], [587, .1], [699, .1], [233, .16]]) { tone(f * .94, .06, 'sawtooth', v, { at, to: f }); tone(f, d, 'sawtooth', v, { at: at + .05, atk: .01, to: f * .985 }); } noise(d, .1, 1500, { type: 'bandpass', q: 1.4, at }); };
+    horn(0, .17); horn(.24, .17); horn(.48, .17); horn(.78, 1.05); tone(70, 1.1, 'sine', 1, { to: 34 }); for (let i = 0; i < 9; i++) { tone(110, .16, 'sine', .8, { to: 48, at: .8 + i * .2 }); noise(.05, .4, 900, { at: .8 + i * .2 }); }
+    noise(3, .5, 1200, { type: 'bandpass', q: .5, atk: .5 }); noise(2.6, .2, 2600, { type: 'bandpass', q: .8, atk: .8, at: .2 }); for (let i = 0; i < 12; i++) tone(480 + Math.random() * 600, .34, 'triangle', .06, { at: .2 + Math.random() * 1.8, to: 950 }); [523, 659, 784, 1047, 1319].forEach((f, i) => { tone(f, .5, 'square', .12, { at: 1.85 + i * .09 }); });
+  },
   chalk: () => { for (let i = 0; i < 4; i++) noise(.055, .2, 4200, { type: 'bandpass', q: 3, at: i * .085 }); },
   cheer: () => { noise(1.7, .35, 1300, { type: 'bandpass', q: .6, atk: .3 }); for (let i = 0; i < 6; i++) tone(500 + Math.random() * 500, .3, 'triangle', .06, { at: Math.random() * .8, to: 900 }); },
   horn: () => { tone(370, .35, 'sawtooth', .16); tone(466, .35, 'sawtooth', .16); },

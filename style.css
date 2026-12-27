@@ -57,6 +57,7 @@ body.cine #hud,body.nohud #hud{opacity:0}
 
 /* title */
 .title{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:6vh 6vw;gap:14px}
+@media (orientation:portrait){.title{justify-content:flex-start;padding-top:48vh}}
 .title h1{font-family:var(--disp);font-weight:400;font-size:clamp(52px,14vw,190px);line-height:.82;color:var(--green);text-shadow:0 .05em 0 #0a4a28,0 .1em 0 #000}
 .title h2{font-family:var(--disp);font-weight:400;font-size:clamp(18px,3.4vw,46px);line-height:1.05;text-shadow:0 3px 0 #000}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
