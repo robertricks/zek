@@ -153,7 +153,7 @@ export function makeDogfight(s, J, fly) {
 
   // ---------- the ambush ----------
   async function ambush() {
-    hint(''); music('boss'); sfx.alarm(); E.slice(0, 5).forEach((e, i) => { spawn(e, [.42, -.62, 1.75, -1.85, 2.85][i], [34, 38, 32, 33, 36][i], [3, 6, 4.5, 8, 7][i], 'below'); e.da = 0; e.k = 1.5; });
+    hint(''); music('flight'); sfx.alarm(); E.slice(0, 5).forEach((e, i) => { spawn(e, [.42, -.62, 1.75, -1.85, 2.85][i], [34, 38, 32, 33, 36][i], [3, 6, 4.5, 8, 7][i], 'below'); e.da = 0; e.k = 1.5; });
     shot([-6, 5.5, -21], [1, .5, 8], 58); const m = camTo([5, 7.5, -23], [0, 1.5, 8], 60, 3, ease.soft); await say('pilot', 'Sir! Terrorist planes! They are all around us!', { shout: true }); await m;
     const L = E[0]; shot([L.p.x + 9, L.p.y + 1.6, L.p.z + 13], L.p.toArray(), 40); await wait(.35); await reveal(asChar(L.o, .7, 2.6), 'TERRORISTS', 'Not on the guest list', '#ff4b3a', { dist: 7.4, side: .8, up: .9, ty: .3 });
     shot([3.4, 3.6, 7.6], [0, 1.6, 2], 44); await say('zek', 'I have a meeting. Open the roof.'); sfx.thunk(); tween(.55, T.open, ease.back); await wait(.4); sfx.gunUp(); T.yaw = 0; const cm = camTo([2.7, 2.7, 6.9], [0, 1.95, 2.3], 42, 1.7, ease.soft); await tween(1.5, T.lift, ease.out); sfx.thunk(); shake(.05); await cm; T.spin = 26; sfx.spin();
@@ -265,7 +265,7 @@ export function makeDogfight(s, J, fly) {
     });
   });
   async function arrive() { // out of the clouds, straight up in front of the nose
-    C.fn = null; fly.roll = 0; T.yaw = 0; T.pitch = .1; T.spin = 6; T.flash = 0; cine(true); music('boss'); sfx.alarm(); B.a = 0; B.y = -78; H.root.visible = true; H.rest(); shot([-7, 4.5, -22], [0, 2, 10], 58); const cm = camTo([5, 5.5, -25], [0, 7, 34], 62, 3.6, ease.soft); sfx.mech(); const up = tween(3.6, k => { B.y = lerp(-78, 0, k); if (k < .8) { shake(.05); FX.emit(V(rand(-14, 14), rand(-14, -9), 50 + rand(-6, 6)), { n: 2, color: 0xffffff, speed: 5, up: 8, life: 1.6, size: 6, grow: 1.8, glow: false, alpha: .5 }); } }, ease.out);
+    C.fn = null; fly.roll = 0; T.yaw = 0; T.pitch = .1; T.spin = 6; T.flash = 0; cine(true); music('flight'); sfx.alarm(); B.a = 0; B.y = -78; H.root.visible = true; H.rest(); shot([-7, 4.5, -22], [0, 2, 10], 58); const cm = camTo([5, 5.5, -25], [0, 7, 34], 62, 3.6, ease.soft); sfx.mech(); const up = tween(3.6, k => { B.y = lerp(-78, 0, k); if (k < .8) { shake(.05); FX.emit(V(rand(-14, 14), rand(-14, -9), 50 + rand(-6, 6)), { n: 2, color: 0xffffff, speed: 5, up: 8, life: 1.6, size: 6, grow: 1.8, glow: false, alpha: .5 }); } }, ease.out);
     await say('pilot', 'Sir! Something enormous is coming out of the clouds!', { shout: true }); await Promise.all([up, cm]); sfx.blast(1.2); await reveal(asChar(H.root, 3.9, 0), 'THE BAGGAGE HANDLER', 'He loses everything', '#ff7a1a', { dist: 27, side: -.42, up: -5, ty: .5 });
     sfx.mech(); shot([-7, 8, 29], [0, 13.4, 50], 40); camTo([-5.6, 9, 32], [0, 13.6, 50], 36, 3, ease.lin); await say('handler', 'YOUR BAG IS OVERWEIGHT.', { shout: true }); shot([2.9, 2.55, 6.6], [0, 1.95, 2.3], 38); T.z.setFace('smug'); await say('zek', 'So are you.', { char: T.z }); T.spin = 30; sfx.spin(); vy = 0; vp = .1;
   }

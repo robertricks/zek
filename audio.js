@@ -1,4 +1,5 @@
 // The score has pre-rendered Opus loops and a live sequencer fallback. Effects are synthesized locally.
+import { buildCues } from './cues.js';
 import { renderTake } from './takes.js';
 import * as Guns from './guns.js';
 let last = null; export const probe = () => ({ ac, node: last, LV, mix, low: kit && kit.low, track: cur, loop: !!player?.source }); // for sound checks
@@ -349,10 +350,10 @@ export const sfx = {
       tone(834 + Math.random() * 311, .09, 'triangle', .121 / (i + 1), { at, pan });
     });
   },
-  good: () => {
-    tone(660, .1, 'triangle', .43);
-    tone(990, .18, 'triangle', .4, { at: .07 });
-    tone(1980, .14, 'sine', .095, { at: .075 });
+  good: (delay = 0) => {
+    tone(660, .1, 'triangle', .43, { at: delay });
+    tone(990, .18, 'triangle', .4, { at: delay + .07 });
+    tone(1980, .14, 'sine', .095, { at: delay + .075 });
   },
   bad: () => {
     // Two short, falling buzzer pulses leave the next input clear.
@@ -599,24 +600,45 @@ export const sfx = {
     tone(169, .117, 'sine', .407, { to: 75 });
     tone(369, .078, 'triangle', .165, { to: 284, at: .019 });
   },
-  dart: () => {
-    noise(.091, .245, 2700, { type: 'bandpass', to: 685, at: .038, atk: .021, pan: .42 });
-    noise(.155, .413, 4430, { type: 'bandpass', to: 840, q: 1.05, atk: .014, pan: -.52 });
-    tone(1920, .142, 'triangle', .085, { to: 560, atk: .017, pan: .17 });
+  dart: (flight = .2) => {
+    // A fingertip flick followed by air across the flights. Clear the last
+    // 35 ms so the impact has its own attack, including on the side angle.
+    noise(.021, .34, 4150, { type: 'highpass', atk: .001, pan: -.27 });
+    noise(flight - .035, .45, 4400, { type: 'bandpass', to: 780, q: .93, atk: .018, pan: -.27 });
+    noise(.077, .28, 2600, { type: 'bandpass', to: 920, at: flight - .118, atk: .012, pan: .18 });
+    tone(1350, .095, 'triangle', .068, { to: 410, atk: .007 });
   },
-  dartHit: () => {
-    tone(161, .172, 'sine', .8, { to: 55 });
-    noise(.052, .93, 1760, { to: 320, atk: .001 });
-    noise(.022, .51, 4130, { atk: .001 });
-    // The shaft vibrates as the board absorbs the impact.
-    const f = 455 + Math.random() * 85;
-    for (let i = 0; i < 4; i++) tone(f, .057, 'triangle', .235 * .74 ** i, { at: .02 + i * .038, to: f * (i % 2 ? 1.1 : .84) });
+  dartHit: (points = 20, opponent = false) => {
+    if (!ac) return;
+    const big = points >= 50, miss = !points;
+    const power = (opponent ? .77 : 1) * (big ? 1.14 : miss ? .65 : 1);
+    const pitch = (big ? .93 : miss ? 1.24 : 1) * (.97 + Math.random() * .06);
+    const t = clk(), body = ac.createOscillator(), env = ac.createGain();
+    // The low board mode needs time to ring. A single exponential release
+    // loses most of the thump before the pitch sweep reaches the low end.
+    body.frequency.setValueAtTime(143 * pitch, t);
+    body.frequency.exponentialRampToValueAtTime(89 * pitch, t + .021);
+    body.frequency.exponentialRampToValueAtTime(54 * pitch, t + .198);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(1.08 * power * lvl, t + .002);
+    env.gain.exponentialRampToValueAtTime(.52 * power * lvl, t + .049);
+    env.gain.exponentialRampToValueAtTime(.0001, t + .235);
+    body.connect(env); env.connect(sfxBus); body.start(t); body.stop(t + .24);
+    // Tip, compressed sisal and wood. Midrange carries the knock on small speakers.
+    noise(.014, .73 * power, 5200, { type: 'highpass', atk: .0006 });
+    noise(.064, 1.1 * power, 1640, { to: 325, atk: .001 });
+    tone(266 * pitch, .109, 'triangle', .45 * power, { to: 163 * pitch, atk: .001 });
+    tone(196 * pitch, .136, 'sine', .31 * power, { to: 133 * pitch, at: .009 });
+    if (!miss) for (let i = 0; i < 4; i++) {
+      const f = (345 - 14 * i) * pitch;
+      tone(f, .052, 'triangle', .15 * power * .65 ** i, { at: .027 + i * .034, to: f * .93 });
+    }
   },
   bull: () => {
-    tone(110, 1.32, 'sine', .67, { to: 65 });
-    for (const [f, v] of [[196, .26], [523, .18], [741, .12], [1187, .09]]) tone(f, 1.55, 'sine', v, { atk: .012 });
-    noise(.24, .5, 2600, { to: 250 });
-    tone(435, .53, 'triangle', .22, { to: 1630, at: .053, atk: .099 });
+    tone(110, 1.32, 'sine', .56, { to: 65, at: .116 });
+    for (const [f, v] of [[196, .26], [523, .18], [741, .12], [1187, .09]]) tone(f, 1.55, 'sine', v, { atk: .012, at: .116 });
+    noise(.24, .5, 2600, { to: 250, at: .116 });
+    tone(435, .53, 'triangle', .22, { to: 1630, at: .16, atk: .099 });
     [784, 988, 1175, 1568, 1175, 1568, 1976, 2349].forEach((f, i) => {
       tone(f, i === 7 ? .49 : .23, 'triangle', .18, { at: .5 + i * .065, pan: i % 2 ? .25 : -.25 });
     });
@@ -963,8 +985,8 @@ export const sfx = {
   },
 };
 // Measured levels: how far each sound is turned up or down so that all of its kind come out equally loud.
-let beat = 0; const LV = { bigBlast: .68, quake: .77, crumble: .34, crash: 0.28, mech: 0.31, charge: .8, beam: 0.78, tick: 1.7, key: 2.5, chalk: 2, beep: 3.6, lock: 2.8, hit: 5.9, pour: 5.5, kibble: 4.4, sizzle: 1.2, chop: 2.6, squeak: 2.7, zap: 3.4, thunk: 1.3, gulp: .93, dart: 1.56, breathIn: 2, breathOut: .98, plug: 1.1, bonk: 1.7, clamp: 1.7, rip: 2.5, dash: 2.7, whoosh: 3.1, splash: 1.5, steam: 0.58, stepper: 6, buzz: 16, go: .89, good: 1, coin: 1, cash: .98, ice: .83, magic: 1.2, bad: 1.9, ring: 1.2, hang: 1.2, quack: 1.28, bark: 1.8, horn: 2.3, fire: 3.5, inflate: .88, rocket: 2.45, alarm: 2.1, spin: 2.8, gunUp: 1.8, fall: .58, jet: 1.8, engine: 0.99, crack: .69, clink: 0.53, drop: .51, node: .65, star: .48, bell: 0.61, choir: .95, cheer: 1.85, fanfare: 1.6, power: 1.1, death: 0.93, slam: 1.2, table: .78, dartHit: .71, drum: .61, boom: 1.1, bull: .6, ton80: .66, hull: .2, blast: 0.2, cannon: 0.19, farBlast: .24, dirt: 0.55, gat: .30, ping: .28, gatTail: .28, thwack: .56, tear: .73, breakup: 0.72 };
-const DUCK = { bellyHit: .58, slam: .5, boom: .9, blast: .7, farBlast: .4, hull: .6, cannon: .45, beam: .6, mech: .5, crumble: .4, gat: .1, breakup: .24, bull: 1.6, ton80: 1.8, fanfare: 1, alarm: 1, crash: 1 }; // the music steps back for these
+let beat = 0; const LV = { bigBlast: .68, quake: .77, crumble: .34, crash: 0.28, mech: 0.31, charge: .8, beam: 0.78, tick: 1.7, key: 2.5, chalk: 2, beep: 3.6, lock: 2.8, hit: 5.9, pour: 5.5, kibble: 4.4, sizzle: 1.2, chop: 2.6, squeak: 2.7, zap: 3.4, thunk: 1.3, gulp: .93, dart: 1.19, breathIn: 2, breathOut: .98, plug: 1.1, bonk: 1.7, clamp: 1.7, rip: 2.5, dash: 2.7, whoosh: 3.1, splash: 1.5, steam: 0.58, stepper: 6, buzz: 16, go: .89, good: 1, coin: 1, cash: .98, ice: .83, magic: 1.2, bad: 1.9, ring: 1.2, hang: 1.2, quack: 1.28, bark: 1.8, horn: 2.3, fire: 3.5, inflate: .88, rocket: 2.45, alarm: 2.1, spin: 2.8, gunUp: 1.8, fall: .58, jet: 1.8, engine: 0.99, crack: .69, clink: 0.53, drop: .51, node: .65, star: .48, bell: 0.61, choir: .95, cheer: 1.85, fanfare: 1.6, power: 1.1, death: 0.93, slam: 1.2, table: .78, dartHit: .87, drum: .61, boom: 1.1, bull: .6, ton80: .66, hull: .2, blast: 0.2, cannon: 0.19, farBlast: .24, dirt: 0.55, gat: .30, ping: .28, gatTail: .28, thwack: .56, tear: .73, breakup: 0.72 };
+const DUCK = { dartHit: .105, bellyHit: .58, slam: .5, boom: .9, blast: .7, farBlast: .4, hull: .6, cannon: .45, beam: .6, mech: .5, crumble: .4, gat: .1, breakup: .24, bull: 1.6, ton80: 1.8, fanfare: 1, alarm: 1, crash: 1 }; // the music steps back for these
 for (const k of Object.keys(sfx)) {
   const f = sfx[k];
   sfx[k] = (...a) => {
@@ -974,7 +996,7 @@ for (const k of Object.keys(sfx)) {
       const t = ac.currentTime, g = duckBus.gain;
       // Repeated rounds leave the groove audible. Bigger one-shots get more space.
       g.cancelScheduledValues(t);
-      g.setTargetAtTime(k === 'gat' ? .82 : .57, t, .024);
+      g.setTargetAtTime(k === 'gat' ? .82 : .57, t, k === 'dartHit' ? .007 : .024);
       g.setTargetAtTime(1, t + DUCK[k], .18);
     }
     try { return f(...a); } finally { lvl = was; }
@@ -1058,12 +1080,7 @@ const chord = symbol => {
 };
 const T = (bpm, bass, lead, ch, k, s, h, o = {}) => ({ bpm, bass: seq(bass), lead: seq(lead), ch: ch.split(' ').map(chord), k, s, h, bw: 'triangle', lw: 'square', lv: .1, bv: .38, pad: .05, pw: 'sawtooth', arp: .05, aw: 'triangle', ap: [0, 1, 2, 3, 2, 1], as: 2, perc: '', sw: 0, ...o });
 const TRACKS = {
-  // Two bars per line, grouped by chord. The title's opening leap returns at the fire.
-  space: T(96,
-    'C2 . . . . . G2 .   B1 . . . . . E2 .   A1 . . . . . C2 .   D2 . . . G1 . . .',
-    'G4 . . D5 . B4 . .   A4 . . . . . G4 .   E4 . . A4 . C5 . .   B4 . . . . D4 . .',
-    'Cmaj7 Em7 Am7 G', 'x.......x..x....', '....x.......x...', '..x...x...x...x.',
-    { lw: 'sine', lv: .19, ld: .82, bv: .33, pad: .088, arp: .046, aw: 'sine', ap: [0, 2, 1, 3, 1, 2], as: 2, wash: 1 }),
+  // Two bars per line, grouped by chord.
   chill: T(94,
     'D2 . . A1 . . C2 .   G1 . . . B1 . . D2   C2 . . G1 . . B1 .   A1 . E2 . . . C#2 .',
     '. . F4 A4 . . E4 .   . . D4 . . . B3 .   . . E4 G4 . . B4 .   . . A4 . G4 . . .',
@@ -1121,7 +1138,6 @@ const TRACKS = {
     { bw: 'sawtooth', bv: .212, lw: 'square', lv: .076, ld: .35, pad: .067, arp: .045, aw: 'triangle', ap: [0, 2, 1, 3, 2, 1], as: 2, clap: 1, perc: 'x..x..x....x...x' }),
 };
 const ANSWERS = {
-  space: 'C5 . . G5 . E5 . . B4 . D5 . . E5 . . C5 . . G5 . E5 . C5 D5 . . B4 . A4 . .',
   chill: 'A4 . . C5 . D5 . A4 . B4 . D5 . . F5 . E5 . . B4 . C5 . G4 A4 . . C#5 E5 . . .',
   boss: 'D5 . D5 A4 . D5 F5 E5 D5 . . A#4 . F5 D5 . G5 . G5 D5 . G5 F5 D5 E5 . . C#5 E5 G5 E5 C#5',
   trade: 'E5 . C5 E5 . G5 . E5 . C5 . E5 F5 . A5 . F5 . D5 F5 . A5 . F5 E5 . D5 B4 . G#4 B4 .',
@@ -1134,12 +1150,61 @@ const ANSWERS = {
   exec: 'D5 . D5 G4 . A#4 D5 . F5 . . D5 A#4 . D5 . G5 . G5 D#5 . A#4 D5 . F#5 . E5 D5 . A4 F#4 .',
   outro: 'C5 . . G5 . E5 . B4 C5 . . A5 . G5 E5 . F5 . C5 . . E5 F5 A5 G5 . . D5 . B4 D5 .',
 };
-export const trackNames = Object.keys(TRACKS);
-for (const name of trackNames) {
+for (const name of Object.keys(TRACKS)) {
   const t = TRACKS[name];
   t.answer = seq(ANSWERS[name]);
   t.long = ['boss', 'trade', 'cook', 'drive', 'outro'].includes(name);
 }
+// Four recurring tunes anchor the chapters. A scene keeps its own rhythm
+// section and its own two-bar reply. The signature returns after the break.
+const original = { ...TRACKS };
+const choices = buildCues(mf);
+const family = (name, backing, theme, shift, changes = {}) => {
+  const source = original[theme], ratio = 2 ** (shift / 12);
+  const signature = source.lead.map(f => f && f * ratio);
+  // Follow the signature's harmony without losing the backing's bass rhythm.
+  const bass = backing.bass.map((f, i) => {
+    if (!f) return null;
+    const chord = source.ch[i >> 3];
+    const root = chord[0] + shift;
+    const next = [root, root + 7, root + 12, chord[1] + shift, chord[3] + shift]
+      .map(m => mf(m - 12))
+      .flatMap(n => [n / 2, n, n * 2])
+      .filter(n => n >= 39 && n <= 138);
+    return next.reduce((a, b) => Math.abs(Math.log(b / f)) < Math.abs(Math.log(a / f)) ? b : a);
+  });
+  TRACKS[name] = { ...backing, ...changes, signature, themeBass: bass,
+    themeChords: source.ch.map(c => c.map(n => n + shift)), backing };
+};
+
+// The credits resolve the opening leap, with a lighter statement at the
+// mansion and a more insistent one under the stock ticker and board vote.
+family('space', choices.space, 'outro', 0, { wash: 1, pad: .075 });
+family('manor', choices.manor, 'outro', 2);
+family('trade', original.trade, 'outro', -3);
+family('board', original.exec, 'outro', -5, { bpm: 128, clap: 1, long: true, as: 1 });
+
+// Home and friends. Keep the offbeat pickup even as the lead changes.
+family('chill', choices.room, 'tuna', -1);
+family('office', original.chill, 'tuna', 2, { bpm: 108 });
+family('ben', original.bar, 'tuna', -3, { bpm: 118, lw: 'triangle', lv: .161, sw: .21 });
+
+// Timed challenges and the trip to the airport.
+family('cook', original.cook, 'drive', 0);
+family('code', original.code, 'drive', -5, { bpm: 121 });
+family('bar', original.bar, 'drive', -5, { bpm: 122, arp: .035 });
+family('exec', original.exec, 'drive', -2);
+
+// Danger. Strip the riff down for the call, push it up for the air battle
+// and bring it down to the treads for the emergency landing.
+family('rage', choices.rage, 'boss', 2, { k: 'xx..x...xx..x.x.', h: '..x...x...x...x.' });
+family('doom', original.doom, 'boss', -2, { bpm: 86 });
+family('flight', original.boss, 'boss', 2, { bpm: 173, as: 1, arp: .055, aw: 'square', lw: 'square', lv: .083 });
+family('landing', choices.landing, 'boss', -2, {
+  bpm: 154, k: 'x..x..x.x.....x.', s: '........x.......',
+  h: '..x...x...x..xx.', perc: 'x..x..x...x...xx'
+});
+export const trackNames = Object.keys(TRACKS);
 let base = null;
 const clk = () => base === null ? ac.currentTime : base;
 
@@ -1162,9 +1227,12 @@ function sequencer(ac, musicBus, verb, track, start) {
   echo.gain.value = .46;
   const bus = { mus, verb: rv, echo: delay, duck: mk(mus) };
   const sp = 15 / track.bpm, t = track;
-  const battle = t === TRACKS.boss, sprint = t === TRACKS.trade || t === TRACKS.cook;
-  const highway = t === TRACKS.drive || t === TRACKS.outro;
-  const march = t === TRACKS.exec, title = t === TRACKS.space;
+  const band = t.backing || t;
+  const battle = band === original.boss || t.style === 0;
+  const sprint = band === original.trade || band === original.cook || t.style === 1;
+  const highway = band === original.drive || band === original.outro || t.style === 2;
+  const march = band === original.exec || t.style === 3;
+  const title = t === TRACKS.space;
   const urgent = battle || sprint || highway || march;
   const force = urgent ? 1 : title ? .68 : .78;
   let stepI = 0;
@@ -1247,25 +1315,48 @@ function sequencer(ac, musicBus, verb, track, start) {
       const i = stepI, s = i % 32, b16 = i % 16, sec = Math.floor(i / 32) % 4, at = nextT + (i % 2 ? sp * t.sw : 0), hum = .84 + Math.random() * .3; // four passes: plain, arpeggio, full, breakdown into a fill
       const reprise = t.long && (i & 128) !== 0;
       const answer = reprise ? sec !== 2 : sec === 2;
-      const b = t.bass[s], l = (answer ? t.answer : t.lead)[s], ch = t.ch[s >> 3];
+      // A A B A / C B A A. A is the recurring two-bar hook. B and C
+      // use the chapter chords, so its reply can leave the theme's key.
+      const theme = t.signature && (reprise ? sec >= 2 : sec !== 2);
+      const reply = t.signature ? (reprise && sec === 0 ? t.answer : t.lead) : (answer ? t.answer : t.lead);
+      const line = theme ? t.signature : reply;
+      const bass = theme ? t.themeBass : t.bass;
+      const b = bass[s], l = line[s], ch = (theme ? t.themeChords : t.ch)[s >> 3];
       const brk = sec === 3 && s < 8 && !urgent && !t.wash;
       if (b) {
-        const accent = s % 4 ? .88 : 1.08, gate = t.bass[(i + 1) % t.bass.length] ? 1.2 : 2.6;
+        const accent = s % 4 ? .88 : 1.08, gate = bass[(i + 1) % bass.length] ? 1.2 : 2.6;
         if (urgent) voice(b * 2, sp * 1.35, 'sawtooth', .092 * accent, { at, hold: .045, cut: 1740, cut2: 335, out: bus.duck });
         voice(b, sp * gate, t.bw, t.bv * accent, { at, hold: sp * .52, cut: brk ? 540 : 1220, cut2: 220, q: 1.2, out: bus.duck });
         tone(b, sp * gate, 'sine', t.bv * .54, { at, bus: bus.mus });
       }
       // Open the filters for the response, with a wide double behind the hook.
-      if (l) {
+      // Two adjoining combat cues need distinct attacks. Start the tantrum
+      // with clipped bass hits. Let the tank answer in the lower register.
+      const tantrum = t === TRACKS.rage && sec === 0 && s < 16;
+      const treads = t === TRACKS.landing;
+      if (l && tantrum) {
+        for (const dt of [0, sp]) voice(l / 2, .105, 'square', dt ? .108 : .194,
+          { at: at + dt, hold: .035, cut: 1750, cut2: 280, pan: dt ? .32 : -.32 });
+      } else if (l) {
+        if (treads && s >= 16) {
+          voice(l / 2, sp * 3.6, 'sawtooth', .132,
+            { at, hold: sp * 2, cut: 540, cut2: 1450, det: 8, pan: .25 });
+        }
         const d = t.ld || .24, pan = Math.sin(i * .7) * .16;
         const hold = urgent ? Math.min(sp * 1.32, d * .48) : d * .18;
         voice(l, d + .08, t.lw, t.lv * hum, { at, hold, cut: 3400 + 440 * sec, cut2: 1350, det: 6, pan, rv: .18, ec: .21 });
         if (battle || highway || march) {
           // Sustain across rests, leaving an articulation before the next note.
-          const line = answer ? t.answer : t.lead;
           const beats = line[s + 1] ? 1 : line[s + 2] ? 2 : line[s + 3] ? 3 : 4;
           voice(l, beats * sp + .082, 'sawtooth', march ? .071 : .059,
             { at: at + .012, hold: beats * sp * .76, atk: .022, det: 13, cut: 2450, cut2: 4600, pan: -.24, rv: .26, ec: .12 });
+        }
+        // Short mallet answers in the fishing game, clear of the hook.
+        if (t === TRACKS.code && s % 4 === 0) {
+          voice(l * 2.007, .145, 'sine', .091, { at, atk: .002, pan: -.32, rv: .29 });
+        }
+        if (t.style === 3 && s % 8 === 0) {
+          voice(l * .996, .22, 'sawtooth', .092, { at, atk: .032, hold: .082, cut: 580, cut2: 3020, pan: .31 });
         }
         if (urgent || answer || title) {
           voice(l / 2, d + .09, urgent ? 'square' : 'triangle', urgent ? .062 : .08,
@@ -1273,8 +1364,14 @@ function sequencer(ac, musicBus, verb, track, start) {
         }
         if (answer && l < 700 && s % 4 === 0) voice(l * 2, d, 'sine', .05, { at, cut: 9000, pan: -.42, rv: .4, ec: .26 });
       }
+      // Let the high strings answer the lead in the gaps on the second pass.
+      if (t.signature && sec === 1 && !l && s % 2 === 0) {
+        const back = mf(ch[[2,1,3,2][(s>>1)%4]] + (reprise ? 24 : 12));
+        voice(back, sp * 1.7, 'triangle', .096, { at, cut: 4200, pan: .43, rv: .26, ec: .28 });
+      }
       // Offset the stereo chord attacks so the kick owns the downbeat.
-      const hit = battle ? (reprise ? 'x.x..xx.x.x..x.x' : 'x..x.x..x..x..x.') :
+      const hit = tantrum ? 'xx..x...xx..x...' :
+        treads ? 'x.....x.x.....x.' : battle ? (reprise ? 'x.x..xx.x.x..x.x' : 'x..x.x..x..x..x.') :
         march ? 'x.....x.x..x....' : highway ? '..x...x...x...x.' : '';
       if (battle && hit[b16] === 'x') {
         const root = mf(ch[0]);
@@ -1300,6 +1397,11 @@ function sequencer(ac, musicBus, verb, track, start) {
       if (sprint && (i % 4 === 2 || (reprise && i % 4 === 3))) {
         voice(mf(ch[(i >> 1) % 4] + 12), sp * 1.2, 'square', .046,
           { at, cut: 3900, cut2: 800, pan: b16 < 8 ? -.52 : .52, ec: .14 });
+      }
+      if (t === TRACKS.landing && (b16 === 0 || b16 === 6 || b16 === 14)) tom(at, b16 ? 2 : 3, .42);
+      if (t === TRACKS.flight && b16 % 4 === 2) {
+        const high = mf(ch[(b16 >> 2) % 4] + 24);
+        voice(high, sp * 1.5, 'triangle', .13, { at, pan: b16 < 8 ? -.55 : .55, ec: .27 });
       }
       if (t === TRACKS.doom && sec >= 1 && (b16 === 8 || b16 === 10)) {
         tom(at, 3, b16 === 8 ? .38 : .26);
@@ -1334,12 +1436,24 @@ async function renderLoop(track, impulse, cancelled) {
   wet.gain.value = .55;
   room.connect(wet); wet.connect(ctx.destination);
   const schedule = sequencer(ctx, ctx.destination, room, track, 0);
-  for (let i = 8; i <= steps; i += 8) {
-    await new Promise(resolve => setTimeout(resolve, 0));
-    if (cancelled()) return null;
-    schedule(i);
+  // A bar of lookahead bounds the number of active nodes. Offline rendering
+  // with an entire long arrangement connected at once can take tens of seconds.
+  const block = 16, sp = 15 / track.bpm;
+  schedule(block);
+  let stop = ctx.suspend((block - 1) * sp);
+  const rendering = ctx.startRendering();
+  for (let i = block; i < steps; i += block) {
+    await stop;
+    if (cancelled()) {
+      await ctx.resume();
+      await rendering;
+      return null;
+    }
+    schedule(i + block);
+    if (i + block < steps) stop = ctx.suspend((i + block - 1) * sp);
+    await ctx.resume();
   }
-  const rendered = await ctx.startRendering();
+  const rendered = await rendering;
   const loop = ctx.createBuffer(2, length, rate);
   for (let i = 0; i < 2; i++) {
     const wave = rendered.getChannelData(i), out = loop.getChannelData(i);
