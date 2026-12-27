@@ -47,7 +47,7 @@ export function resize() {
   W = Math.max(1, innerWidth); H = Math.max(1, innerHeight);
   const pr = Math.min(devicePixelRatio || 1, 1.5) * G.quality;
   renderer.setPixelRatio(pr); renderer.setSize(W, H, false);
-  post.setSize(W * pr, H * pr);
+  post.setSize(canvas.width, canvas.height, G.quality < .8);
   cam.aspect = W / H;
   if (G.manual) draw();
 }
@@ -338,6 +338,7 @@ export function minigame({ title, how, art, fallback = {} }, setup) {
 }
 // 2D panel used by canvas minigames. Draw space is always w x h.
 export function panel(mg, w, h) {
+  mg.panel = true;
   const c = document.createElement('canvas'); c.className = 'panel'; c.width = w * 2; c.height = h * 2; $('#ui').appendChild(c); mg.doms.push(c);
   const g = c.getContext('2d'); g.scale(2, 2);
   const fit = () => { const k = Math.min((innerWidth - 20) / w, (innerHeight - 130) / h, 1.6); c.style.width = w * k + 'px'; c.style.height = h * k + 'px'; };
@@ -411,31 +412,56 @@ export function step(rdt) {
 let warmed = null; function warm(s) { warmed = s; renderer.setRenderTarget(post.main); renderer.compile(s, cam); renderer.setRenderTarget(null); const seen = new Set(); s.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) for (const k of ['map', 'emissiveMap', 'bumpMap', 'normalMap', 'roughnessMap']) { const t = m[k]; if (t && t.image && !seen.has(t)) { seen.add(t); renderer.initTexture(t); } } }); }
 export function draw() { if (!G.scene) return; if (warmed !== G.scene) warm(G.scene); post.useBloom = G.bloom; post.render(G.scene); }
 let last = 0, slow = 0, frames = 0, sum = 0, before = 0, cappedScene = null;
+let lastDraw = -Infinity, fast = 0, lastScene = null;
 function loop(now) {
   requestAnimationFrame(loop);
   const raw = (now - last) / 1000;
   last = now;
   if (G.manual || G.pause || document.hidden) return;
-  step(clamp(raw, .001, .05)); draw();
-  // A single scene build or a frozen reveal should not lower the whole game.
-  if (raw >= .4 || !G.ts || cappedScene === G.scene) return;
+  step(clamp(raw, .001, .05));
+  // Canvas minigames and their input still run at display rate. The room
+  // behind them only needs to keep up with the animated TV on its shelf.
+  const panel = children.some(c => c.panel);
+  const changed = lastScene !== G.scene;
+  if (changed || (!panel && G.ts) || now - lastDraw >= 40) {
+    draw(); lastDraw = now;
+  }
+  if (changed) {
+    lastScene = G.scene; cappedScene = null;
+    slow = frames = sum = fast = before = 0;
+    return;
+  }
+  if (raw >= .4 || !G.ts || panel || cappedScene === G.scene) return;
   frames++; sum += raw;
-  if (raw > .03) slow++;
-  if (frames < 75 && (sum < 1.8 || frames < 20)) return;
+  if (raw > .025) slow++;
+  // Respond early to sustained GPU overload. Ignore isolated loading spikes.
+  if (frames < 72 && (sum < 1.25 || frames < 12)) return;
   const avg = sum / frames;
-  if (slow > frames * .6) {
+  if (slow > frames * .5) {
+    fast = 0;
     if (before && avg > before * .92 && avg < .037) {
-      // A steady frame cap didn't respond to reducing resolution.
+      // A steady 30 Hz frame cap didn't respond to reducing resolution.
       cappedScene = G.scene; G.quality = 1; G.bloom = true; resize();
     } else if (gloss.enabled) {
       glossOff = true; setGloss(null);
     } else {
       before = avg;
-      if (G.quality > .75) { G.quality = .74; resize(); }
+      if (G.quality > .8) { G.quality = .78; resize(); }
       else if (G.bloom) G.bloom = false;
-      else if (G.quality > .55) { G.quality = .54; resize(); }
+      else if (G.quality > .61) { G.quality = .6; resize(); }
     }
-  } else before = 0;
+  } else {
+    before = 0;
+    fast = avg < .018 && slow < frames * .05 ? fast + sum : 0;
+    // Restore detail after leaving a heavy set. Require several seconds
+    // of headroom to avoid oscillating between sizes during combat.
+    if (fast > 6) {
+      fast = 0;
+      if (G.quality < .7) { G.quality = .78; resize(); }
+      else if (!G.bloom) G.bloom = true;
+      else if (G.quality < 1) { G.quality = 1; resize(); }
+    }
+  }
   slow = frames = sum = 0;
 }
 export function start() { resize(); requestAnimationFrame(loop); }

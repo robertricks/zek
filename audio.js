@@ -5,6 +5,7 @@ let last = null; export const probe = () => ({ ac, node: last, LV, mix, low: kit
 let ac = null, master, mix, duckBus, musicBus, sfxBus, effectsOut, noiseBuf, verb, muted = false, volume = .8, lvl = 1;
 const loud = () => muted ? 0 : volume;
 let paused = false;
+const SCORE_GAIN = .41;
 const levels = { music: 80, effects: 80 };
 for (const key of Object.keys(levels)) {
   try {
@@ -19,7 +20,7 @@ export function setMix(key, value) {
   try { localStorage.setItem('zekMix.' + key, String(levels[key])); } catch {}
   if (!ac) return;
   const gain = key === 'music' ? musicBus.gain : effectsOut.gain;
-  gain.setTargetAtTime(levels[key] / 80 * (key === 'music' ? .34 : 1), ac.currentTime, .02);
+  gain.setTargetAtTime(levels[key] / 80 * (key === 'music' ? SCORE_GAIN : 1), ac.currentTime, .02);
 }
 export function pauseAudio(value) {
   paused = value;
@@ -40,7 +41,7 @@ function build() {
   const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = .012; comp.release.value = .26; const lim = ac.createDynamicsCompressor(); lim.threshold.value = -5; lim.ratio.value = 20; lim.knee.value = 3; lim.attack.value = .003; lim.release.value = .24; /* slow enough not to follow the bass wave by wave, which is what makes it crackle */ const soft = ac.createWaveShaper(), cv = new Float32Array(4097); for (let i = 0; i < 4097; i++) { const x = (i / 2048 - 1) * 2, a = Math.abs(x), k = .72; cv[i] = Math.sign(x) * (a < k ? a : k + (.97 - k) * Math.tanh((a - k) / (.97 - k))); } soft.curve = cv; soft.oversample = '2x'; const half = ac.createGain(); half.gain.value = .5;
   [mix, eq('highpass', 30, 0, .7), eq('lowshelf', 95, 1.5), eq('peaking', 330, -2.5), eq('peaking', 2600, 1), eq('highshelf', 7000, -2.5), comp, lim, half, soft, master, ac.destination].reduce((a, b) => (a.connect(b), b)); last = master;
   noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  musicBus = ac.createGain(); musicBus.gain.value = .34 * levels.music / 80; duckBus = ac.createGain(); musicBus.connect(duckBus); duckBus.connect(mix);
+  musicBus = ac.createGain(); musicBus.gain.value = SCORE_GAIN * levels.music / 80; duckBus = ac.createGain(); musicBus.connect(duckBus); duckBus.connect(mix);
   effectsOut = ac.createGain();
   effectsOut.gain.value = levels.effects / 80;
   effectsOut.connect(mix);
@@ -185,7 +186,7 @@ function motor(diesel) {
   if (!ac || (!diesel && !loadGuns())) return null;
   const ctx = ac, amp = ctx.createGain(), filter = ctx.createBiquadFilter(), out = ctx.createGain();
   const voices = diesel ? [['sawtooth', 1, .46], ['triangle', .5, .32], ['square', 2.02, .15]]
-    : [['sawtooth', 1, .44], ['triangle', 1.012, .35], ['sawtooth', 3, .16]];
+    : [['sawtooth', 1, .44], ['triangle', 1.012, .35], ['sawtooth', 3, .13], ['sine', 5.98, .12]];
   const tones = voices.map(([type, ratio, level]) => {
     const o = ctx.createOscillator(), v = ctx.createGain();
     o.type = type; o.frequency.value = (diesel ? 48 : 35) * ratio;
@@ -197,7 +198,7 @@ function motor(diesel) {
   grit.connect(hiss); hiss.connect(amp); grit.start();
   const pulse = ctx.createOscillator(), depth = ctx.createGain();
   pulse.type = 'triangle'; pulse.frequency.value = diesel ? 8 : 6;
-  depth.gain.value = diesel ? .39 : .26; amp.gain.value = .63;
+  depth.gain.value = diesel ? .39 : .37; amp.gain.value = .63;
   pulse.connect(depth); depth.connect(amp.gain); pulse.start();
   filter.type = diesel ? 'lowpass' : 'bandpass'; filter.Q.value = .78;
   filter.frequency.value = diesel ? 215 : 390;
@@ -211,12 +212,12 @@ function motor(diesel) {
   return {
     set(v, hot = false) {
       if (off || (Math.abs(prev - v) < .006 && hot === firing)) return;
-      const t = ctx.currentTime, glide = diesel ? .115 : v > prev ? .04 : .08;
+      const t = ctx.currentTime, glide = diesel ? .115 : v > prev ? .055 : .105;
       prev = v; firing = hot;
       const f = diesel ? 48 + v * 46 : 35 + v * 132;
       for (const { o, ratio } of tones) o.frequency.setTargetAtTime(f * ratio, t, glide);
       pulse.frequency.setTargetAtTime(diesel ? 8 + 15 * v : 6 + 29 * v, t, glide);
-      filter.frequency.setTargetAtTime(diesel ? 245 + v * 680 : 390 + v * 1780, t, glide);
+      filter.frequency.setTargetAtTime(diesel ? 245 + v * 680 : 380 + v * 1240, t, glide);
       out.gain.setTargetAtTime(diesel ? .19 + v * .14 : Math.max(0, v - .13) * (hot ? .15 : .095), t, glide);
     },
     stop() {
@@ -234,46 +235,119 @@ export const tankMotor = () => motor(true);
 
 export function blip(pitch) {
   const f = pitch * (.97 + Math.random() * .11);
-  tone(f, .071, 'triangle', .166, { to: f * .89, atk: .006 });
-  tone(f * 2, .037, 'sine', .056, { to: f * 2.18, atk: .005 });
+  tone(f, .079, 'triangle', .15, { to: f * .84, atk: .006 });
+  tone(f * 2, .055, 'sine', .068, { to: f * 2.23, atk: .005 });
+  tone(f * 3, .049, 'sine', .034, { to: f * 2.61, at: .012 });
+}
+// Impacts are fired by the actual rebounds. The abrasive bed follows
+// ground speed, so slow frames cannot let it outrun the aircraft.
+export function bellySkid() {
+  if (!ac) return { set() {}, stop() {} };
+  const ctx = ac, out = ctx.createGain(), grind = ctx.createBiquadFilter();
+  const src = ctx.createBufferSource(), snag = ctx.createOscillator(), mod = ctx.createGain();
+  src.buffer = noiseBuf; src.loop = true; grind.type = 'lowpass'; grind.Q.value = 1.9;
+  grind.frequency.value = 1800; out.gain.value = 0;
+  src.connect(grind); grind.connect(out); out.connect(sfxBus);
+  snag.type = 'triangle'; snag.frequency.value = 32; mod.gain.value = 0;
+  snag.connect(mod); mod.connect(out.gain); snag.start(); src.start();
+  let off = false;
+  return {
+    set(speed, pressure) {
+      if (off) return;
+      const t = ctx.currentTime, level = speed * pressure;
+      grind.frequency.setTargetAtTime(260 + speed * 1630, t, .07);
+      snag.frequency.setTargetAtTime(6 + speed * 31, t, .06);
+      out.gain.setTargetAtTime(.58 * level, t, .035);
+      mod.gain.setTargetAtTime(.38 * level, t, .042);
+    },
+    stop() {
+      if (off) return;
+      off = true;
+      mod.gain.setTargetAtTime(0, ctx.currentTime, .012);
+      release(src, out); snag.stop(ctx.currentTime + .06);
+    }
+  };
 }
 export const sfx = {
+  turbineFail: () => {
+    // A wobbling pair of rotors winds down into the last rush of air.
+    tone(1120, 2.2, 'sine', .11, { to: 355, atk: .44, pan: -.36 });
+    tone(1134, 2.1, 'sine', .07, { to: 328, atk: .52, pan: -.29 });
+    noise(2.45, .63, 630, { type: 'bandpass', to: 2240, atk: 1.82, pan: .21 });
+    noise(.86, .62, 420, { type: 'lowpass', at: 1.79, atk: .38, to: 1300 });
+    tone(173, 2.28, 'triangle', .25, { to: 79, atk: 1.68 });
+  },
+  bellyHit: (force = 1, pan = 0) => {
+    const rate = 1.32 - force * .54;
+    clip('hull', force * .81, { rate, wet: .24, pan });
+    clip('thud', force * .79, { rate, low: true });
+    noise(.7, force * 1.08, 3600, { to: 330, at: .018, pan });
+    // Crumpling sheet, buckling spars and fragments skipping away.
+    for (const [i, f] of [276, 421, 736, 1175].entries()) {
+      const side = i % 2 ? -.42 : .36;
+      tone(f * rate, .64 + .084 * i, 'triangle', .18 * force, { at: .024 * i, to: f * .52, pan: side });
+      noise(.38, .63 * force, f * 3, { type: 'bandpass', q: 2.8, at: .08 * i, to: f, pan: -side });
+    }
+    if (force < .8) return;
+    for (const at of [1.61, 1.78, 2.06, 2.13, 2.35, 2.64, 2.91]) {
+      noise(.19, (3.3 - at) * .21, 2250, { to: 740, at, pan: Math.sin(at * 24) * .46 });
+    }
+    clip('quake', .48, { rate: .93, low: true, at: .08 });
+    tone(672, 1.45, 'sawtooth', .074, { to: 218, atk: .17, at: .14, pan: -.53 });
+    for (let i = 0; i < 9; i++) {
+      const at = .16 + .023 * i * i, side = (i % 2 ? 1 : -1) * (.21 + i * .071);
+      noise(.09, .47 - .035 * i, 2900, { at, pan: side });
+      tone(1780 + Math.random() * 920, .23, 'sine', .08 - .006 * i, { at, pan: side });
+    }
+  },
   // Soft sole first, followed by a short ring from the metal tread.
   footfall: (side = 0) => {
-    const f = 121 + Math.random() * 15;
-    tone(f, .108, 'triangle', .18, { to: 62, pan: side });
-    noise(.076, .29, 1350, { to: 280, pan: side, atk: .002 });
-    tone(f * 4.1, .139, 'sine', .052, { at: .011, pan: side });
+    // A heel on a hollow tread, then the toe and a short sole scrape.
+    const f = 142 + Math.random() * 21;
+    tone(f, .127, 'sine', .128, { to: 81, pan: side });
+    noise(.057, .277, 2010, { to: 390, pan: side, atk: .002 });
+    noise(.111, .173, 2820, { type: 'bandpass', q: 1.4, to: 860, at: .028, pan: side });
+    tone(f * 3.65, .162, 'triangle', .071, { at: .034, pan: side });
   },
   tick: () => {
     tone(980, .046, 'triangle', .19, { to: 750, atk: .001 });
     noise(.018, .14, 3200, { type: 'bandpass', atk: .001 });
   },
   go: () => {
-    [440, 660, 880].forEach((f, i) => {
-      const at = i * .09;
-      tone(f, i === 2 ? .26 : .12, 'triangle', .43, { at });
-      tone(f * 2, .09, 'sine', .12, { at, pan: (i - 1) * .24 });
+    [392, 587, 784].forEach((f, i) => {
+      const at = i * .078;
+      tone(f, i === 2 ? .31 : .118, 'triangle', .38, { at });
+      tone(f * 2, .115, 'square', .055, { at, pan: (i - 1) * .26 });
     });
-    tone(220, .21, 'sine', .21, { at: .18, to: 208 });
+    tone(175, .235, 'sine', .27, { at: .156, to: 72 });
+    noise(.118, .26, 2750, { type: 'bandpass', at: .15, to: 1030 });
+    tone(1175, .174, 'sine', .14, { at: .181 });
   },
   whoosh: () => {
     noise(.34, .35, 420, { type: 'bandpass', to: 3600, atk: .085, pan: -.28 });
     noise(.25, .21, 2650, { type: 'bandpass', to: 350, atk: .04, at: .09, pan: .32 });
   },
   slam: () => {
-    tone(143, .5, 'triangle', .56, { to: 43 });
-    noise(.32, .55, 2450, { to: 140, atk: .002 });
-    [220, 277, 330].forEach((f, i) => tone(f, .56, 'triangle', .19, { at: .012 * i, pan: (i - 1) * .24 }));
-    noise(.34, .23, 950, { type: 'bandpass', to: 280, at: .076 });
+    tone(172, .36, 'triangle', .43, { to: 49, atk: .003 });
+    noise(.153, .54, 3300, { to: 265, atk: .001 });
+    tone(82, .54, 'sine', .41, { to: 45, at: .019 });
+    // A short metallic ring trails the impact on both sides.
+    for (const pan of [-.36, .36]) {
+      tone(pan < 0 ? 381 : 387, .39, 'triangle', .109, { at: .018, pan });
+      noise(.44, .31, 1100, { type: 'bandpass', to: 310, at: pan < 0 ? .055 : .089, pan });
+    }
   },
   table: () => {
-    tone(112, .31, 'sine', .74, { to: 47 });
-    tone(224, .16, 'triangle', .43, { to: 154 });
-    noise(.095, .8, 1050, { to: 170, atk: .002 });
-    noise(.028, .42, 3600, { atk: .001 });
-    // Loose objects bounce at progressively shorter intervals.
-    [.038, .1, .14, .164].forEach((at, i) => tone(1380 + Math.random() * 970, .16, 'sine', .08 / (i + 1), { at, pan: i % 2 ? .24 : -.18 }));
+    const f = 127 + Math.random() * 11;
+    tone(f, .315, 'sine', .61, { to: 68 });
+    tone(f * 1.83, .209, 'triangle', .411, { to: 197, atk: .002 });
+    noise(.104, .78, 1740, { to: 260, atk: .002 });
+    noise(.027, .44, 3600, { atk: .001 });
+    [.041, .12, .165, .191].forEach((at, i) => {
+      const pan = i % 2 ? .27 : -.2;
+      noise(.037, .339 / (i + 1), 2770, { at, pan, atk: .001 });
+      tone(834 + Math.random() * 311, .09, 'triangle', .121 / (i + 1), { at, pan });
+    });
   },
   good: () => {
     tone(660, .1, 'triangle', .43);
@@ -281,25 +355,31 @@ export const sfx = {
     tone(1980, .14, 'sine', .095, { at: .075 });
   },
   bad: () => {
-    tone(210, .27, 'triangle', .33, { to: 94 });
-    tone(317, .19, 'sawtooth', .12, { to: 132 });
-    tone(143, .14, 'triangle', .2, { at: .14, to: 82 });
+    // Two short, falling buzzer pulses leave the next input clear.
+    [262, 174].forEach((f, i) => {
+      const at = i * .106;
+      tone(f, .153, 'triangle', .31, { at, to: f * .74 });
+      tone(f * 1.052, .121, 'square', .074, { at, to: f * .79 });
+    });
   },
   stepper: () => {
-    const f = 184 + Math.random() * 56;
-    // Accelerate the carriage, coast, then tick against the end stop.
-    tone(f, .24, 'sawtooth', .029, { to: f * 1.85, atk: .043, pan: -.24 });
-    tone(f * 1.85, .27, 'triangle', .045, { to: f * .78, at: .19, atk: .05, pan: .26 });
-    noise(.44, .032, 1400, { type: 'bandpass', q: 2, to: 2650, atk: .13 });
-    noise(.043, .061, 1600, { at: .413, pan: .26 });
+    const f = 202 + Math.random() * 38;
+    tone(f, .218, 'sawtooth', .025, { to: f * 1.74, atk: .059, pan: -.24 });
+    tone(f * 1.74, .266, 'triangle', .031, { to: f * .95, at: .183, atk: .044, pan: .26 });
+    noise(.436, .047, 1300, { type: 'bandpass', q: 1.65, to: 2690, atk: .086 });
+    // The carriage clicks closer together as it picks up speed.
+    [0, .071, .12, .154, .181, .39, .422].forEach((at, i) => {
+      noise(.032, i === 6 ? .079 : .055, 2400, { at, to: 740, pan: i * .09 - .27, atk: .001 });
+    });
   },
   quack: () => {
-    const f = 490 + Math.random() * 60;
-    [0, .16].forEach((at, i) => {
-      const reed = f * (i ? .86 : 1);
-      tone(reed, .14, 'sawtooth', .21, { at, to: reed * .57, atk: .015 });
-      tone(reed * 2, .105, 'triangle', .14, { at, to: reed * 1.46, atk: .012 });
-      noise(.1, .3, 1650, { type: 'bandpass', q: 4, to: 900, at });
+    const f = 425 + Math.random() * 42;
+    [0, .164].forEach((at, i) => {
+      const reed = f * (i ? .83 : 1), d = i ? .147 : .122;
+      tone(reed, d, 'sawtooth', .152, { at, to: reed * .65, atk: .024 });
+      tone(reed * 2.03, d, 'triangle', .159, { at, to: reed * 1.13, atk: .018 });
+      noise(d, .433, 1540, { type: 'bandpass', q: 2.7, to: 721, at, atk: .012 });
+      tone(reed * 2.86, d * .82, 'sine', .063, { at, to: reed * 1.84, atk: .016 });
     });
   },
   coin: () => {
@@ -308,9 +388,14 @@ export const sfx = {
     tone(3195, .15, 'sine', .09, { at: .061 });
   },
   cash: () => {
-    noise(.07, .36, 1800, { to: 460 });
-    [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(f, i === 4 ? .25 : .1, 'triangle', .23, { at: i * .045, pan: .11 * (i - 2) }));
-    tone(2980, .18, 'sine', .076, { at: .18 });
+    noise(.074, .35, 1940, { to: 528, atk: .001 });
+    tone(219, .101, 'triangle', .151, { to: 109 });
+    [659, 988, 1319, 1976].forEach((f, i) => {
+      const at = .023 + i * .041;
+      tone(f, i === 3 ? .372 : .102, 'triangle', .221, { at, pan: .14 * (i - 1.5) });
+    });
+    noise(.042, .26, 2570, { at: .128, to: 755, atk: .001 });
+    tone(1324, .362, 'sine', .138, { at: .152, pan: -.19 });
   },
   hit: () => {
     const f = 195 + Math.random() * 80;
@@ -318,13 +403,18 @@ export const sfx = {
     tone(f, .076, 'sine', .061, { to: 96, atk: .002 });
   },
   fire: () => {
-    noise(.27, .31, 870, { to: 2350, atk: .019 });
-    tone(288, .22, 'triangle', .13, { to: 80 });
-    noise(.08, .1, 3750, { type: 'bandpass', at: .061, to: 1500 });
+    noise(.331, .315, 1170, { to: 2950, atk: .027 });
+    tone(241, .212, 'triangle', .108, { to: 64 });
+    noise(.13, .152, 3570, { type: 'bandpass', at: .068, to: 1090 });
+    noise(.048, .101, 2840, { at: .113, atk: .001, to: 770 });
   },
   ice: () => {
-    noise(.15, .26, 3000, { type: 'bandpass', to: 760 });
-    [1050, 1580, 2100, 3150].forEach((f, i) => tone(f, .23, 'sine', .15, { at: i * .027, to: f * 1.03, pan: i % 2 ? .38 : -.38 }));
+    noise(.087, .258, 3820, { type: 'bandpass', to: 654, atk: .001 });
+    noise(.35, .185, 1740, { type: 'bandpass', to: 4560, atk: .062 });
+    [1167, 1783, 2113, 3094, 2637].forEach((f, i) => {
+      const at = [0, .012, .033, .079, .133][i], pan = i % 2 ? .39 : -.39;
+      tone(f, .29, 'sine', .124, { at, to: f * .98, pan, atk: .001 });
+    });
   },
   zap: () => {
     const f = 1170 + Math.random() * 160;
@@ -336,26 +426,32 @@ export const sfx = {
     noise(.135, .23, 820, { type: 'bandpass', to: 280, at: .038, pan: .27 });
   },
   boom: () => {
-    noise(.087, .54, 3200, { to: 460, atk: .002 });
-    tone(108, .72, 'sine', .56, { to: 39 });
-    noise(.94, .67, 970, { to: 135, atk: .016 });
-    noise(.75, .33, 580, { to: 180, at: .121, pan: -.34 });
-    noise(.76, .32, 710, { to: 110, at: .17, pan: .39 });
+    noise(.084, .51, 3920, { to: 480, atk: .001 });
+    tone(134, .344, 'triangle', .327, { to: 47, atk: .003 });
+    tone(83, .83, 'sine', .47, { to: 37, atk: .026 });
+    noise(.9, .729, 1240, { to: 117, atk: .013 });
+    noise(.847, .41, 698, { to: 167, at: .094, pan: -.43 });
+    noise(.812, .42, 961, { to: 108, at: .169, pan: .43 });
+    noise(.338, .233, 923, { to: 181, at: .306, pan: -.27 });
   },
   death: () => {
-    [220, 208, 196, 147].forEach((f, i) => {
-      const at = i * .28;
-      tone(f, .6, 'triangle', .34, { at, to: i === 3 ? 119 : f * .97 });
-      tone(f * 2.01, .45, 'sawtooth', .093, { at, to: i === 3 ? 238 : f * 1.94, atk: .034 });
+    [294, 262, 220, 147].forEach((f, i) => {
+      const at = [0, .211, .42, .775][i], d = i === 3 ? .762 : .447;
+      tone(f, d, 'triangle', .298, { at, to: f * (i === 3 ? .63 : .969) });
+      tone(f / 2, d, 'sine', .184, { at, to: f * (i === 3 ? .315 : .484) });
+      tone(f * 2, .233, 'square', .048, { at, atk: .008, pan: i % 2 ? .24 : -.24 });
     });
-    tone(73.5, .58, 'sine', .2, { at: .84, to: 56 });
+    noise(.652, .25, 1920, { at: .774, to: 170 });
   },
   drop: () => {
-    [880, 1109, 1319].forEach((f, i) => {
-      tone(f, .76, 'sine', .25, { at: i * .06, pan: (i - 1) * .27 });
-      tone(f * 2, .48, 'sine', .15, { at: i * .06 });
+    // An early glint, then a second bell blooms as the light rises.
+    [659, 988, 1319, 1976].forEach((f, i) => {
+      const at = [0, .057, .123, .251][i];
+      tone(f, .83, 'sine', .24, { at, pan: i % 2 ? .29 : -.29 });
+      tone(f * 2.02, .408, 'sine', .122, { at });
     });
-    noise(.57, .11, 2100, { type: 'bandpass', to: 4500, atk: .14 });
+    noise(.832, .142, 1690, { type: 'bandpass', to: 4630, atk: .166 });
+    tone(329, .758, 'triangle', .152, { at: .122, atk: .061 });
   },
   node: () => {
     [392, 523, 659, 988].forEach((f, i) => tone(f, .61, 'sine', .23, { at: i * .05, pan: (i - 1.5) * .15 }));
@@ -369,25 +465,31 @@ export const sfx = {
     noise(.8, .14, 1050, { type: 'bandpass', to: 5200, atk: .27 });
   },
   inflate: () => {
-    tone(125, .93, 'triangle', .3, { to: 411, atk: .09 });
-    noise(.91, .19, 800, { type: 'bandpass', to: 2400, atk: .28 });
-    tone(258, .59, 'triangle', .22, { at: .33, to: 590, atk: .15 });
-    tone(702, .17, 'sine', .29, { at: .9, to: 1130 });
+    // Each stretch catches for a moment before the next rise.
+    [115, 171, 259].forEach((f, i) => {
+      const at = i * .29;
+      tone(f, .427, 'triangle', .263, { at, to: f * 2.13, atk: .062 });
+      noise(.366, .191, 713 + i * 263, { at, type: 'bandpass', to: 2110, atk: .094 });
+    });
+    tone(644, .161, 'sine', .263, { at: .9, to: 1267 });
+    tone(1079, .09, 'sine', .137, { at: .966, to: 860 });
   },
   steam: () => {
-    noise(1.08, .53, 4600, { type: 'bandpass', q: .55, to: 1800, atk: .08, pan: -.21 });
-    noise(.82, .27, 1750, { type: 'bandpass', to: 3600, at: .048, atk: .12, pan: .23 });
-    tone(1200, .61, 'sine', .066, { to: 940, atk: .094 });
+    noise(.971, .49, 4360, { type: 'bandpass', q: .59, to: 1330, atk: .048, pan: -.24 });
+    noise(.867, .284, 2160, { type: 'bandpass', to: 3650, at: .041, atk: .14, pan: .23 });
+    noise(.61, .317, 760, { type: 'bandpass', q: 6, to: 1730, atk: .118 });
+    tone(965, .784, 'sine', .064, { to: 1630, atk: .16 });
   },
   breathIn: () => {
     noise(.3, .2, 760, { type: 'bandpass', to: 2500, atk: .125 });
     noise(.22, .14, 1700, { type: 'bandpass', q: 2, to: 3200, atk: .094, at: .063 });
   },
   breathOut: (n = 1) => {
-    const f = 108 + n * 24;
-    noise(.455, .4, 1580, { type: 'bandpass', to: 490, atk: .056 });
-    tone(f, .44, 'triangle', .145, { to: f * 1.45, atk: .045 });
-    noise(.34, .23, f * 4, { type: 'bandpass', q: 4, to: f * 6, atk: .1, at: .09 });
+    const f = 113 + n * 24;
+    noise(.453, .429, 1360, { type: 'bandpass', to: 571, atk: .042 });
+    tone(f, .438, 'triangle', .102, { to: f * 1.42, atk: .071 });
+    noise(.352, .349, f * 4, { type: 'bandpass', q: 3.4, to: f * 6, atk: .106, at: .076 });
+    noise(.155, .197, 1340, { type: 'bandpass', to: 560, at: .224, atk: .034 });
   },
   squeak: (at = 0) => {
     const f = 812 + Math.random() * 350;
@@ -396,34 +498,42 @@ export const sfx = {
     noise(.074, .078, 1850, { type: 'bandpass', q: 3, at });
   },
   plug: () => {
-    tone(280, .075, 'sine', .51, { to: 885 });
-    noise(.033, .36, 2960, { at: .045, atk: .001 });
-    tone(195, .08, 'triangle', .22, { at: .049, to: 114 });
+    tone(344, .077, 'sine', .438, { to: 997 });
+    noise(.036, .409, 2890, { at: .04, atk: .001, to: 1070 });
+    tone(184, .137, 'triangle', .328, { at: .045, to: 92 });
+    tone(690, .057, 'triangle', .141, { at: .053, to: 388 });
   },
   bark: () => {
-    const f = 355 + Math.random() * 45;
-    [0, .19].forEach((at, i) => {
-      const pitch = f * (i ? .9 : 1);
-      tone(pitch, .13, 'triangle', .33, { to: pitch * .43, at, atk: .01 });
-      tone(pitch * 2.04, .092, 'sawtooth', .125, { to: pitch, at, atk: .012 });
-      noise(.123, .38, 1450, { type: 'bandpass', to: 640, at });
+    const f = 304 + Math.random() * 43;
+    [0, .182].forEach((at, i) => {
+      const pitch = f * (i ? 1.13 : 1), d = i ? .141 : .159;
+      // Begin with a breathy yip and let the throat resonate underneath.
+      noise(d, .511, 1650, { type: 'bandpass', q: 1.4, to: 532, at, atk: .006 });
+      tone(pitch, d, 'triangle', .269, { to: pitch * .56, at, atk: .014 });
+      tone(pitch * 2.09, d * .81, 'sawtooth', .132, { to: pitch, at, atk: .021 });
+      noise(d * .8, .347, pitch * 2.64, { type: 'bandpass', q: 3, at, to: pitch * 1.62, atk: .019 });
     });
   },
   pour: () => {
-    noise(.14, .102, 1680, { type: 'bandpass', q: 2.2, to: 955, atk: .014 });
-    tone(425 + Math.random() * 250, .071, 'sine', .018, { at: .023, to: 935 });
+    noise(.19, .078, 2010, { type: 'bandpass', q: 2.2, to: 955, atk: .014 });
+    for (const at of [.012, .058, .087]) {
+      const f = 370 + Math.random() * 510;
+      tone(f, .064, 'sine', .022, { at, to: f * 1.47, pan: Math.random() * .4 - .2 });
+    }
   },
   kibble: () => {
     const f = 1400 + Math.random() * 1050;
-    noise(.038, .173, f, { type: 'bandpass', q: 2.7, atk: .001 });
-    tone(f * .48, .046, 'triangle', .048, { at: .017, to: f * .38, atk: .001 });
+    noise(.025, .105, f * 1.8, { type: 'bandpass', at: .037, atk: .001 });
+    noise(.038, .16, f, { type: 'bandpass', q: 2.7, atk: .001 });
+    tone(f * .53, .053, 'triangle', .042, { at: .017, to: f * .38, atk: .001 });
   },
   ring: () => {
     // Alternating bell strikes overlap just enough to keep the phone ringing.
     for (const turn of [0, .7]) for (let i = 0; i < 6; i++) {
-      const at = turn + i * .06, f = i % 2 ? 824 : 1040;
-      tone(f, .112, 'sine', .209, { at, atk: .002 });
-      tone(f * 2.46, .081, 'sine', .073, { at, atk: .002 });
+      const at = turn + i * .06, f = i % 2 ? 789 : 995;
+      tone(f * .5, .25, 'triangle', .06, { at, atk: .008 });
+      tone(f, .21, 'sine', .153, { at, atk: .002 });
+      tone(f * 2.28, .112, 'sine', .073, { at, atk: .002 });
     }
   },
   hang: () => {
@@ -436,39 +546,45 @@ export const sfx = {
     noise(.033, .65, 5600, { to: 1700, atk: .001 });
     tone(1580, .068, 'triangle', .26, { to: 485, atk: .001 });
     tone(824, .14, 'sine', .13, { at: .022 });
-    noise(1.06, .36, 5600, { type: 'bandpass', q: .59, to: 2740, at: .04, atk: .02 });
+    noise(.051, .33, 3100, { at: .038, to: 850, atk: .001 });
+    tone(449, .094, 'triangle', .11, { at: .043, to: 362 });
+    noise(.85, .335, 5600, { type: 'bandpass', q: .59, to: 2740, at: .04, atk: .02 });
   },
   clink: () => {
     // Two slightly different glasses, one on each side of the table.
     for (const pan of [-.27, .27]) {
-      const k = pan < 0 ? 1 : 1.036, at = pan < 0 ? 0 : .005;
-      tone(1540 * k, .72, 'sine', .193, { at, pan, atk: .001 });
-      tone(2410 * k, .63, 'sine', .158, { at, pan, atk: .001 });
-      tone(3920 * k, .36, 'sine', .071, { at, pan, atk: .001 });
+      const k = pan < 0 ? 1 : 1.053, at = pan < 0 ? 0 : .011;
+      tone(1210 * k, .64, 'sine', .193, { at, pan, atk: .001 });
+      tone(2620 * k, .53, 'sine', .158, { at, pan, atk: .001 });
+      tone(4320 * k, .42, 'sine', .071, { at, pan, atk: .001 });
     }
     noise(.032, .36, 4900, { atk: .001 });
     tone(203, .088, 'sine', .31, { to: 94 });
   },
   gulp: () => {
     const f = 152 + Math.random() * 44;
-    tone(f, .108, 'sine', .43, { to: f * 2.1, atk: .009 });
-    noise(.091, .35, 890, { type: 'bandpass', q: 2, to: 460, atk: .012 });
+    tone(f * 3, .079, 'sine', .105, { to: f * 5.8, at: .078 });
+    tone(f, .116, 'sine', .43, { to: f * 2.1, atk: .009 });
+    noise(.149, .35, 1080, { type: 'bandpass', q: 2, to: 460, atk: .012 });
     tone(f * 2.4, .065, 'sine', .18, { at: .066, to: f * .93 });
   },
   chop: () => {
     noise(.055, .31, 2860, { to: 520, atk: .002 });
     tone(210 + Math.random() * 43, .072, 'triangle', .16, { to: 110, at: .008 });
-    noise(.028, .22, 1340, { at: .022, atk: .001 });
+    tone(544, .045, 'triangle', .087, { at: .021, to: 403, atk: .001 });
+    noise(.055, .24, 2040, { at: .022, atk: .001 });
   },
   sizzle: () => {
     // One short grain per call. Sustained frying is a stream of these.
-    const pop = Math.random() < .27;
-    noise(pop ? .058 : .196, pop ? .164 : .126, 3450 + Math.random() * 2790,
+    const pop = Math.random() < .35;
+    noise(.075, .084, 4700, { type: 'highpass', at: .032 + Math.random() * .04, pan: Math.random() - .5 });
+    noise(pop ? .058 : .196, pop ? .158 : .114, 3450 + Math.random() * 2790,
       { type: 'bandpass', q: pop ? 1.3 : .65, atk: pop ? .001 : .011, to: 2380 });
   },
   key: () => {
+    noise(.023, .102, 4680, { at: .043, atk: .001, type: 'bandpass' });
     noise(.024, .15, 3200, { type: 'bandpass', to: 1700, atk: .001 });
-    tone(630 + Math.random() * 180, .039, 'triangle', .079, { to: 412, at: .01, atk: .001 });
+    tone(480 + Math.random() * 160, .039, 'triangle', .079, { to: 412, at: .01, atk: .001 });
   },
   splash: () => {
     noise(.49, .43, 2040, { to: 408, atk: .012 });
@@ -484,16 +600,17 @@ export const sfx = {
     tone(369, .078, 'triangle', .165, { to: 284, at: .019 });
   },
   dart: () => {
-    noise(.155, .45, 4180, { type: 'bandpass', to: 840, q: 1.05, atk: .014, pan: -.2 });
-    tone(1420, .107, 'triangle', .085, { to: 560, atk: .017, pan: .17 });
+    noise(.091, .245, 2700, { type: 'bandpass', to: 685, at: .038, atk: .021, pan: .42 });
+    noise(.155, .413, 4430, { type: 'bandpass', to: 840, q: 1.05, atk: .014, pan: -.52 });
+    tone(1920, .142, 'triangle', .085, { to: 560, atk: .017, pan: .17 });
   },
   dartHit: () => {
-    tone(144, .195, 'sine', .8, { to: 55 });
+    tone(161, .172, 'sine', .8, { to: 55 });
     noise(.052, .93, 1760, { to: 320, atk: .001 });
-    noise(.018, .42, 5130, { atk: .001 });
+    noise(.022, .51, 4130, { atk: .001 });
     // The shaft vibrates as the board absorbs the impact.
-    const f = 342 + Math.random() * 50;
-    for (let i = 0; i < 4; i++) tone(f, .057, 'triangle', .18 * .64 ** i, { at: .02 + i * .038, to: f * (i % 2 ? 1.1 : .84) });
+    const f = 455 + Math.random() * 85;
+    for (let i = 0; i < 4; i++) tone(f, .057, 'triangle', .235 * .74 ** i, { at: .02 + i * .038, to: f * (i % 2 ? 1.1 : .84) });
   },
   bull: () => {
     tone(110, 1.32, 'sine', .67, { to: 65 });
@@ -507,10 +624,10 @@ export const sfx = {
   },
   ton80: () => {
     // Three short horn blasts, then hold the fourth over the crowd.
-    for (const at of [0, .24, .48, .78]) {
+    for (const [at, lift] of [[0, .75], [.21, .84], [.42, .89], [.78, 1]]) {
       const d = at < .78 ? .21 : 1.04;
       for (const [f, v, pan] of [[233, .18, 0], [466, .16, -.25], [587, .14, .28], [699, .12, -.15]]) {
-        tone(f, d, 'sawtooth', v, { at, to: f * .967, atk: d * .16, pan });
+        tone(f * lift, d, 'sawtooth', v, { at, to: f * lift * 1.012, atk: d * .16, pan });
       }
       noise(d, .13, 1670, { type: 'bandpass', q: 1.6, at });
     }
@@ -520,15 +637,16 @@ export const sfx = {
       tone(134, .183, 'sine', strong ? .61 : .35, { to: 53, at });
       noise(.084, strong ? .38 : .57, strong ? 1100 : 2470, { at, to: 620, pan: strong ? -.17 : .18 });
     }
-    noise(3, .52, 1200, { type: 'bandpass', q: .55, atk: .48, pan: -.32 });
-    noise(2.57, .33, 2180, { type: 'bandpass', q: .78, atk: .71, at: .2, pan: .36 });
+    noise(2.7, .42, 1200, { type: 'bandpass', q: .55, atk: .48, pan: -.32 });
+    noise(2.35, .27, 2180, { type: 'bandpass', q: .78, atk: .71, at: .2, pan: .36 });
     [466, 587, 699, 932, 1175].forEach((f, i) => tone(f, .49, 'triangle', .19, { at: 1.85 + i * .09 }));
   },
   chalk: () => {
     [0, .068, .166, .244].forEach((at, i) => {
-      noise(i % 2 ? .064 : .082, .172, 3450 + Math.random() * 1300, { type: 'bandpass', q: 2.4, at, to: i % 2 ? 2400 : 5150, atk: .009 });
+      noise(i % 2 ? .075 : .11, .151, 3450 + Math.random() * 1300, { type: 'bandpass', q: 2.4, at, to: i % 2 ? 2400 : 5150, atk: .009 });
     });
-    tone(1610, .061, 'sine', .032, { at: .169, to: 2170, atk: .014 });
+    noise(.105, .112, 930, { at: .063, type: 'bandpass', to: 2210, atk: .017 });
+    tone(1610, .081, 'sine', .032, { at: .169, to: 2170, atk: .014 });
   },
   cheer: () => {
     for (const pan of [-.45, .45]) {
@@ -548,17 +666,20 @@ export const sfx = {
     }
   },
   engine: () => {
-    noise(.16, .44, 1150, { to: 380 });
+    for (const at of [0, .063, .11, .147]) noise(.084, .31, 480, { at, to: 180 });
+    noise(.16, .38, 1150, { to: 380 });
     tone(62, .96, 'triangle', .29, { to: 170, atk: .12 });
     tone(125, .95, 'sawtooth', .13, { to: 343, atk: .17 });
     noise(1.25, .43, 320, { type: 'bandpass', q: .7, to: 1350, atk: .48 });
-    tone(101, .79, 'triangle', .21, { at: .54, to: 68, atk: .09 });
+    tone(205, .68, 'sawtooth', .069, { at: .53, to: 149, atk: .078 });
+    tone(113, .79, 'triangle', .19, { at: .54, to: 74, atk: .09 });
   },
   jet: () => {
     // Turbine whine, wide exhaust and receding wake.
-    tone(142, 2.3, 'triangle', .105, { to: 360, atk: .55 });
-    tone(562, 2.3, 'sine', .048, { to: 1390, atk: .86 });
-    for (const pan of [-.55, .55]) noise(2.7, .41, 340, { type: 'bandpass', to: 2150, q: .7, atk: 1.05, pan });
+    tone(142, 1.86, 'triangle', .105, { to: 360, atk: .55 });
+    tone(562, 1.65, 'sine', .048, { to: 1390, atk: .86 });
+    for (const pan of [-.55, .55]) noise(2.7, .394, 340, { at: pan > 0 ? .27 : 0, type: 'bandpass', to: 2150, q: .7, atk: 1.05, pan });
+    tone(728, 1.33, 'sine', .057, { at: 1.09, atk: .098, to: 245, pan: .58 });
     noise(2.23, .46, 1430, { at: 1.06, atk: .24, to: 145 });
     tone(251, 1.6, 'triangle', .092, { at: 1.12, atk: .14, to: 82 });
   },
@@ -572,12 +693,18 @@ export const sfx = {
   gatTail: () => {
     clip('tail', .79, { rate: 1.16, vary: .05, wet: .34 });
     noise(.086, .47, 3100, { type: 'bandpass', to: 880, at: .037 });
+    noise(.092, .31, 1380, { at: .172, to: 410, atk: .001 });
+    tone(514, .38, 'triangle', .132, { at: .046, to: 115, atk: .032 });
     tone(701, .115, 'triangle', .29, { at: .04, to: 654 });
   },
-  ping: (pan = 0) => clip('ping', .93, { rate: 1.14, vary: .09, pan, wet: .08 }),
+  ping: (pan = 0) => {
+    tone(1430 + Math.random() * 470, .16, 'sine', .13, { pan, at: .006, to: 885 });
+    return clip('ping', .91, { rate: 1.23, vary: .12, pan, wet: .12 });
+  },
   blast: (size = 1, pan = 0) => {
-    clip('blast', Math.min(1.34, size), { rate: 1.36 - size * .24, pan: pan * .77, wet: .29 });
-    clip('ping', .53 * size, { rate: .74, pan, vary: .15, at: .075 });
+    clip('blast', Math.min(1.34, size), { rate: 1.51 - size * .23, pan: pan * .77, wet: .24, cut: 3250 });
+    noise(.58, .41 * size, 2110, { at: .18, atk: .053, pan, to: 258 });
+    clip('ping', .49 * size, { rate: .81, pan, vary: .15, at: .075 });
     clip('thud', 1.14 * Math.min(1.32, size), { rate: 1.11 - size * .17, low: true, at: .017 });
     if (size > 1.2) clip('tail', .61, { rate: .78, pan: -pan * .5, at: .19, cut: 1150, wet: .5 });
   },
@@ -585,7 +712,8 @@ export const sfx = {
     clip('cannon', 1.29, { vary: .03, wet: .33 });
     clip('thud', 1.61, { rate: .82, low: true, at: .014 });
     clip('tail', .68, { rate: .74, cut: 1450, wet: .51, at: .065 });
-    clip('ping', .43, { rate: .68, at: .41, cut: 2250 });
+    noise(.224, .45, 1480, { type: 'bandpass', at: .175, atk: .049, to: 480 });
+    clip('ping', .46, { rate: .57, at: .37, cut: 1820 });
   },
   quake: (v = 1, pan = 0, at = 0) => {
     clip('quake', 1.13 * v, { rate: 1.19, pan: pan * .3, at, low: true });
@@ -593,28 +721,33 @@ export const sfx = {
   },
   bigBlast: (k = 1, pan = 0, d = 20) => {
     const near = Math.min(1, 26 / (d + 10)), v = Math.max(.37, near) * Math.min(1.2, .55 + k * .5);
-    clip('blast', .78 * v, { rate: 1.19 - k * .14, pan: pan * .68, wet: .36, cut: 650 + 6800 * near ** 2 });
+    clip('blast', .78 * v, { rate: 1.04 - k * .11, pan: pan * .68, wet: .3, cut: 490 + 1870 * near ** 2 });
     clip('ping', .31 * v, { rate: .64, pan, vary: .1, at: .08 + .12 * (1 - near) });
     clip('quake', 1.04 * v, { rate: 1.21 - k * .12, low: true, at: .035 });
-    clip('tail', .44 * v, { rate: .68, pan: -pan * .5, at: .17, cut: 1100, wet: .65 });
+    clip('tail', .44 * v, { rate: .81, pan: -pan * .5, at: .14 + .19 * (1 - near), cut: 1720, wet: .61 });
   },
   crumble: (pan = 0) => {
-    clip('blast', .52, { rate: 1.24, pan, cut: 1450, wet: .27 });
-    clip('thud', .86, { rate: .98, low: true });
-    for (let i = 0; i < 7; i++) {
-      const at = .05 + i * .096 + Math.random() * .07, p = pan * .7 + Math.random() * .58 - .29;
-      noise(.13, .74, 860 + i * 355, { type: 'bandpass', q: .8, at, pan: p });
-      tone(250 + i * 74, .098, 'triangle', .38 - .034 * i, { at, to: 119, pan: p });
+    // The impact, then an avalanche of smaller stones. Keep the metal scrap out.
+    clip('thud', .85, { rate: .96, low: true, pan });
+    clip('tail', .56, { rate: 1.26, pan, cut: 1700, wet: .29 });
+    noise(.47, .89, 2800, { to: 350, pan });
+    for (let i = 0; i < 8; i++) {
+      const at = .05 + i * i * .016 + Math.random() * .056, p = pan * .62 + Math.random() * .74 - .37;
+      noise(.148, .98 - i * .06, 1150 + Math.random() * 2650, { to: 420, at, pan: p, atk: .001 });
+      tone(190 + Math.random() * 170, .105, 'triangle', .4 - .033 * i, { at, to: 97, pan: p });
     }
   },
   crash: () => {
-    clip('blast', .81, { rate: 1.13, wet: .34 });
-    clip('thud', 1.41, { rate: .86, low: true });
-    clip('hull', .67, { rate: 1.21, at: .145 });
-    for (let i = 0; i < 10; i++) {
-      const at = .08 + i * i * .012 + Math.random() * .047, pan = Math.random() * 1.5 - .75;
-      noise(.1, .84 - i * .06, 1600 + Math.random() * 3300, { type: 'bandpass', q: 1.3, at, pan });
-      tone(1180 + Math.random() * 2500, .31, 'sine', .14 - i * .01, { at, pan });
+    // Ceiling gives way, armour hits the floor, dust settles.
+    clip('tail', .68, { rate: .95, wet: .34 });
+    clip('thud', 1.34, { rate: .97, low: true });
+    clip('hull', .64, { rate: 1.29, at: .19 });
+    noise(.72, .82, 5200, { type: 'bandpass', q: .69, to: 490 });
+    for (let i = 0; i < 11; i++) {
+      const at = .095 + i * i * .011 + Math.random() * .06, pan = Math.random() * 1.5 - .75;
+      noise(.14, 1.1 - i * .078, 2200 + Math.random() * 3900, { type: 'bandpass', q: 1.1, at, pan });
+      const f = 2280 + Math.random() * 2330;
+      tone(f, .26, 'sine', .132 - i * .01, { at, pan, to: f * .97 });
     }
   },
   mech: () => {
@@ -627,41 +760,59 @@ export const sfx = {
     clip('thud', .92, { rate: .9, at: 1.4, low: true });
   },
   charge: () => {
-    tone(81, 2.84, 'triangle', .28, { to: 564, atk: .68 });
-    tone(164, 2.85, 'sine', .22, { to: 1128, atk: 1.62 });
-    noise(2.86, .28, 500, { type: 'bandpass', q: 1.4, to: 4200, atk: 2.36 });
-    for (const at of [.6, 1.23, 1.74, 2.14, 2.44, 2.65]) tone(283 + at * 202, .19, 'triangle', .11, { at, to: 1128 });
+    tone(81, 2.84, 'triangle', .245, { to: 564, atk: .74 });
+    tone(164, 2.85, 'sine', .173, { to: 1128, atk: 1.81 });
+    noise(2.83, .27, 500, { type: 'bandpass', q: 1.24, to: 3870, atk: 2.42 });
+    // The beam fires at 2.9 seconds. The accelerating pulse ends just before it.
+    for (const at of [.35, .89, 1.34, 1.7, 1.99, 2.22, 2.4, 2.54, 2.65, 2.73]) {
+      const f = 278 + at * 224;
+      tone(f, .098, 'triangle', .127, { at, to: f * .84 });
+      tone(f * 1.5, .075, 'sine', .052, { at, to: f * 1.41 });
+    }
   },
   beam: () => {
-    // The plane hit already supplies the bass under the discharge.
-    noise(.72, .95, 2900, { type: 'bandpass', q: .6, to: 420, atk: .018 });
-    tone(1128, .69, 'sawtooth', .38, { to: 85 });
-    tone(564, .68, 'triangle', .41, { to: 42, atk: .09 });
-    noise(.51, .41, 4700, { type: 'bandpass', to: 820, at: .19 });
+    // The plane hit supplies the bass. The ray stays visible for 700 ms.
+    noise(.65, .87, 2900, { type: 'bandpass', q: .6, to: 420, atk: .018 });
+    tone(1128, .39, 'sawtooth', .32, { to: 85 });
+    tone(564, .47, 'triangle', .32, { to: 42, atk: .074 });
+    for (const [i, pan] of [-.42, .42, -.28, .28].entries()) {
+      const at = .105 + i * .117;
+      tone(683 - 57 * i, .23, 'sawtooth', .136, { to: 151, at, pan });
+      noise(.22, .44, 3420, { type: 'bandpass', to: 740, at, pan });
+    }
   },
   dirt: (pan = 0) => {
-    noise(.11, 1.33, 1980, { to: 380, pan, atk: .002 });
-    tone(174, .17, 'triangle', .69, { to: 59, pan });
-    noise(.47, .46, 3200, { type: 'bandpass', to: 720, at: .034, atk: .047, pan });
+    noise(.14, 1.14, 1790, { to: 325, pan, atk: .002 });
+    tone(152 + Math.random() * 38, .152, 'triangle', .57, { to: 65, pan });
+    for (const at of [.038, .097, .178]) {
+      noise(.114, .56, 1700 + Math.random() * 2350, { to: 680, at: at + Math.random() * .025, pan });
+    }
   },
   rip: () => {
-    noise(.19, .27, 3300, { type: 'bandpass', to: 820, atk: .051 });
-    for (const at of [0, .018, .033, .05, .079, .118]) noise(.032, .29, 1380 + Math.random() * 2800, { type: 'bandpass', q: 1.1, at, atk: .001 });
-    tone(404, .138, 'triangle', .2, { to: 115, at: .067 });
+    noise(.24, .244, 4600, { type: 'bandpass', to: 820, atk: .059 });
+    for (const [i, at] of [0, .013, .031, .055, .087, .138].entries()) {
+      noise(.047, .28, 4400 - i * 531, { type: 'bandpass', q: 1.2, at, atk: .001, pan: i * .14 - .35 });
+    }
+    tone(285, .12, 'triangle', .164, { to: 68, at: .132 });
   },
   clamp: () => {
-    const f = 920 + Math.random() * 192;
-    noise(.041, .48, 2400, { to: 670 });
-    tone(225, .126, 'triangle', .31, { to: 86 });
-    tone(f, .2, 'sine', .118, { at: .047 });
-    tone(f * 1.64, .13, 'sine', .071, { at: .047 });
-    noise(.16, .16, 4200, { type: 'bandpass', at: .049 });
+    const f = 614 + Math.random() * 140;
+    noise(.051, .52, 3400, { to: 470 });
+    tone(201, .135, 'triangle', .312, { to: 79 });
+    tone(f, .144, 'triangle', .105, { at: .058 });
+    tone(f * 2.24, .113, 'sine', .073, { at: .058 });
+    noise(.063, .37, 3200, { type: 'bandpass', at: .058 });
+    noise(.19, .13, 5200, { type: 'highpass', at: .062, atk: .032 });
   },
   power: () => {
-    tone(97, 1.08, 'triangle', .25, { to: 784, atk: .28 });
-    tone(196, 1.08, 'sawtooth', .079, { to: 1568, atk: .34 });
-    noise(.93, .21, 650, { type: 'bandpass', to: 4100, atk: .58 });
-    for (const [i, f] of [392, 587, 784, 1175].entries()) tone(f, .43, 'sine', .17 - i * .02, { at: .82 + i * .058, pan: i * .18 - .27 });
+    tone(85, .89, 'triangle', .24, { to: 587, atk: .215 });
+    tone(173, .93, 'sawtooth', .066, { to: 1175, atk: .31 });
+    noise(.9, .18, 720, { type: 'bandpass', to: 3820, atk: .46 });
+    for (const [i, f] of [294, 440, 587, 880].entries()) {
+      tone(f, .5, 'triangle', .137, { at: .63 + i * .067, pan: i * .2 - .3 });
+      tone(f * 2, .27, 'sine', .057, { at: .63 + i * .067 });
+    }
+    tone(147, .6, 'sine', .179, { at: .837 });
   },
   star: () => {
     tone(1175, .61, 'sine', .28);
@@ -670,8 +821,10 @@ export const sfx = {
     tone(1760, .71, 'sine', .19, { at: .122 });
   },
   farBlast: (pan = 0) => {
-    clip('blast', .46, { rate: .95, pan: pan * .83, cut: 1070, wet: .57 });
-    clip('tail', .37, { rate: .8, pan: -pan * .36, cut: 820, wet: .44, at: .21 });
+    // A distant pressure wave without the ringing metal of a close hit.
+    clip('tail', .77, { rate: .81, pan: pan * .81, cut: 920, wet: .69 });
+    clip('thud', .58, { rate: .88, pan: pan * .7, cut: 690, at: .032 });
+    clip('tail', .35, { rate: .63, pan: -pan * .49, cut: 520, wet: .4, at: .33 });
   },
   hull: () => {
     clip('hull', 1.44, { vary: .09 });
@@ -679,59 +832,72 @@ export const sfx = {
     noise(.46, .57, 3300, { type: 'bandpass', to: 470, at: .084 });
   },
   spin: () => {
-    tone(107, 1.08, 'sawtooth', .066, { to: 572, atk: .33 });
-    tone(214, 1.09, 'triangle', .068, { to: 1160, atk: .41 });
-    noise(1.07, .19, 730, { type: 'bandpass', q: 1.8, to: 2740, atk: .45 });
-    for (const at of [0, .19, .34, .45, .53, .59, .64]) noise(.039, .19, 1570, { type: 'bandpass', at, to: 820 });
+    tone(93, 1.06, 'sawtooth', .059, { to: 486, atk: .44 });
+    tone(186, 1.09, 'triangle', .061, { to: 977, atk: .49 });
+    noise(1.07, .16, 695, { type: 'bandpass', q: 1.2, to: 2400, atk: .58 });
+    for (const [i, at] of [0, .169, .302, .41, .5, .58, .648, .702, .75, .795, .835].entries()) {
+      noise(.063, .26, 1720, { type: 'bandpass', at, to: 880 });
+      tone(224 + i * 14, .048, 'triangle', .088, { at, to: 139 });
+    }
   },
   gunUp: () => {
-    tone(81, 1.29, 'triangle', .166, { to: 168, atk: .19 });
-    tone(247, 1.24, 'sawtooth', .077, { to: 511, atk: .34 });
-    noise(1.22, .29, 520, { type: 'bandpass', q: 1.2, to: 1380, atk: .52 });
-    for (const at of [0, .21, .4, .55, .71, .9, 1.12]) noise(.062, .26, 2380, { type: 'bandpass', q: 2, at, to: 870 });
-    tone(275, .15, 'triangle', .22, { at: 1.13, to: 125 });
+    tone(73, 1.21, 'triangle', .157, { to: 146, atk: .144 });
+    tone(227, 1.25, 'sawtooth', .064, { to: 447, atk: .37 });
+    noise(1.15, .31, 1650, { type: 'bandpass', q: .9, to: 660, atk: .42 });
+    for (const at of [0, .21, .4, .55, .71, .9, 1.12]) {
+      noise(.071, .31, 2550, { type: 'bandpass', q: 1.2, at, to: 620 });
+      tone(484, .063, 'triangle', .082, { at, to: 211 });
+    }
+    tone(202, .176, 'triangle', .22, { at: 1.14, to: 84 });
+    noise(.128, .37, 3160, { at: 1.149, to: 610 });
   },
   lock: () => {
-    for (const [i, f] of [1020, 1020, 1360, 1360].entries()) {
-      const at = i * .12;
-      tone(f, .09, 'triangle', .134, { at, atk: .009 });
-      tone(f * 2, .058, 'sine', .046, { at });
+    for (const [i, f] of [934, 1110, 1320, 1320].entries()) {
+      const at = [0, .124, .227, .311][i];
+      tone(f, i === 3 ? .14 : .082, 'triangle', .123, { at, atk: .007 });
+      tone(f * 2, .056, 'sine', .048, { at });
     }
   },
   // At closest approach these repeat every 90 ms.
-  beep: () => tone(1630, .063, 'triangle', .112, { to: 1490, atk: .01 }),
+  beep: () => {
+    tone(1590, .071, 'sine', .086, { atk: .013 });
+    tone(2385, .046, 'sine', .031, { atk: .007 });
+  },
   rocket: () => {
-    noise(.086, .45, 2950, { to: 710, atk: .002 });
-    tone(221, .31, 'triangle', .104, { to: 72 });
-    noise(.88, .32, 740, { type: 'bandpass', to: 3250, q: .82, atk: .105 });
-    tone(654 + Math.random() * 92, .59, 'sine', .041, { to: 207, atk: .114 });
+    noise(.083, .39, 2820, { to: 655, atk: .002 });
+    tone(233, .26, 'triangle', .096, { to: 83 });
+    noise(.68, .32, 1140, { type: 'bandpass', to: 3750, q: .78, atk: .147 });
+    tone(844 + Math.random() * 122, .51, 'sine', .049, { to: 263, atk: .154 });
+    noise(.42, .19, 2260, { type: 'bandpass', to: 437, at: .243, atk: .052 });
   },
   alarm: () => {
     for (let i = 0; i < 4; i++) {
-      const f = i % 2 ? 584 : 778, at = i * .3;
-      tone(f, .269, 'triangle', .16, { at, atk: .026, to: f * .95 });
-      tone(f * 2, .194, 'sine', .057, { at, atk: .022, to: f * 1.9 });
+      const f = i % 2 ? 555 : 740, at = i * .28;
+      tone(f, .248, 'triangle', .147, { at, atk: .042, to: f * .91 });
+      tone(f * 2.01, .16, 'sine', .054, { at, atk: .014, to: f * 1.91 });
+      tone(f / 2, .257, 'sawtooth', .057, { at, atk: .027, to: f * .45 });
     }
   },
   buzz: () => {
-    // Low levels here account for the old cue's 16x trim.
-    for (const [i, f] of [183, 202, 182, 224, 190].entries()) {
-      const at = i * .373;
-      tone(f, .46, 'sawtooth', .008, { at, to: f * 1.17, atk: .063 });
-      noise(.41, .024, f * 4, { type: 'bandpass', to: f * 6, q: 1.7, at, atk: .074 });
+    // A caffeine flutter with a little electrical hum.
+    for (const [i, at] of [0, .274, .482, .681, .83, .966, 1.089, 1.199, 1.298, 1.401, 1.523].entries()) {
+      const f = 163 + i * 9;
+      tone(f, .171, 'triangle', .0083, { at, to: f * 1.1, atk: .018 });
+      noise(.189, .034, f * 5, { type: 'bandpass', to: f * 8, q: 1.6, at, atk: .026 });
     }
   },
   fall: () => {
     // The barrage shell lands at 1.05 seconds.
-    tone(1550, 1.048, 'sine', .235, { to: 252, atk: .18 });
-    tone(1581, 1.04, 'sine', .118, { to: 249, atk: .63 });
-    noise(1.043, .34, 1640, { type: 'bandpass', to: 640, atk: .78 });
+    tone(1700, 1.032, 'sine', .183, { to: 165, atk: .25 });
+    tone(1742, 1.044, 'sine', .103, { to: 161, atk: .649 });
+    noise(.991, .44, 2090, { type: 'bandpass', q: .71, to: 515, atk: .76 });
+    noise(.317, .49, 3100, { type: 'bandpass', to: 713, atk: .158, at: .72 });
   },
   bonk: () => {
-    tone(445, .124, 'triangle', .35, { to: 163 });
-    noise(.043, .47, 1460, { to: 511 });
-    tone(682, .197, 'sine', .152, { to: 391, at: .023 });
-    tone(358, .103, 'triangle', .091, { to: 255, at: .125 });
+    tone(408, .092, 'triangle', .319, { to: 152 });
+    noise(.048, .41, 1460, { to: 511 });
+    tone(741, .258, 'sine', .162, { to: 247, at: .012 });
+    tone(389, .154, 'triangle', .113, { to: 629, at: .142 });
   },
   // Each stage gets a different envelope and follows the pilot across the stereo field.
   thwack: (pan = 0) => {
@@ -740,43 +906,51 @@ export const sfx = {
     tone(292 + Math.random() * 84, .086, 'triangle', .43, { to: 83, pan });
   },
   tear: (pan = 0) => {
-    clip('thud', .47, { rate: 1.19, pan });
-    noise(.138, .86, 3400, { type: 'bandpass', q: .83, to: 830, atk: .002, pan });
-    noise(.102, .6, 1900, { to: 450, at: .055, pan });
-    tone(254, .199, 'triangle', .42, { to: 79, at: .026, pan });
+    clip('thud', .412, { rate: 1.33, pan });
+    noise(.159, .87, 4280, { type: 'bandpass', q: .74, to: 421, atk: .005, pan });
+    for (const at of [.026, .055, .106]) noise(.063, .711, 3100, { to: 474, at, pan, atk: .001 });
+    tone(294, .183, 'triangle', .388, { to: 89, at: .026, pan });
   },
   breakup: (pan = 0) => {
-    clip('thud', .62, { rate: .96, pan, low: true });
-    clip('tail', .48, { rate: 1.39, pan, cut: 4200, at: .054 });
-    noise(.164, .91, 2850, { type: 'bandpass', to: 470, q: .76, atk: .002, pan });
-    for (const side of [-.33, .33]) noise(.52, .32, 5300, { type: 'bandpass', q: .75, to: 1050, atk: .079, at: .043, pan: pan * .65 + side });
+    clip('thud', .57, { rate: 1.09, pan, low: true });
+    clip('tail', .45, { rate: 1.52, pan, cut: 3100, at: .056 });
+    noise(.178, .89, 3150, { type: 'bandpass', to: 360, q: .71, atk: .002, pan });
+    for (const side of [-.38, .38]) {
+      const p = pan * .6 + side;
+      noise(.623, .52, 4930, { type: 'bandpass', q: .62, to: 839, atk: .103, at: .043, pan: p });
+      noise(.185, .41, 4150, { to: 480, at: .118 + side * .086, pan: p });
+    }
   },
   drum: () => {
-    for (const [at, f, v] of [[0, 106, .66], [.17, 131, .49]]) {
-      tone(f, .38, 'sine', v, { to: 56, at });
-      tone(f * 2.72, .158, 'triangle', v * .41, { to: 155, at });
-      noise(.052, .45, 1110, { at, to: 270 });
+    // A very small kick gets the doctor's full attention.
+    for (const [at, f, v] of [[0, 125, .54], [.144, 94, .69]]) {
+      tone(f, .42, 'sine', v, { to: 54, at });
+      tone(f * 2.41, .209, 'triangle', v * .45, { to: 118, at });
+      noise(.062, .51, 843, { at, to: 241 });
     }
   },
   fanfare: () => {
-    for (const [at, f] of [[0, 392], [.104, 523], [.184, 659], [.35, 988], [.46, 880], [.63, 1047]]) {
-      const last = at === .63, d = last ? .59 : .25;
-      tone(f, d, 'triangle', .24, { at, atk: .016, pan: -.16 });
-      tone(f / 2, d, 'sawtooth', .128, { at: at + .008, atk: .019, pan: .16 });
-      if (last) tone(784, d, 'sine', .096, { at });
+    for (const [at, f] of [[0, 523], [.085, 659], [.169, 784], [.325, 1175], [.434, 1047]]) {
+      const last = at === .434, d = last ? .627 : .196;
+      tone(f, d, 'triangle', .215, { at, atk: .012, pan: -.2 });
+      tone(f / 2, d, 'sawtooth', .12, { at: at + .007, atk: .015, pan: .2 });
+      if (last) for (const note of [659, 784]) tone(note, d, 'sine', .088, { at });
     }
-    tone(196, .44, 'triangle', .162, { to: 114 });
-    tone(131, .54, 'triangle', .178, { at: .63 });
-    noise(.51, .086, 5800, { type: 'highpass', at: .63 });
+    tone(174, .317, 'triangle', .157, { to: 82 });
+    tone(131, .63, 'triangle', .193, { at: .434 });
+    for (const at of [.249, .336, .434]) noise(.128, .132, 3100, { type: 'bandpass', at });
+    noise(.54, .076, 5600, { type: 'highpass', at: .435 });
   },
   choir: () => {
     for (const [i, f] of [196, 262, 330, 392, 523].entries()) {
-      const at = i * .057, pan = (i - 2) * .29;
-      tone(f, 2.64, 'triangle', .118, { atk: .52, at, pan });
-      tone(f * 1.006, 2.55, 'sine', .078, { atk: .71, at, pan: -pan });
-      tone(f * 3, 2.34, 'sine', .035, { atk: 1.03, at, pan });
+      const at = i * .063, pan = (i - 2) * .33;
+      tone(f * .987, 2.47, 'triangle', .118, { atk: .46, at, pan, to: f * 1.035 });
+      tone(f * 1.009, 2.55, 'sine', .078, { atk: .61, at, pan: -pan, to: f * .995 });
+      const partial = f * [4, 3, 2, 2, 2][i];
+      tone(partial, 2.19, 'sine', .049, { atk: .88, at: at + .09, pan });
     }
-    noise(2.29, .055, 1470, { type: 'bandpass', to: 2860, atk: .67 });
+    noise(2.09, .067, 1370, { type: 'bandpass', to: 2590, atk: .49 });
+    for (const [i, f] of [784, 1047, 1319].entries()) tone(f, 1.49, 'sine', .058, { at: .93 + i * .06, atk: .36 });
   },
   bell: () => {
     for (const [i, at] of [0, .272, .571].entries()) {
@@ -789,8 +963,8 @@ export const sfx = {
   },
 };
 // Measured levels: how far each sound is turned up or down so that all of its kind come out equally loud.
-let beat = 0; const LV = { bigBlast: .68, quake: .77, crumble: .34, crash: 0.28, mech: 0.31, charge: .8, beam: 0.78, tick: 1.7, key: 2.5, chalk: 2, beep: 3.6, lock: 2.8, hit: 5.9, pour: 5.5, kibble: 4.4, sizzle: 1.2, chop: 2.6, squeak: 2.7, zap: 3.4, thunk: 1.3, gulp: .93, dart: 1.56, breathIn: 2, breathOut: .98, plug: 1.1, bonk: 1.7, clamp: 1.7, rip: 2.5, dash: 2.7, whoosh: 3.1, splash: 1.5, steam: 0.58, stepper: 4.8, buzz: 16, go: .89, good: 1, coin: 1, cash: .98, ice: .83, magic: 1.2, bad: 1.9, ring: 1.2, hang: 1.2, quack: 1.6, bark: 1.8, horn: 2.3, fire: 3.5, inflate: .88, rocket: 2.45, alarm: 2.1, spin: 2.8, gunUp: 1.8, fall: .58, jet: 1.8, engine: 0.99, crack: .69, clink: 0.53, drop: .51, node: .65, star: .48, bell: 0.61, choir: .95, cheer: 1.85, fanfare: 1.6, power: 1.1, death: 0.93, slam: 1.2, table: .78, dartHit: .71, drum: .61, boom: 1.1, bull: .6, ton80: .66, hull: .2, blast: 0.2, cannon: 0.19, farBlast: .29, dirt: 0.55, gat: .30, ping: .28, gatTail: .28, thwack: .56, tear: .73, breakup: 0.72 };
-const DUCK = { slam: .5, boom: .9, blast: .7, farBlast: .4, hull: .6, cannon: .45, beam: .6, mech: .5, crumble: .4, gat: .1, breakup: .24, bull: 1.6, ton80: 1.8, fanfare: 1, alarm: 1, crash: 1 }; // the music steps back for these
+let beat = 0; const LV = { bigBlast: .68, quake: .77, crumble: .34, crash: 0.28, mech: 0.31, charge: .8, beam: 0.78, tick: 1.7, key: 2.5, chalk: 2, beep: 3.6, lock: 2.8, hit: 5.9, pour: 5.5, kibble: 4.4, sizzle: 1.2, chop: 2.6, squeak: 2.7, zap: 3.4, thunk: 1.3, gulp: .93, dart: 1.56, breathIn: 2, breathOut: .98, plug: 1.1, bonk: 1.7, clamp: 1.7, rip: 2.5, dash: 2.7, whoosh: 3.1, splash: 1.5, steam: 0.58, stepper: 6, buzz: 16, go: .89, good: 1, coin: 1, cash: .98, ice: .83, magic: 1.2, bad: 1.9, ring: 1.2, hang: 1.2, quack: 1.28, bark: 1.8, horn: 2.3, fire: 3.5, inflate: .88, rocket: 2.45, alarm: 2.1, spin: 2.8, gunUp: 1.8, fall: .58, jet: 1.8, engine: 0.99, crack: .69, clink: 0.53, drop: .51, node: .65, star: .48, bell: 0.61, choir: .95, cheer: 1.85, fanfare: 1.6, power: 1.1, death: 0.93, slam: 1.2, table: .78, dartHit: .71, drum: .61, boom: 1.1, bull: .6, ton80: .66, hull: .2, blast: 0.2, cannon: 0.19, farBlast: .24, dirt: 0.55, gat: .30, ping: .28, gatTail: .28, thwack: .56, tear: .73, breakup: 0.72 };
+const DUCK = { bellyHit: .58, slam: .5, boom: .9, blast: .7, farBlast: .4, hull: .6, cannon: .45, beam: .6, mech: .5, crumble: .4, gat: .1, breakup: .24, bull: 1.6, ton80: 1.8, fanfare: 1, alarm: 1, crash: 1 }; // the music steps back for these
 for (const k of Object.keys(sfx)) {
   const f = sfx[k];
   sfx[k] = (...a) => {
@@ -838,17 +1012,25 @@ export function liquidLoop(fizz = 0) {
   if (!ac) return { set() {}, stop() {} };
   const src = ac.createBufferSource(), stream = ac.createBiquadFilter(), out = ac.createGain();
   src.buffer = noiseBuf; src.loop = true;
-  stream.type = 'bandpass'; stream.Q.value = .95; stream.frequency.value = 880;
+  stream.type = 'bandpass'; stream.Q.value = fizz ? .68 : 1.38; stream.frequency.value = 880;
   out.gain.value = 0;
   src.connect(stream); stream.connect(out); out.connect(sfxBus); src.start();
+  // The glass resonates under the pour. A second, quieter band carries
+  // the low gurgle of water or the fine hiss above a carbonated drink.
+  const glass = ac.createBiquadFilter(), bed = ac.createGain();
+  glass.type = 'bandpass'; glass.Q.value = fizz ? .88 : 3.2;
+  glass.frequency.value = fizz ? 5100 : 390;
+  bed.gain.value = fizz ? .42 : .94;
+  src.connect(glass); glass.connect(bed); bed.connect(out);
   let next = 0, off = false, prev = -1, height = -1;
   return {
     set(v, fill = .5) {
       if (off) return;
       const t = ac.currentTime;
-      if (v !== prev) out.gain.setTargetAtTime(v * (.17 + fizz * .046), t, .033);
+      if (v !== prev) out.gain.setTargetAtTime(v * (.17 + fizz * .015), t, .033);
       if (Math.abs(height - fill) > .01) {
         stream.frequency.setTargetAtTime(660 + fill * 1340 + fizz * 720, t, .07);
+        glass.frequency.setTargetAtTime(fizz ? 4700 + fill * 1500 : 320 + fill * 480, t, .09);
         height = fill;
       }
       prev = v;
@@ -877,68 +1059,87 @@ const chord = symbol => {
 const T = (bpm, bass, lead, ch, k, s, h, o = {}) => ({ bpm, bass: seq(bass), lead: seq(lead), ch: ch.split(' ').map(chord), k, s, h, bw: 'triangle', lw: 'square', lv: .1, bv: .38, pad: .05, pw: 'sawtooth', arp: .05, aw: 'triangle', ap: [0, 1, 2, 3, 2, 1], as: 2, perc: '', sw: 0, ...o });
 const TRACKS = {
   // Two bars per line, grouped by chord. The title's opening leap returns at the fire.
-  space: T(72,
+  space: T(96,
     'C2 . . . . . G2 .   B1 . . . . . E2 .   A1 . . . . . C2 .   D2 . . . G1 . . .',
     'G4 . . D5 . B4 . .   A4 . . . . . G4 .   E4 . . A4 . C5 . .   B4 . . . . D4 . .',
-    'Cmaj7 Em7 Am7 G', '', '', '',
+    'Cmaj7 Em7 Am7 G', 'x.......x..x....', '....x.......x...', '..x...x...x...x.',
     { lw: 'sine', lv: .19, ld: .82, bv: .33, pad: .088, arp: .046, aw: 'sine', ap: [0, 2, 1, 3, 1, 2], as: 2, wash: 1 }),
-  chill: T(82,
+  chill: T(94,
     'D2 . . A1 . . C2 .   G1 . . . B1 . . D2   C2 . . G1 . . B1 .   A1 . E2 . . . C#2 .',
     '. . F4 A4 . . E4 .   . . D4 . . . B3 .   . . E4 G4 . . B4 .   . . A4 . G4 . . .',
     'Dm7 G7 Cmaj7 A7', 'x.....x.x....x..', '....x.......x...', '..x...x.x.x...x.',
     { lw: 'triangle', lv: .16, ld: .45, bv: .32, pad: .057, arp: .033, aw: 'sine', ap: [2, 1, 3, 0], as: 4, perc: '...x.....x...x..', sw: .2 }),
-  boss: T(148,
+  boss: T(162,
     'D2 D2 . A1 . D2 . F2   A#1 . F2 A#1 . . A1 .   G1 G1 . D2 . G2 . F2   A1 . E2 . A1 . C#2 .',
     'D4 . . A4 . . F4 .   . . D4 . F4 . . .   G4 . . D5 . . A#4 .   A4 . . E4 . C#4 . .',
     'Dm A# Gm A7', 'x..x.x..x..x..x.', '....x.......x...', 'x.x...x.x.x..xx.',
-    { bw: 'sawtooth', bv: .22, lw: 'sawtooth', lv: .067, ld: .29, pad: .05, arp: .038, aw: 'triangle', ap: [0, 2, 1, 2], as: 2, perc: '..x...x...x....x' }),
-  trade: T(130,
+    { bw: 'sawtooth', bv: .22, lw: 'sawtooth', lv: .103, ld: .29, pad: .05, arp: .038, aw: 'triangle', ap: [0, 2, 1, 2], as: 2, perc: '..x...x...x....x' }),
+  trade: T(138,
     'A1 . . A2 . E2 . G2   F2 . . C2 . . E2 .   D2 . . A1 . C2 . D2   E2 . . B1 . . G#1 .',
     '. A4 C5 . . E5 . C5   . A4 . . . C5 . .   . F4 A4 . . D5 . A4   . G#4 . B4 . . . .',
     'Am7 Fmaj7 Dm7 E7', 'x...x...x...x...', '....x.......x...', '..x...x...x...x.',
-    { bw: 'sawtooth', bv: .21, lw: 'square', lv: .059, ld: .17, pad: .05, arp: .033, ap: [0, 2, 3, 1], as: 1, stab: '...x..x....x..x.', perc: '.x.....x.x...x..' }),
-  tuna: T(116,
+    { bw: 'sawtooth', bv: .21, lw: 'square', lv: .074, ld: .17, pad: .05, arp: .033, ap: [0, 2, 3, 1], as: 1, stab: '...x..x....x..x.', perc: '.x.....x.x...x..' }),
+  tuna: T(124,
     'C2 . . . G2 . . B1   A1 . E2 . G2 . . .   D2 . . . A1 . . C2   G1 . D2 . B1 . . .',
     'E4 . G4 . . G4 C5 .   . . B4 A4 . . . .   F4 . A4 . . A4 D5 .   . . B4 . G4 . D4 .',
     'C Am7 Dm7 G7', 'x.......x.....x.', '....x.......x...', 'x.x...x.x.x...x.',
     { lw: 'triangle', lv: .18, ld: .29, bv: .33, pad: .044, pw: 'triangle', stab: '..x...x...x...x.', arp: .03, aw: 'sine', as: 4, perc: '...x.x.....x....', sw: .28 }),
-  doom: T(64,
+  doom: T(76,
     'C2 . . C2 . . . .   G#1 . . . . . D#2 .   F1 . . F2 . . . .   G1 . . . . . B1 .',
     'G4 . . . . D#4 . .   . . D4 . . . D#4 .   G#4 . . . . C4 . .   . . B3 . . . . .',
     'Cm G#maj7 Fm G7', 'x..x............', '', '',
     { bw: 'sawtooth', bv: .225, lw: 'sine', lv: .16, ld: 1.05, pad: .09, arp: .028, aw: 'sine', ap: [0, 3, 2, 1], as: 4, wash: 1 }),
-  cook: T(136,
+  cook: T(144,
     'A1 . . E2 . . A2 .   C2 . . F2 . . E2 .   B1 . . E2 . . G#2 .   A2 . E2 . . . C2 B1',
     '. . A4 C5 . B4 A4 .   . . C5 . A4 . . .   . . G#4 B4 . A4 G#4 .   A4 . . E4 . . . .',
     'Am Fmaj7 E7 Am', 'x..x..x.x.....x.', '....x.......x...', '..x...x.x.x...x.',
     { lw: 'square', lv: .072, ld: .18, bv: .35, pad: .04, stab: '.x.....x...x..x.', arp: .032, as: 2, perc: 'x....x....x....x', sw: .06 }),
-  code: T(102,
+  code: T(116,
     'E2 . . B1 . . E2 .   C2 . . G1 . . D2 .   A1 . . E2 . . G2 .   B1 . . F#2 . . D#2 .',
     'B4 . . G4 . . E4 .   . . . G4 A4 . B4 .   C5 . . A4 . . E4 .   F#4 . . D#4 . . . .',
     'Em Cmaj7 Am7 B7', 'x.....x.x..x....', '....x.......x...', 'x..x..x.x..x..x.',
     { lw: 'triangle', lv: .157, ld: .38, bv: .33, pad: .061, arp: .04, aw: 'sine', ap: [0, 2, 1, 3, 2, 1], as: 2, perc: '..x..x.......x..', sw: .09 }),
-  drive: T(120,
+  drive: T(134,
     'A1 . A2 . . E2 A1 .   F2 . F1 . . C2 E2 .   C2 . C3 . . G2 C2 .   G1 . G2 . . D2 B1 .',
     'E5 . . . . C5 . B4   A4 . . . . . G4 .   E4 . . . . G4 . C5   B4 . . . . D5 . .',
     'Am7 Fmaj7 C G', 'x...x...x...x...', '....x.......x...', '..x...x...x...xx',
-    { bw: 'sawtooth', bv: .214, lw: 'sawtooth', lv: .072, ld: .56, pad: .065, arp: .039, aw: 'triangle', ap: [0, 1, 2, 1, 3, 1, 2, 1], as: 1, clap: 1 }),
-  bar: T(100,
+    { bw: 'sawtooth', bv: .214, lw: 'sawtooth', lv: .089, ld: .49, pad: .065, arp: .039, aw: 'triangle', ap: [0, 1, 2, 1, 3, 1, 2, 1], as: 1, clap: 1 }),
+  bar: T(112,
     'E2 . . G2 A2 . A#2 B2   A2 . E2 . C#2 . . D2   E2 . . B1 D2 . E2 .   B1 . F#2 . A2 . D#2 .',
     '. . G4 . . A4 A#4 B4   . . . . . A4 G4 .   . . D5 . . B4 A4 .   . . F#4 . . . . .',
     'Em7 A7 Em7 B7', 'x.....x.x..x....', '....x.......x...', 'x.x...x.x.x...x.',
     { lw: 'sawtooth', lv: .064, ld: .26, bv: .32, pad: .042, pw: 'triangle', stab: '...x..x....x....', arp: .025, aw: 'sine', as: 4, sw: .26, clap: 1 }),
-  exec: T(94,
+  exec: T(116,
     'G1 . . D2 . . G2 .   F2 . . . A#1 . D2 .   D#2 . . A#1 . . G1 .   D2 . . A1 . . F#1 .',
     'G3 . . D4 . . A#3 .   . . F4 . D4 . . .   G4 . . D#4 . . A#3 .   . . A4 . F#4 . . .',
     'Gm A# D#maj7 D7', 'x.......x..x....', '....x.......x...', 'x...x...x...x..x',
     { bw: 'sawtooth', bv: .226, lw: 'sawtooth', lv: .083, ld: .46, pad: .071, arp: .035, aw: 'triangle', ap: [0, 2, 1, 3], as: 2, perc: '..xx......xx..x.' }),
-  outro: T(126,
+  outro: T(138,
     'C2 . . G2 . C3 . B1   A1 . E2 . A2 . . G2   F2 . . C2 . A1 . F2   G1 . D2 . G2 . B1 .',
     'G4 . . D5 . B4 . .   A4 . . E5 . C5 . .   A4 . C5 . . E5 D5 .   B4 . . D5 . . . .',
     'Cmaj7 Am7 Fmaj7 G7', 'x...x...x...x...', '....x.......x...', '..x...x...x..xx.',
     { bw: 'sawtooth', bv: .212, lw: 'square', lv: .076, ld: .35, pad: .067, arp: .045, aw: 'triangle', ap: [0, 2, 1, 3, 2, 1], as: 2, clap: 1, perc: 'x..x..x....x...x' }),
 };
+const ANSWERS = {
+  space: 'C5 . . G5 . E5 . . B4 . D5 . . E5 . . C5 . . G5 . E5 . C5 D5 . . B4 . A4 . .',
+  chill: 'A4 . . C5 . D5 . A4 . B4 . D5 . . F5 . E5 . . B4 . C5 . G4 A4 . . C#5 E5 . . .',
+  boss: 'D5 . D5 A4 . D5 F5 E5 D5 . . A#4 . F5 D5 . G5 . G5 D5 . G5 F5 D5 E5 . . C#5 E5 G5 E5 C#5',
+  trade: 'E5 . C5 E5 . G5 . E5 . C5 . E5 F5 . A5 . F5 . D5 F5 . A5 . F5 E5 . D5 B4 . G#4 B4 .',
+  tuna: 'C5 . . G4 . C5 E5 . E5 . E5 . C5 . A4 B4 C5 . . A4 . D5 F5 . . . D5 B4 G4 . B4 .',
+  doom: 'C5 . . G4 . . C5 . D#5 . . G4 . . D#5 . F5 . . C5 . . G#4 . G4 . B4 . D5 . . .',
+  cook: 'E5 . C5 B4 A4 . . C5 F5 . E5 C5 A4 . C5 . B4 . G#4 B4 D5 . E5 G#5 A5 . E5 . C5 . B4 A4',
+  code: 'E5 . B4 E5 . F#5 G5 . E5 . . C5 . B4 G4 . A4 . E5 C5 . E5 A5 . F#5 . . D#5 . C5 B4 .',
+  drive: 'A4 . C5 . . E5 . G5 A5 . . . . G5 E5 . G5 . E5 . . C5 . E5 D5 . . B4 . G4 B4 D5',
+  bar: 'E5 . . D5 . B4 D5 . C#5 . . A4 . G4 A4 . . B4 D5 . . D5 E5 . F#5 . . D#5 . B4 A4 .',
+  exec: 'D5 . D5 G4 . A#4 D5 . F5 . . D5 A#4 . D5 . G5 . G5 D#5 . A#4 D5 . F#5 . E5 D5 . A4 F#4 .',
+  outro: 'C5 . . G5 . E5 . B4 C5 . . A5 . G5 E5 . F5 . C5 . . E5 F5 A5 G5 . . D5 . B4 D5 .',
+};
 export const trackNames = Object.keys(TRACKS);
+for (const name of trackNames) {
+  const t = TRACKS[name];
+  t.answer = seq(ANSWERS[name]);
+  t.long = ['boss', 'trade', 'cook', 'drive', 'outro'].includes(name);
+}
 let base = null;
 const clk = () => base === null ? ac.currentTime : base;
 
@@ -961,6 +1162,11 @@ function sequencer(ac, musicBus, verb, track, start) {
   echo.gain.value = .46;
   const bus = { mus, verb: rv, echo: delay, duck: mk(mus) };
   const sp = 15 / track.bpm, t = track;
+  const battle = t === TRACKS.boss, sprint = t === TRACKS.trade || t === TRACKS.cook;
+  const highway = t === TRACKS.drive || t === TRACKS.outro;
+  const march = t === TRACKS.exec, title = t === TRACKS.space;
+  const urgent = battle || sprint || highway || march;
+  const force = urgent ? 1 : title ? .68 : .78;
   let stepI = 0;
   // One musical voice: two detuned oscillators through a moving filter, panned, with reverb and echo sends.
   function voice(f, d, type, vol, { at = 0, cut = 3000, cut2, q = .8, pan = 0, rv = 0, ec = 0, atk = .006, det = 0, out, hold = 0 } = {}) {
@@ -969,44 +1175,166 @@ function sequencer(ac, musicBus, verb, track, start) {
     for (const c of det ? [-det, det] : [0]) { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = c; o.connect(b); o.start(t); o.stop(t + d + .05); }
     b.connect(g); if (p !== g) g.connect(p); p.connect(out || bus.mus); for (const [k, n] of [[rv, bus.verb], [ec, bus.echo]]) if (k) { const s = ac.createGain(); s.gain.value = k; p.connect(s); s.connect(n); }
   }
-  const kick = (at, v = 1) => { tone(165, .2, 'sine', .85 * v, { to: 43, at, bus: bus.mus }); noise(.012, .3 * v, 3000, { at, bus: bus.mus }); const t = at, d = bus.duck.gain; d.cancelScheduledValues(t); d.setValueAtTime(.42, t); d.linearRampToValueAtTime(1, t + .2); };
-  const snare = (at, v = 1, clap) => { noise(.15, .32 * v, 1900, { type: 'highpass', at, bus: bus.mus }); noise(.2, .12 * v, 3200, { type: 'bandpass', at, bus: bus.verb }); tone(205, .09, 'triangle', .28 * v, { to: 140, at, bus: bus.mus }); if (clap) for (const k of [0, .011, .023]) noise(.05, .2 * v, 1500, { type: 'bandpass', q: 1.6, at: at + k, bus: bus.mus }); };
+  // Pitch falls quickly to the drum's fundamental. The low tail stays in
+  // tune while the click and midrange knock cut through gunfire.
+  function kick(at, v = force) {
+    const skin = ac.createOscillator(), env = ac.createGain();
+    skin.frequency.setValueAtTime(184, at);
+    skin.frequency.exponentialRampToValueAtTime(61, at + .024);
+    skin.frequency.exponentialRampToValueAtTime(47, at + .17);
+    env.gain.setValueAtTime(0, at);
+    env.gain.linearRampToValueAtTime(.79 * v, at + .003);
+    env.gain.exponentialRampToValueAtTime(.34 * v, at + .067);
+    env.gain.exponentialRampToValueAtTime(.0001, at + .215);
+    skin.connect(env); env.connect(bus.mus); skin.start(at); skin.stop(at + .22);
+    noise(.022, .37 * v, 3800, { at, atk: .001, bus: bus.mus });
+    tone(246, .072, 'triangle', .26 * v, { to: 102, at, bus: bus.mus });
+    const d = bus.duck.gain;
+    d.cancelScheduledValues(at); d.setValueAtTime(.32, at);
+    d.linearRampToValueAtTime(1, at + Math.min(.17, sp * 1.6));
+  }
+  function snare(at, v = 1, clap) {
+    v *= force;
+    if (battle || march) {
+      tone(168, .28, 'sine', .39 * v, { to: 131, at, bus: bus.mus });
+      noise(.32, .46 * v, 940, { type: 'bandpass', q: 1.4, at: at + .006, bus: bus.mus });
+    }
+    if (t === TRACKS.cook) {
+      // A struck pan on the backbeat.
+      for (const f of [574, 903, 1277]) tone(f, .15, 'sine', .087 * v, { at, pan: .36, bus: bus.mus });
+    }
+    noise(.19, .38 * v, 1750, { type: 'highpass', at, bus: bus.mus });
+    noise(.25, .15 * v, 3200, { type: 'bandpass', at, bus: bus.verb });
+    tone(225, .14, 'triangle', .34 * v, { to: 162, at, bus: bus.mus });
+    if (clap || urgent) for (const k of [0, .012, .026]) {
+      noise(.069, .19 * v, 1550, { type: 'bandpass', q: 1.5, at: at + k, pan: k ? .32 : -.32, bus: bus.mus });
+    }
+  }
+  function tom(at, n, level) {
+    const f = [186, 148, 124, 92][n];
+    tone(f * 1.34, .23, 'sine', level, { at, to: f * .8, pan: .5 - n * .31, bus: bus.mus });
+    noise(.069, level * .6, 1880, { at, bus: bus.mus });
+  }
 
+  // Two independent amp channels. Saturate the root and fifth together
+  // before filtering the pick transient, leaving the sub bass clean.
+  function amp(pan) {
+    const input = ac.createGain(), drive = ac.createWaveShaper(), cab = ac.createBiquadFilter();
+    const level = ac.createGain();
+    input.gain.value = 6;
+    drive.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i - 512) / 134));
+    cab.frequency.value = 2950; cab.Q.value = .56; level.gain.value = .139;
+    input.connect(drive); drive.connect(cab); cab.connect(level);
+    if (ac.createStereoPanner) {
+      const p = ac.createStereoPanner(); p.pan.value = pan; level.connect(p); p.connect(bus.duck);
+    } else level.connect(bus.duck);
+    return input;
+  }
+  const amps = battle ? [amp(-.72), amp(.72)] : null;
+  function powerChord(f, at, ring) {
+    for (let i = 0; i < amps.length; i++) {
+      const pick = at + .009 * i, len = sp * (ring ? 3.3 : 1.36);
+      const opts = { at: pick, hold: len * .46, cut: 2350, cut2: ring ? 1470 : 370, out: amps[i] };
+      const root = f * (i ? 1.004 : .996);
+      voice(root, len, 'sawtooth', .34, opts);
+      voice(root * 1.5, len, 'sawtooth', .25, opts);
+    }
+  }
   return function schedule(until, skipTo = 0) {
     stepI = Math.max(stepI, skipTo);
     while (stepI < until) {
       const nextT = start + stepI * sp;
       const i = stepI, s = i % 32, b16 = i % 16, sec = Math.floor(i / 32) % 4, at = nextT + (i % 2 ? sp * t.sw : 0), hum = .84 + Math.random() * .3; // four passes: plain, arpeggio, full, breakdown into a fill
-      const b = t.bass[i % t.bass.length], l = t.lead[i % t.lead.length], ch = t.ch[s >> 3], brk = sec === 3 && s < 16 && !t.wash;
+      const reprise = t.long && (i & 128) !== 0;
+      const answer = reprise ? sec !== 2 : sec === 2;
+      const b = t.bass[s], l = (answer ? t.answer : t.lead)[s], ch = t.ch[s >> 3];
+      const brk = sec === 3 && s < 8 && !urgent && !t.wash;
       if (b) {
         const accent = s % 4 ? .88 : 1.08, gate = t.bass[(i + 1) % t.bass.length] ? 1.2 : 2.6;
-        voice(b, sp * gate, t.bw, t.bv * accent, { at, cut: brk ? 540 : 1220, cut2: 220, q: 1.2, out: bus.duck });
+        if (urgent) voice(b * 2, sp * 1.35, 'sawtooth', .092 * accent, { at, hold: .045, cut: 1740, cut2: 335, out: bus.duck });
+        voice(b, sp * gate, t.bw, t.bv * accent, { at, hold: sp * .52, cut: brk ? 540 : 1220, cut2: 220, q: 1.2, out: bus.duck });
         tone(b, sp * gate, 'sine', t.bv * .54, { at, bus: bus.mus });
       }
-      if (l) { const d = t.ld || .24, pan = Math.sin(i * .7) * .17; voice(l, d + .08, t.lw, t.lv * hum, { at, cut: 3100 + 350 * sec, cut2: 1200, det: t.ld ? 7 : 3, pan, rv: .22, ec: .3 }); if (sec === 2) voice(l / 2, d + .1, 'triangle', t.lv * .6, { at, cut: 2400, pan: -pan, rv: .2 }); if (sec === 2 && s % 4 === 0) voice(l * 2, d * 1.4, 'sine', t.lv * .3, { at, cut: 9000, pan: -.4, rv: .5, ec: .4 }); }
+      // Open the filters for the response, with a wide double behind the hook.
+      if (l) {
+        const d = t.ld || .24, pan = Math.sin(i * .7) * .16;
+        const hold = urgent ? Math.min(sp * 1.32, d * .48) : d * .18;
+        voice(l, d + .08, t.lw, t.lv * hum, { at, hold, cut: 3400 + 440 * sec, cut2: 1350, det: 6, pan, rv: .18, ec: .21 });
+        if (battle || highway || march) {
+          // Sustain across rests, leaving an articulation before the next note.
+          const line = answer ? t.answer : t.lead;
+          const beats = line[s + 1] ? 1 : line[s + 2] ? 2 : line[s + 3] ? 3 : 4;
+          voice(l, beats * sp + .082, 'sawtooth', march ? .071 : .059,
+            { at: at + .012, hold: beats * sp * .76, atk: .022, det: 13, cut: 2450, cut2: 4600, pan: -.24, rv: .26, ec: .12 });
+        }
+        if (urgent || answer || title) {
+          voice(l / 2, d + .09, urgent ? 'square' : 'triangle', urgent ? .062 : .08,
+            { at: at + .008, hold, cut: 1650, cut2: 730, pan: -pan * 3, rv: .13 });
+        }
+        if (answer && l < 700 && s % 4 === 0) voice(l * 2, d, 'sine', .05, { at, cut: 9000, pan: -.42, rv: .4, ec: .26 });
+      }
+      // Offset the stereo chord attacks so the kick owns the downbeat.
+      const hit = battle ? (reprise ? 'x.x..xx.x.x..x.x' : 'x..x.x..x..x..x.') :
+        march ? 'x.....x.x..x....' : highway ? '..x...x...x...x.' : '';
+      if (battle && hit[b16] === 'x') {
+        const root = mf(ch[0]);
+        powerChord(root > 135 ? root / 2 : root, at, b16 === 0 || b16 === 8);
+      } else if (hit[b16] === 'x') {
+        const len = sp * (march ? 3.4 : highway ? 2.1 : 1.7);
+        for (const side of [-1, 1]) {
+          const f = mf(ch[side === 1 ? 2 : 0]);
+          voice(f, len, 'sawtooth', .075, { at: at + (side === 1 ? .017 : .004),
+            hold: len * .4, cut: 1750, cut2: 630, det: 9, pan: side * .64, out: bus.duck });
+        }
+      }
+      if (highway && !(i % 2)) {
+        // Alternating bright and muted high strings over the octave bass.
+        const note = mf(ch[[0, 2, 3, 1][(i >> 1) % 4]] + 12);
+        voice(note, sp * 2.23, 'sawtooth', .045, { at, hold: .068, cut: 3600, cut2: 810,
+          pan: i % 4 ? .62 : -.62, ec: .29, rv: .16 });
+      }
+      if (t === TRACKS.trade && i % 2 && (s < 24 || reprise)) {
+        const f = mf(ch[[2, 1, 0, 1][(i >> 1) % 4]] + 24);
+        voice(f, sp * .98, 'triangle', .088, { at, cut: 4800, pan: (i % 4 - 2) * .35 });
+      }
+      if (sprint && (i % 4 === 2 || (reprise && i % 4 === 3))) {
+        voice(mf(ch[(i >> 1) % 4] + 12), sp * 1.2, 'square', .046,
+          { at, cut: 3900, cut2: 800, pan: b16 < 8 ? -.52 : .52, ec: .14 });
+      }
+      if (t === TRACKS.doom && sec >= 1 && (b16 === 8 || b16 === 10)) {
+        tom(at, 3, b16 === 8 ? .38 : .26);
+      }
+      if (march && (b16 === 3 || b16 === 10)) tom(at, b16 === 3 ? 2 : 3, .35);
+      if (reprise && battle && b16 % 4 === 2 && t.k[b16] !== 'x') kick(at, .68);
       if (s % 8 === 0) for (const [j, n] of ch.entries()) voice(mf(n), sp * 8.6, t.pw, t.pad * .5, { at, cut: 480 + sec * 160, cut2: 900 + sec * 420, det: 9, pan: (j - 1.5) * .51, rv: .5, atk: sp * 2.2, hold: sp * 6, out: bus.duck });
       if ((sec || t.wash) && i % t.as === 0 && t.arp) { const a = t.ap[Math.floor(i / t.as) % t.ap.length]; voice(mf(ch[a] + 12), .16, t.aw, t.arp * hum, { at, cut: 1500 + 1300 * Math.sin(i * .05) ** 2, pan: i % 4 < 2 ? .5 : -.5, rv: .25, ec: .45 }); }
       if (t.stab && t.stab[b16] === 'x' && sec !== 0) for (const n of ch) voice(mf(n + 12), .11, 'square', .02, { at, cut: 2600, cut2: 700, rv: .3, out: bus.duck });
       if (!brk) { if (t.k[b16] === 'x') kick(at); if (t.s[b16] === 'x') snare(at, 1, t.clap); if (t.h[b16] === 'x') noise(.035, (b16 % 4 ? .078 : .115) * hum, 8200, { type: 'highpass', at, bus: bus.mus }); if (!brk && sec > 0 && t.h && b16 % 4 === 2) noise(.16, .055, 9000, { type: 'highpass', at, bus: bus.mus }); }
       if (t.perc && t.perc[b16] === 'x' && sec !== 0) noise(.028, .06 * hum, 5200, { type: 'bandpass', q: 2.4, at, bus: bus.mus });
-      if (sec === 3 && s >= 26 && t.s && (s % 2 === 0 || s === 31)) snare(at, .3 + (s - 26) * .11); if (sec === 2 && s === 0 && t.k) noise(1.3, .1, 7000, { type: 'highpass', at, bus: bus.mus }); // fill, then a crash
+      if (sec === 3 && s >= 26 && t.s && (s % 2 === 0 || s === 31)) {
+        if (urgent) tom(at, [0, 0, 1, 1, 2, 3][s - 26], .36 + (s - 26) * .038);
+        else snare(at, .3 + (s - 26) * .11);
+      }
+      if (urgent && sec === 3 && s === 24) noise(sp * 8, .14, 1100, { at, to: 8900, atk: sp * 7.6, type: 'bandpass', bus: bus.mus });
+       if (sec === 2 && s === 0 && t.k) noise(1.3, .1, 7000, { type: 'highpass', at, bus: bus.mus }); // fill, then a crash
       if (t.wash && s === 0) noise(sp * 26, .05, 500, { type: 'bandpass', to: 1800, q: .7, atk: sp * 12, at, bus: bus.verb });
       stepI++;
     }
   };
 }
 
-// Render eight bars in small batches off the live audio graph. The last
+// Render the full arrangement in small batches off the live audio graph. The last
 // notes, echoes and room reflections wrap onto beat one without a seam.
 async function renderLoop(track, impulse, cancelled) {
-  const rate = 32000, length = Math.round(rate * 128 * 15 / track.bpm);
+  const steps = track.long ? 256 : 128;
+  const rate = 32000, length = Math.round(rate * steps * 15 / track.bpm);
   const ctx = new OfflineAudioContext(2, length + 4 * rate, rate);
   const room = ctx.createConvolver(), wet = ctx.createGain();
   room.buffer = impulse;
   wet.gain.value = .55;
   room.connect(wet); wet.connect(ctx.destination);
   const schedule = sequencer(ctx, ctx.destination, room, track, 0);
-  for (let i = 8; i <= 128; i += 8) {
+  for (let i = 8; i <= steps; i += 8) {
     await new Promise(resolve => setTimeout(resolve, 0));
     if (cancelled()) return null;
     schedule(i);

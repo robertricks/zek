@@ -1,5 +1,6 @@
 // Emergency landing: Zek Force One bellies into a rice valley, the local garrison needs a tank driver, and the meeting is still on.
-import { THREE, V, G, C, FX, TAU, ease, rand, pick, clamp, lerp, newScene, shot, camTo, orbit, onUpdate, tween, wait, fade, cine, hint, say, reveal, shake, music, sfx, setBloom } from './core.js';
+import { THREE, V, G, C, FX, TAU, ease, rand, pick, clamp, lerp, newScene, shot, camTo, orbit, onEnd, onUpdate, tween, wait, fade, cine, hint, say, reveal, shake, music, sfx, setBloom } from './core.js';
+import { bellySkid } from './audio.js';
 import * as K from './models.js';
 import { skyTex, outdoors } from './scenes1.js';
 import { makeBull, hedgeSuit, makeBattle } from './tank.js';
@@ -8,10 +9,31 @@ const lateLight = 0xffb878, FIELD = { c: [0, 46], r: 50, start: { yaw: 0 } };
 
 // ---------- the valley ----------
 let frondM = null;
-const frond = (len, w, lift, drop, m) => { const n = 9, p = [], uv = [], ix = []; for (let i = 0; i <= n; i++) { const t = i / n, z = len * (t - .12 * t * t), y = lift * t - drop * t * t, q = w * (.35 + .65 * Math.sin(Math.PI * Math.min(1, t * .9 + .1))); for (const k of [-1, 0, 1]) { p.push(k * q, y - Math.abs(k) * q * .38, z); uv.push(.5 + k * .5, t); } } for (let i = 0; i < n; i++) for (let k = 0; k < 2; k++) { const a = i * 3 + k; ix.push(a, a + 3, a + 1, a + 1, a + 3, a + 4); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals(); return new THREE.Mesh(g, m); };
+const frond = (len, w, lift, drop, m, n = 9) => { const p = [], uv = [], ix = []; for (let i = 0; i <= n; i++) { const t = i / n, z = len * (t - .12 * t * t), y = lift * t - drop * t * t, q = w * (.35 + .65 * Math.sin(Math.PI * Math.min(1, t * .9 + .1))); for (const k of [-1, 0, 1]) { p.push(k * q, y - Math.abs(k) * q * .38, z); uv.push(.5 + k * .5, t); } } for (let i = 0; i < n; i++) for (let k = 0; k < 2; k++) { const a = i * 3 + k; ix.push(a, a + 3, a + 1, a + 1, a + 3, a + 4); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals(); return new THREE.Mesh(g, m); };
 const leafMat = () => mat(0xffffff, { side: 2, alphaTest: .45, roughness: .6, map: tex(128, 512, (c, W, H) => { c.clearRect(0, 0, W, H); for (let i = 0; i < 46; i++) { const y = H - 8 - i / 46 * (H - 20); for (const s of [-1, 1]) { c.strokeStyle = pick(['#3f8a34', '#4f9d3a', '#35782f', '#6bb046']); c.lineWidth = rand(8, 11); c.lineCap = 'round'; c.beginPath(); c.moveTo(W / 2, y); c.quadraticCurveTo(W / 2 + s * 34, y - 14, W / 2 + s * 58, y - 6 + rand(-3, 3)); c.stroke(); } } c.fillStyle = '#8fbf5a'; c.fillRect(W / 2 - 4, 0, 8, H); }) });
-function palm(h = 7) { const g = grp(), bx = rand(.5, 1.4), bk = mat(0x8a6f4e, { roughness: 1 }), top = [bx, h, 0]; tube([[0, -.3, 0], [bx * .12, h * .35, 0], [bx * .5, h * .72, 0], top], .17, bk, g, false, 14); for (let i = 1; i < 9; i++) { const t = i / 9, r = M(new THREE.TorusGeometry(.175, .03, 5, 12), bk, bx * t ** 1.9, h * t, 0, g); r.rotation.x = Math.PI / 2; } for (let i = 0; i < 11; i++) { const f = frond(rand(2.9, 3.6), .52, i % 2 ? 1.5 : .55, i % 2 ? 2.6 : 2.5, frondM); f.position.set(...top); f.rotation.y = i / 11 * TAU + rand(-.15, .15); f.castShadow = true; g.add(f); } for (let i = 0; i < 4; i++) sph(.15, mat(0x5b4a26), bx + Math.cos(i * 1.6) * .22, h - .2, Math.sin(i * 1.6) * .22, g); return fuse(g); }
-const bush = () => { const g = grp(); for (let i = 0; i < 12; i++) { const f = frond(rand(1.3, 2.1), .34, rand(1, 1.9), rand(1.2, 1.9), frondM); f.rotation.y = i / 12 * TAU + rand(-.2, .2); f.castShadow = true; g.add(f); } return fuse(g); };
+function palm(h = 7, distant = false) {
+  const g = grp(), bx = rand(.5, 1.4), bark = mat(0x8a6f4e, { roughness: .94 }), top = [bx, h, 0];
+  const spine = [[0, -.3, 0], [bx * .12, h * .35, 0], [bx * .5, h * .72, 0], top];
+  tube(spine, .17, bark, g, false, distant ? 5 : 14);
+  // Keep the curved silhouette and leaf cutouts at the edge of the valley.
+  // Bark and coconut details only resolve on trees in the playable area.
+  if (!distant) {
+    for (let i = 1; i < 9; i++) {
+      const t = i / 9;
+      M(new THREE.TorusGeometry(.175, .03, 5, 12), bark, bx * t ** 1.9, h * t, 0, g).rotation.x = Math.PI / 2;
+    }
+    const shell = mat(0x5b4a26);
+    for (let i = 0; i < 4; i++) {
+      M(new THREE.SphereGeometry(.15, 9, 6), shell, bx + Math.cos(i * 1.6) * .22, h - .2, Math.sin(i * 1.6) * .22, g);
+    }
+  }
+  for (let i = 0; i < 11; i++) {
+    const f = frond(rand(2.9, 3.6), .52, i % 2 ? 1.5 : .55, i % 2 ? 2.6 : 2.5, frondM, distant ? 5 : 9);
+    f.position.set(...top); f.rotation.y = i / 11 * TAU + rand(-.15, .15); f.castShadow = true; g.add(f);
+  }
+  return fuse(g);
+}
+const bush = () => { const g = grp(); for (let i = 0; i < 12; i++) { const f = frond(rand(1.3, 2.1), .34, rand(1, 1.9), rand(1.2, 1.9), frondM, 5); f.rotation.y = i / 12 * TAU + rand(-.2, .2); f.castShadow = true; g.add(f); } return fuse(g); };
 // One model drawn many times in a single go.
 function scatter(s, src, L, shadow = true) { src.updateMatrixWorld(true); const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(); src.traverse(o => { if (!o.isMesh) return; const I = new THREE.InstancedMesh(o.geometry, o.material, L.length); L.forEach(([x, y, z, k, ry, ky = k], i) => { m.compose(V(x, y, z), q.setFromEuler(e.set(0, ry, 0)), V(k, ky, k)).multiply(o.matrixWorld); I.setMatrixAt(i, m); }); I.castShadow = shadow; I.receiveShadow = false; s.add(I); }); }
 function karst(seed) { // limestone tower: sheer grey sides, jungle on every ledge
@@ -24,10 +46,10 @@ function valley(s) {
   frondM = leafMat(); outdoors(s, { grass: 0x465a30, size: 1500 });
   const dirt = tex(1024, 1024, (c, W, H) => { c.clearRect(0, 0, W, H); const g = c.createRadialGradient(512, 512, 120, 512, 512, 505); g.addColorStop(0, 'rgba(98,72,42,.97)'); g.addColorStop(.7, 'rgba(92,70,42,.86)'); g.addColorStop(1, 'rgba(120,110,60,0)'); c.fillStyle = g; c.fillRect(0, 0, W, H); for (let i = 0; i < 2600; i++) { const a = rand(TAU), r = Math.sqrt(rand()) * 470; c.fillStyle = pick(['rgba(40,27,14,.34)', 'rgba(150,120,78,.16)', 'rgba(62,84,38,.3)', 'rgba(20,14,9,.3)']); c.beginPath(); c.ellipse(512 + Math.cos(a) * r, 512 + Math.sin(a) * r, rand(2, 13), rand(2, 7), rand(3), 0, TAU); c.fill(); } }), dp = plane(128, 128, mat(0xffffff, { map: dirt, transparent: true, roughness: 1, depthWrite: false }), 0, .03, 46, s); dp.rotation.x = -Math.PI / 2; dp.castShadow = false;
   // flooded paddies with banks between them, on both sides of the valley
-  const water = mat(0x7fa7a0, { roughness: .08, metalness: .25 }), bank = mat(0x6a7a3a, { roughness: 1 }), rice = [], tuft = grp(); for (let i = 0; i < 7; i++) { const b = M(new THREE.ConeGeometry(.045, .75, 4), mat(0x8fc24a, { side: 2 }), Math.cos(i * .9) * .1, .34, Math.sin(i * .9) * .1, tuft); b.rotation.set(rand(-.35, .35), 0, rand(-.35, .35)); } fuse(tuft);
+  const water = mat(0x7fa7a0, { roughness: .08, metalness: .25 }), bank = mat(0x6a7a3a, { roughness: 1 }), rice = [], tuft = grp(), blade = mat(0x8fc24a, { side: 2 }); for (let i = 0; i < 7; i++) { const b = M(new THREE.ConeGeometry(.045, .75, 3, 1, true), blade, Math.cos(i * .9) * .1, .34, Math.sin(i * .9) * .1, tuft); b.rotation.set(rand(-.35, .35), 0, rand(-.35, .35)); } fuse(tuft);
   for (const k of [-1, 1]) for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) { const x = k * (74 + j * 31), z = -42 + i * 27, w = plane(29, 25, water, x, .05, z, s); w.rotation.x = -Math.PI / 2; w.castShadow = false; box(31, .5, 1.6, bank, x, .12, z + 13.2, s).castShadow = false; box(1.6, .5, 28, bank, x - k * 15.3, .12, z, s).castShadow = false; if (!j) for (let a = 0; a < 13; a++) for (let b = 0; b < 11; b++) rice.push([x - 13 + a * 2.15 + rand(-.2, .2), .05, z - 11 + b * 2.15 + rand(-.2, .2), rand(.9, 1.4), rand(6)]); } scatter(s, tuft, rice, false);
   const spot = (a, r) => [Math.cos(a) * r, 46 + Math.sin(a) * r], far = [[], [], []], low = [[], []]; for (let i = 0; i < 90; i++) { const a = rand(TAU), r = rand(57, 70), [x, z] = spot(a, r); if (z < 4 && Math.abs(x) < 17) continue; far[i % 3].push([x, 0, z, rand(.85, 1.35), rand(TAU)]); } for (let i = 0; i < 60; i++) { const k = pick([-1, 1]); far[i % 3].push([k * rand(19, 58), 0, rand(-190, -10), rand(.9, 1.4), rand(TAU)]); } for (let i = 0; i < 210; i++) { const a = rand(TAU), r = rand(54, 72), [x, z] = spot(a, r); if (z < 6 && Math.abs(x) < 18) continue; low[i % 2].push([x, -.05, z, rand(.8, 1.7), rand(TAU)]); } for (let i = 0; i < 50; i++) low[i % 2].push([pick([-1, 1]) * rand(14, 40), -.05, rand(-120, -6), rand(.8, 1.6), rand(TAU)]);
-  [6.4, 7.6, 8.8].forEach((h, i) => scatter(s, palm(h), far[i])); low.forEach(L => scatter(s, bush(), L)); const KL = [[], [], []]; for (let i = 0; i < 30; i++) { const a = i / 30 * TAU + rand(-.07, .07), r = rand(175, 300), x = Math.cos(a) * r, z = 46 + Math.sin(a) * r; if (z < 0 && Math.abs(x) < 62) continue; const k = rand(19, 40); KL[i % 3].push([x, -3, z, k, rand(TAU), k * rand(.8, 1.45)]); } KL.forEach((L, i) => scatter(s, karst(i * 2.3 + 1), L, false));
+  [6.4, 7.6, 8.8].forEach((h, i) => scatter(s, palm(h, true), far[i])); low.forEach(L => scatter(s, bush(), L)); const KL = [[], [], []]; for (let i = 0; i < 30; i++) { const a = i / 30 * TAU + rand(-.07, .07), r = rand(175, 300), x = Math.cos(a) * r, z = 46 + Math.sin(a) * r; if (z < 0 && Math.abs(x) < 62) continue; const k = rand(19, 40); KL[i % 3].push([x, -3, z, k, rand(TAU), k * rand(.8, 1.45)]); } KL.forEach((L, i) => scatter(s, karst(i * 2.3 + 1), L, false));
   hut(-24, -3, .5, s); hut(25, 0, -.6, s); hut(-33, 9, .9, s);
   // palms standing in the arena can be driven over
   const A = palm(6.6), palms = []; for (const [x, z] of [[-14, 30], [17, 34], [-26, 52], [28, 58], [-9, 74], [12, 80], [-36, 34], [38, 40], [-20, 84], [24, 26], [0, 90], [-30, 68]]) { const o = A.clone(); o.position.set(x, 0, z); o.rotation.y = rand(TAU); o.scale.setScalar(rand(.9, 1.2)); s.add(o); palms.push({ o, x, z, up: true }); }
@@ -47,12 +69,54 @@ function valley(s) {
 export async function landingScene() {
   const s = newScene({ bg: skyTex('#46565f', '#a8957c', '#d98c4a'), fog: [0x9a8468, 70, 380], amb: .5, env: .24, sun: 3, sunPos: [-22, 24, -14], sunColor: lateLight, area: 30, near: .3 }); setBloom(.28, 1); const palms = valley(s), sun = s.userData.sun, J = K.makeJet(); J.gear.visible = false; s.add(J);
   const z = K.makeZek('exec'), suit = hedgeSuit(z), bull = makeBull(), sg = K.makePerson('soldier'), S = [sg, K.makePerson('soldier'), K.makePerson('soldier')]; z.root.visible = false; s.add(z.root); S.forEach(o => { o.root.visible = false; s.add(o.root); }); bull.root.position.set(9.5, 0, 3.5); bull.root.rotation.y = -.35; s.add(bull.root); bull.lid.rotation.x = -1.9; const war = makeBattle(s, bull, { ...FIELD, palms, props: palms.props });
-  const scar = plane(3.4, 1, mat(0x4e3a20, { roughness: 1 }), 0, .035, -60, s); scar.rotation.x = -Math.PI / 2; scar.castShadow = false; scar.visible = false; let burn = 1, slide = 0, follow = null; const eng = V();
-  onUpdate(dt => { J.update(dt); for (const p of [z, ...S]) if (p.root.visible) p.update(dt); suit.update(dt); const f = follow || J.position; sun.target.position.set(f.x, 0, f.z); sun.position.set(f.x - 22, 24, f.z - 14); if (burn) { J.localToWorld(eng.set(-1.72, .7, -5.6)); if (Math.random() < burn) { FX.fire(eng.clone(), 1.1); FX.smoke(eng.clone(), 1.6); } } if (slide) for (let i = 0; i < 3; i++) FX.emit(V(rand(-1.4, 1.4), .2, J.position.z + rand(-7, 3)), { n: 1, color: pick([0x8a6b40, 0xb59a6a, 0x5e7a3a]), speed: 4, up: 3.5, life: 1.1, size: 1.3, grow: 2.2, g: 6, glow: false, alpha: .6 }); });
+  // Expose the churned soil from the point of contact to the belly.
+  // Ragged edges and parallel grooves replace a solid strip of color.
+  const track = tex(128, 1024, c => {
+    for (let row = 0; row < 1024; row++) {
+      const inset = 6 + rand(8) + Math.sin(row * .038) * 4;
+      c.fillStyle = 'rgba(57,35,21,.78)';
+      c.fillRect(inset, row, 128 - inset - rand(5, 15), 1);
+      for (const x of [19, 26, 47, 72, 98, 109]) {
+        c.fillStyle = x % 2 ? 'rgba(21,17,12,.5)' : 'rgba(173,127,73,.5)';
+        c.fillRect(x + rand(-2, 2), row, rand(1, 5), 1);
+      }
+    }
+  });
+  const scar = plane(3.4, 1, mat(0xffffff, { roughness: 1, transparent: true, map: track, depthWrite: false }), 0, .035, -60, s); scar.rotation.x = -Math.PI / 2; scar.castShadow = false; scar.visible = false; let burn = 1, slide = 0, follow = null, dust = 0, flame = 0; const eng = V();
+  onUpdate(dt => { J.update(dt); for (const p of [z, ...S]) if (p.root.visible) p.update(dt); suit.update(dt); const f = follow || J.position; sun.target.position.set(f.x, 0, f.z); sun.position.set(f.x - 22, 24, f.z - 14); if (burn) { J.localToWorld(eng.set(-1.72, .7, -5.6)); flame += dt * burn * 54; while (flame >= 1) { flame--; FX.fire(eng.clone(), 1.1); FX.smoke(eng.clone(), 1.6); } } dust += dt * slide * 174; while (dust >= 1) { dust--; FX.emit(V(rand(-1.4, 1.4), .2, J.position.z + rand(-7, 3)), { n: 1, color: pick([0x8a6b40, 0xb59a6a, 0x5e7a3a]), speed: 4, up: 3.5, life: 1.1, size: 1.3, grow: 2.2, g: 6, glow: false, alpha: .6 }); } });
   // down through the clouds with one engine
-  const fly = k => { J.position.set(Math.sin(k * 7) * 3 * (1 - k), lerp(44, 1.55, 1 - (1 - k) ** 1.7), lerp(-330, -78, k)); J.rotation.set(lerp(.1, -.05, k), 0, Math.sin(k * 11) * .2 * (1 - k)); }; fly(0); music('boss'); cine(true); sfx.jet(); sfx.alarm(); let ride = true; const off = V(-13, 4.5, 17), seen = V(); C.fn = () => { if (!ride) return; C.pos.copy(J.position).add(off); C.look.copy(J.position).add(seen); C.fov = 50; shake(.035); }; fade(0, .5); const drop = tween(7.4, fly, ease.lin); await wait(.5);
-  await say('pilot', 'Mayday! They hit an engine! We are landing right now!', { shout: true }); off.set(11, 3.4, 15); await say('zek', 'Is this Santa Clara?'); await say('pilot', 'Vietnam, sir.'); off.set(3.5, 6.5, -21); seen.set(0, 1, 10); await drop; ride = false; C.fn = null;
-  shot([-9, 1.5, -38], [0, 1.6, -72], 52); sfx.hull(); shake(.4); slide = 1; scar.visible = true; const z0 = -78, z1 = -21; tween(3.3, k => { J.position.set(0, 1.12 + Math.abs(Math.sin(k * 14)) * .22 * (1 - k), lerp(z0, z1, k)); J.rotation.set(0, Math.sin(k * 5) * .07 * (1 - k * .4), Math.sin(k * 17) * .05 * (1 - k)); scar.scale.y = Math.max(.01, J.position.z - z0 + 4); scar.position.z = (z0 + J.position.z) / 2 - 2; if (k < .85) shake(.13 * (1 - k)); }, ease.out); camTo([-9, 1.7, -14], [0, 1.5, -24], 50, 2.9, ease.soft); for (let i = 0; i < 4; i++) { await wait(.42); i % 2 ? sfx.crack() : sfx.hull(); } await wait(1.5); slide = 0; burn = .25; sfx.steam(); await wait(.7);
+  const fly = k => { J.position.set(Math.sin(k * 7) * 3 * (1 - k), 1.12 + (1 - k) * (42.88 - 26 * k), lerp(-330, -78, k)); J.rotation.set(lerp(.1, -.05, k), 0, Math.sin(k * 11) * .2 * (1 - k)); }; fly(0); music('boss'); cine(true); sfx.jet(); sfx.alarm(); let ride = true; const off = V(-13, 4.5, 17), seen = V(); C.fn = () => { if (!ride) return; C.pos.copy(J.position).add(off); C.look.copy(J.position).add(seen); C.fov = 50; shake(.035); }; fade(0, .5); let failing = false; const drop = tween(7.4, k => { fly(k); if (k > .7 && !failing) { failing = true; sfx.turbineFail(); } }, ease.lin); await wait(.5);
+  // Let all three lines finish during the descent even without a click.
+  await say('pilot', 'Mayday! They hit an engine! We are landing right now!', { shout: true, auto: 1.65 });
+  off.set(11, 3.4, 15);
+  await say('zek', 'Is this Santa Clara?', { auto: 1.12 });
+  await say('pilot', 'Vietnam, sir.', { auto: .96 });
+  off.set(3.5, 6.5, -21); seen.set(0, 1, 10); await drop; ride = false; C.fn = null;
+  shot([-9, 1.5, -38], [0, 1.6, -72], 52);
+  const skid = bellySkid(), impacts = [0, .59, .96, 1.18];
+  onEnd(skid.stop);
+  scar.visible = true;
+  const z0 = -78, z1 = -21, duration = 3.3;
+  let contact = -1;
+  camTo([-9, 1.7, -14], [0, 1.5, -24], 50, 2.9, ease.soft);
+  await tween(duration, u => {
+    const t = u * duration, speed = 1 - u;
+    // Constant braking from 34.5 m/s matches the approach at touchdown.
+    const z = lerp(z0, z1, 1 - speed * speed);
+    while (contact + 1 < impacts.length && t >= impacts[contact + 1]) {
+      const force = [1, .67, .45, .27][++contact];
+      sfx.bellyHit(force, contact % 2 ? -.24 : .21); shake(force * .48);
+      FX.emit(V(0, .26, z), { n: Math.ceil(28 * force), color: [0xffcc65, 0xff7b27, 0xfff5b7], speed: 9, up: 3.6, life: .62, g: 12, dir: V(0, 0, -10), size: .18 });
+    }
+    const height = contact < 3 ? 4.905 * (t - impacts[contact]) * (impacts[contact + 1] - t) : 0;
+    J.position.set(0, 1.12 + height, z);
+    J.rotation.set(-.05 * Math.exp(-t * 2) * Math.cos(t * 12), Math.sin(u * 5) * .057, Math.sin(t * 10) * .048 * Math.exp(-t * 1.6));
+    scar.scale.y = z - z0 + 4; scar.position.z = (z0 + z) / 2 - 2;
+    const pressure = 1 - Math.min(.83, height * 2);
+    slide = speed * pressure; skid.set(speed, pressure);
+    if (t > 1.25) shake(.09 * slide);
+  }, ease.lin);
+  skid.stop(); slide = 0; burn = .25; sfx.steam(); await wait(.7);
   await reveal(asChar(J, .4, 4), 'EMERGENCY LANDING', 'Vietnam. Not Santa Clara.', '#ffb43a', { dist: 8, side: -.8, up: .6, ty: .3 });
   // the welcome party
   follow = V(3, 0, 0); z.root.visible = true; z.root.position.set(2, 0, -10.5); z.root.rotation.y = .25; z.pose('stand', true); z.setFace('w'); music('exec'); [[7.4, 3], [9.4, 4.6], [5.6, 5]].forEach(([x, zz], i) => { const o = S[i]; o.root.visible = true; o.root.position.set(x, 0, zz); o.walk = 1.5; o.pose('stand', true); }); const goal = [[3.6, -7.2], [5.5, -6.4], [1.6, -6.2]], from = S.map(o => o.root.position.clone()); shot([-1.6, 1.8, -13.2], [3.2, 1.2, -5], 48); camTo([-.9, 1.7, -12.8], [3.1, 1.2, -6.5], 44, 2.4, ease.soft); await tween(2, k => S.forEach((o, i) => { o.root.position.lerpVectors(from[i], V(goal[i][0], 0, goal[i][1]), k); o.root.rotation.y = Math.atan2(goal[i][0] - from[i].x, goal[i][1] - from[i].z); }), ease.lin); S.forEach(o => { o.walk = 0; o.root.rotation.y = Math.atan2(z.root.position.x - o.root.position.x, z.root.position.z - o.root.position.z); o.setFace('shock'); }); z.root.rotation.y = Math.atan2(sg.root.position.x - z.root.position.x, sg.root.position.z - z.root.position.z);

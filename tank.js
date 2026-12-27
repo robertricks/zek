@@ -25,6 +25,25 @@ const muzzleFlash = () => { const o = new THREE.Sprite(new THREE.SpriteMaterial(
 
 // ---------- ruin ----------
 // Rubble, craters, tread marks and shockwaves. Nothing here is ever cleaned up: the field remembers.
+// Return the first intersection of this frame's shell path with an
+// upright target. Segment fractions keep cover, ground and enemy hits ordered.
+function shellEntry(q, x, z, radius, top) {
+  const a = q.prev, dx = q.p.x - a.x, dz = q.p.z - a.z, dy = q.p.y - a.y;
+  const ox = x - a.x, oz = z - a.z, d2 = dx * dx + dz * dz;
+  const proj = dx * ox + dz * oz, c = ox * ox + oz * oz - radius * radius;
+  if (d2 < 1e-10 && c > 0) return Infinity;
+  const disc = proj * proj - d2 * c;
+  if (disc < 0) return Infinity;
+  const half = Math.sqrt(disc);
+  let entry = d2 < 1e-10 ? 0 : Math.max(0, (proj - half) / d2);
+  const exit = d2 < 1e-10 ? 1 : Math.min(1, (proj + half) / d2);
+  if (a.y + dy * entry > top) {
+    if (dy >= 0) return Infinity;
+    entry = (top - a.y) / dy;
+  }
+  return entry <= exit ? entry : Infinity;
+}
+
 export function makeRuin(p, floor = 0) {
   const N = 300, I = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { roughness: .85 }), N), L = [...Array(N)].map(() => ({ p: V(0, -99, 0), v: V(), e: new THREE.Euler(), w: V(), s: V(.01, .01, .01), on: false })), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), one = V(1, 1, 1), at = V(); let n = 0, live = 0;
   const put = i => I.setMatrixAt(i, m4.compose(L[i].p, q.setFromEuler(L[i].e), L[i].s)); L.forEach((_, i) => { I.setColorAt(i, col.set(0x777777)); put(i); }); I.castShadow = true; I.frustumCulled = false; p.add(I);
@@ -202,7 +221,7 @@ export function makeBear(boss) {
 export function makeBattle(s, bull, field) {
   const all = grp(0, 0, 0, s), proto = makeBear(false), boss = makeBear(true), E = [], N = 12, tmp = V(), dir = V();
   for (let i = 0; i < N; i++) { const ace = i === N - 1, o = ace ? boss : i ? proto.clone() : proto; o.userData = { Y: o.children[1] }; o.visible = false; all.add(o); E.push({ o, Y: o.children[1], ace, st: 'off', hp: 1, max: ace ? 11 : 2, p: V(), v: V(), yaw: 0, ty: 0, a: 0, r: 26, da: .2, ch: 0, t: 0, hurt: 0 }); }
-  const shellG = new THREE.CapsuleGeometry(.14, .5, 4, 12); shellG.rotateX(Math.PI / 2); const orb = (col, k) => { const m = new THREE.Mesh(shellG, glow(col, 7)); m.scale.setScalar(k); m.visible = false; all.add(m); return { o: m, on: false, p: V(), v: V(), t: 0 }; }, MY = [...Array(5)].map(() => orb(0xffd070, 1.5)), TH = [...Array(10)].map(() => orb(0xff3a1a, 2.1));
+  const shellG = new THREE.CapsuleGeometry(.14, .5, 4, 12); shellG.rotateX(Math.PI / 2); const orb = (col, k) => { const m = new THREE.Mesh(shellG, glow(col, 7)); m.scale.setScalar(k); m.visible = false; all.add(m); return { o: m, on: false, p: V(), prev: V(), v: V(), t: 0 }; }, MY = [...Array(5)].map(() => orb(0xffd070, 1.5)), TH = [...Array(10)].map(() => orb(0xff3a1a, 2.1));
   const ruin = makeRuin(all), blaze = makeFire(all), props = field.props || [], burnt = mat(0x14110e, { roughness: 1 }), BC = [0x54606e, 0x2f3741, 0x14151a, 0x9aa7b4], lamp = new THREE.PointLight(0xffa050, 0, 110, 1.2), late = []; all.add(lamp); let hitAll = null, razed = 0, shellT = 2, walk = 0;
   const STUFF = { hut: [0xb08a55, 0x7a5a38, 0xa58a4e, 0x5b4326], tower: [0x7a5a38, 0xa58a4e, 0x5b4326], bags: [0xa8966a, 0x8a7750], crate: [0x5a5b36, 0x7a6a44], hog: [0x5b626c, 0x3a3f47], drum: [0x8a2a1a, 0x33363d, 0x5b626c] };
   // One explosion with everything: flash, two fireballs, sparks, dirt, a column of smoke, a shockwave, a hole and a shove.
@@ -226,9 +245,9 @@ export function makeBattle(s, bull, field) {
       const fx = e.p.x - field.c[0], fz = e.p.z - field.c[1], fd = Math.hypot(fx, fz); if (fd > field.r + 9) { e.p.x = field.c[0] + fx / fd * (field.r + 9); e.p.z = field.c[1] + fz / fd * (field.r + 9); e.da *= -1; }
       if (e.v.lengthSq() > .6) { const w = Math.atan2(e.v.x, e.v.z); e.yaw += Math.atan2(Math.sin(w - e.yaw), Math.cos(w - e.yaw)) * (1 - Math.exp(-3.4 * dt)); } const aim = Math.atan2(pos.x - e.p.x, pos.z - e.p.z); e.ty += Math.atan2(Math.sin(aim - e.ty), Math.cos(aim - e.ty)) * (1 - Math.exp(-5 * dt)); e.o.position.set(e.p.x + rand(-.08, .08) * e.hurt, Math.sin(e.t * 13) * .025, e.p.z + rand(-.08, .08) * e.hurt); e.o.rotation.y = e.yaw; e.Y.rotation.y = e.ty - e.yaw; if (e.v.lengthSq() > 9 && Math.random() < dt * 7) FX.emit(tmp.set(e.p.x, .3, e.p.z).clone(), { n: 1, color: 0xb59a6a, speed: .8, up: .8, life: 1, size: 1, grow: 2, glow: false, alpha: .35 });
     }
-    for (const L of [MY, TH]) for (const q of L) if (q.on) { q.t += dt; q.p.addScaledVector(q.v, dt); q.o.position.copy(q.p); FX.emit(q.p, { n: 1, color: L === MY ? 0xffd9a0 : 0xff6a3a, speed: .3, life: .22, size: .6 }); if (q.t > 3) q.on = q.o.visible = false; }
+    for (const L of [MY, TH]) for (const q of L) if (q.on) { q.t += dt; q.prev.copy(q.p); q.p.addScaledVector(q.v, dt); q.o.position.copy(q.p); FX.emit(q.p, { n: 1, color: L === MY ? 0xffd9a0 : 0xff6a3a, speed: .3, life: .22, size: .6 }); if (q.t > 3) q.on = q.o.visible = false; }
   }; onUpdate(step);
-  const load = (L, from, v) => { const q = L.find(o => !o.on) || L[0]; q.on = q.o.visible = true; q.t = 0; q.p.copy(from); q.v.copy(v); q.o.position.copy(from); q.o.lookAt(tmp.copy(from).add(v)); return q; };
+  const load = (L, from, v) => { const q = L.find(o => !o.on) || L[0]; q.on = q.o.visible = true; q.t = 0; q.prev.copy(from); q.p.copy(from); q.v.copy(v); q.o.position.copy(from); q.o.lookAt(tmp.copy(from).add(v)); return q; };
   const drive = (dt, wx, wz) => { // turn the hull toward where you are pushing, then go
     const m = Math.min(1, Math.hypot(wx, wz)); let turn = 0; if (m > .1) { const want = Math.atan2(wx, wz); let dy = Math.atan2(Math.sin(want - mine.h), Math.cos(want - mine.h)), back = Math.abs(dy) > 2.1; if (back) dy = Math.atan2(Math.sin(dy + Math.PI), Math.cos(dy + Math.PI)); turn = clamp(dy * 5, -2.3, 2.3) * dt; mine.h += turn; mine.v = damp(mine.v, (back ? -9 : 13) * m * Math.max(.25, Math.cos(dy)), 2.6, dt); } else mine.v = damp(mine.v, 0, 3.5, dt);
     pos.x += Math.sin(mine.h) * mine.v * dt; pos.z += Math.cos(mine.h) * mine.v * dt; const fx = pos.x - field.c[0], fz = pos.z - field.c[1], d = Math.hypot(fx, fz); if (d > field.r) { pos.x = field.c[0] + fx / d * field.r; pos.z = field.c[1] + fz / d * field.r; } bull.root.rotation.y = mine.h; bull.root.position.y = Math.sin(G.time * 17) * .012 * Math.min(1, Math.abs(mine.v) / 5); bull.roll(mine.v * dt - turn * 1.6, mine.v * dt + turn * 1.6);
@@ -255,11 +274,25 @@ export function makeBattle(s, bull, field) {
       const bs = bull.Y.getWorldPosition(V()), ax = aim.x - bs.x, az = aim.z - bs.z, want = Math.atan2(ax, az) - mine.h; bull.yaw += Math.atan2(Math.sin(want - bull.yaw), Math.cos(want - bull.yaw)) * (1 - Math.exp(-13 * dt)); bull.pitch = damp(bull.pitch, clamp(Math.atan2(aim.y - bs.y - .5, Math.hypot(ax, az)), -.14, .35), 13, dt); cool = Math.max(0, cool - dt); mark = Math.max(0, mark - dt * 4); safe = Math.max(0, safe - dt); hurt = Math.max(0, hurt - dt * 2);
       if (down && !cool && !over) { cool = .62; const m = bull.muzzle(); dir.copy(aim).sub(m).normalize(); load(MY, m, dir.clone().multiplyScalar(92)); bull.fire(); sfx.cannon(); shake(.27); mine.v -= 1.6 * Math.cos(bull.yaw); FX.emit(m, { n: 1, color: 0xffe0a8, speed: 0, life: .1, size: 8, grow: 1.4 }); FX.emit(m, { n: 12, color: [0xd8cfbd, 0x9a9184], speed: 5, life: .9, size: 1.1, grow: 2.4, glow: false, alpha: .45, dir: dir.clone().multiplyScalar(7) }); FX.emit(V(pos.x, .2, pos.z), { n: 22, color: [0x8a7048, 0x5f4a2c], speed: 11, life: .9, size: 1.5, grow: 2.2, glow: false, alpha: .45, spread: 2.4 }); }
       if (!over && (shellT -= dt) <= 0) { shellT = rand(1.7, 3.4); barrage(); } if (Math.random() < dt * 26) FX.emit(V(cam.position.x + rand(-16, 16), rand(.5, 9), cam.position.z + rand(-16, 16)).addScaledVector(fwd, 14), { n: 1, color: pick([0xff7a2a, 0xffb04a, 0x8a8078]), speed: .7, up: .8, life: 2.2, size: .13, grow: .6 });
-      for (const q of MY) if (q.on) { let h = null; for (const e of E) if (e.st === 'fly') { const b = q.p, L = 92 * dt; const vx = q.v.x / 92, vz = q.v.z / 92, ox = e.p.x - b.x, oz = e.p.z - b.z, t = clamp(ox * vx + oz * vz, -L, 0), R = e.ace ? 3.9 : 2.5; if ((ox - vx * t) ** 2 + (oz - vz * t) ** 2 < R * R && b.y < (e.ace ? 6.5 : 4)) { h = e; break; } } let wall = null; if (!h) for (const o of props) if (o.up && q.p.y < (o.kind === 'hut' || o.kind === 'tower' ? 5 : 1.8) && Math.hypot(o.x - q.p.x, o.z - q.p.z) < o.r + .9) { wall = o; break; } if (wall) { q.on = q.o.visible = false; smash(wall, q.v.x / 92, q.v.z / 92); if (wall.kind !== 'drum') big(q.p, .8, STUFF[wall.kind]); for (const e of foes()) if (e.p.distanceTo(q.p) < 5) hitBear(e, 1); continue; } if (h || q.p.y < .15) { q.on = q.o.visible = false; if (h) { FX.emit(q.p, { n: 14, color: [0xfff2c0, 0xffb03a, 0xff6a1f], speed: 13, life: .45, size: .6, g: 9 }); FX.emit(q.p, { n: 5, color: 0x3a332c, speed: 3, life: 1, size: 1.4, grow: 2, glow: false, alpha: .5 }); hitBear(h, 1); } else { big(q.p, .75, [0x4a3520, 0x6b5130], true); sfx.dirt(pan(q.p)); sfx.bigBlast(.7, pan(q.p), q.p.distanceTo(cam.position)); for (const e of foes()) if (e.p.distanceTo(q.p) < 4.2) { hitBear(e, .5); } } } }
+      for (const q of MY) if (q.on) {
+        let h = null, wall = null;
+        const ground = q.p.y < .15;
+        let first = ground ? clamp((q.prev.y - .15) / Math.max(1e-8, q.prev.y - q.p.y), 0, 1) : Infinity;
+        for (const e of E) if (e.st === 'fly') {
+          const t = shellEntry(q, e.p.x, e.p.z, e.ace ? 3.9 : 2.5, e.ace ? 6.5 : 4);
+          if (t < first) { first = t; h = e; }
+        }
+        for (const o of props) if (o.up) {
+          const t = shellEntry(q, o.x, o.z, o.r + .9, o.kind === 'hut' || o.kind === 'tower' ? 5 : 1.8);
+          if (t < first) { first = t; h = null; wall = o; }
+        }
+        if (first === Infinity) continue;
+        q.p.lerpVectors(q.prev, q.p, first);
+        if (wall) { q.on = q.o.visible = false; smash(wall, q.v.x / 92, q.v.z / 92); if (wall.kind !== 'drum') big(q.p, .8, STUFF[wall.kind]); for (const e of foes()) if (e.p.distanceTo(q.p) < 5) hitBear(e, 1); continue; } if (h || ground) { q.on = q.o.visible = false; if (h) { FX.emit(q.p, { n: 14, color: [0xfff2c0, 0xffb03a, 0xff6a1f], speed: 13, life: .45, size: .6, g: 9 }); FX.emit(q.p, { n: 5, color: 0x3a332c, speed: 3, life: 1, size: 1.4, grow: 2, glow: false, alpha: .5 }); hitBear(h, 1); } else { big(q.p, .75, [0x4a3520, 0x6b5130], true); sfx.dirt(pan(q.p)); sfx.bigBlast(.7, pan(q.p), q.p.distanceTo(cam.position)); for (const e of foes()) if (e.p.distanceTo(q.p) < 4.2) { hitBear(e, .5); } } } }
       if (!over) atk -= dt; if (atk <= 0) { const L = foes().filter(e => e.ch <= 0 && e.p.distanceTo(pos) < 60); if (L.length) { pick(L).ch = 1.05; sfx.lock(); } atk = rand(1.2, 2) - wave * .22; }
       for (const e of E) if (e.st === 'fly') { if (e.ch > 0 && (e.ch -= dt) <= 0) { const m = V(e.p.x + Math.sin(e.ty) * 3 * e.o.scale.x, 1.85 * e.o.scale.x, e.p.z + Math.cos(e.ty) * 3 * e.o.scale.x); for (const off of e.ace ? [-.16, 0, .16] : [0]) { const d = Math.hypot(pos.x - m.x, pos.z - m.z), a = Math.atan2(pos.x - m.x, pos.z - m.z) + off + rand(-.03, .03); load(TH, m, V(Math.sin(a) * 25, (1.6 - m.y) / Math.max(.3, d / 25), Math.cos(a) * 25)); } FX.emit(m, { n: 12, color: [0xffd9a0, 0xff6a2a], speed: 5, life: .3, size: 1 }); sfx.farBlast(pan(m)); }
         const d = e.p.distanceTo(pos), lim = e.ace ? 6 : 4.4; if (d < lim) { const nx2 = (e.p.x - pos.x) / (d || 1), nz2 = (e.p.z - pos.z) / (d || 1); e.p.x = pos.x + nx2 * lim; e.p.z = pos.z + nz2 * lim; if (Math.abs(mine.v) > 7 && e.t - (e.ram || -9) > 1) { e.ram = e.t; e.v.set(nx2 * 16, 0, nz2 * 16); mine.v *= .4; shake(.3); sfx.hull(); hitBear(e, 2); if (e.hp > 0 || !e.ace) yell('HORNED', '#ffcf4a'); } } }
-      for (const q of TH) if (q.on) { const d = Math.hypot(q.p.x - pos.x, q.p.z - pos.z); if (d < 2.7 && !over) { q.on = q.o.visible = false; big(q.p, .7, [0x7c1f22, 0x4a3520], true); if (safe) continue; hp -= 13; hurt = 1; sfx.hull(); shake(.36); if (hp <= 0) { hp = 100; bail++; safe = 2.5; yell('BAILED OUT', '#5fe0ff'); sfx.cash(); } } else if (q.p.y < .2) { q.on = q.o.visible = false; big(q.p, .5, [0x4a3520, 0x6b5130], true); sfx.dirt(pan(q.p)); } }
+      for (const q of TH) if (q.on) { const impact = shellEntry(q, pos.x, pos.z, 2.7, Infinity); if (impact <= 1 && !over) { q.p.lerpVectors(q.prev, q.p, impact); q.on = q.o.visible = false; big(q.p, .7, [0x7c1f22, 0x4a3520], true); if (safe) continue; hp -= 13; hurt = 1; sfx.hull(); shake(.36); if (hp <= 0) { hp = 100; bail++; safe = 2.5; yell('BAILED OUT', '#5fe0ff'); sfx.cash(); } } else if (q.p.y < .2) { q.on = q.o.visible = false; big(q.p, .5, [0x4a3520, 0x6b5130], true); sfx.dirt(pan(q.p)); } }
       const bar = bx.querySelector('i'); bar.style.width = hp + '%'; bar.style.background = safe ? '#5fe0ff' : hp < 40 ? '#ff4b3a' : ''; if (!over && !foes().length) next(); if (over && (over -= dt) <= 0) { done({ k, bail, razed, trees: field.palms.filter(q => !q.up).length }); return; }
       // brackets, arrows to whoever is behind you, and the gunsight with its reload ring
       const W = innerWidth, H = innerHeight; if (hud.width !== W || hud.height !== H) { hud.width = W; hud.height = H; } c.clearRect(0, 0, W, H); if (hurt) { const g = c.createRadialGradient(W / 2, H / 2, H * .3, W / 2, H / 2, Math.max(W, H) * .7); g.addColorStop(0, 'rgba(255,30,10,0)'); g.addColorStop(1, `rgba(255,30,10,${hurt * .6})`); c.fillStyle = g; c.fillRect(0, 0, W, H); } c.lineCap = 'round'; const blink = G.time % .24 < .14;
