@@ -41,6 +41,28 @@ export function ping(sr, skip) {
   }
   return fade(a, sr, 25);
 }
+// A round flattening against a thick, backed plate. A short pressure
+// pulse travels through the frame, followed by grit and a loose fastener.
+// Bake the layers here so each contact uses just one playback voice.
+export function armor(sr) {
+  const a = new Float32Array(Math.round(.26 * sr));
+  const mass = rr(.9, 1.1), lag = rr(.021, .042), seam = rr(.007, .017);
+  const body = svf(.78), crush = svf(.96), grit = svf(1.21);
+  const weight = cf(240 * mass, sr), bite = cf(rr(660, 1000), sr), edge = cf(rr(1710, 2360), sr);
+  let phase = 0;
+  for (let i = 0; i < a.length; i++) {
+    const t = i / sr, w = nz();
+    phase += W2 * mass * (86 + 162 * exp(-t / .008)) / sr;
+    const steel = body(w, weight)[1], crunch = crush(w, bite)[1], chips = grit(w, edge)[1];
+    const shock = (sin(phase) + .42 * sin(phase * 1.89)) * exp(-t / .044);
+    let x = 1.28 * shock + 2.35 * steel * exp(-t / .056);
+    x += (1.56 * crunch + .83 * chips + .39 * w) * exp(-t / .007);
+    if (t > seam) x += (.95 * crunch + .46 * chips) * exp(-(t - seam) / .017);
+    if (t > lag) x += (1.53 * steel + .58 * crunch) * exp(-(t - lag) / .024);
+    a[i] = tanh(1.57 * x) * min(1, t / .00065);
+  }
+  return fade(a, sr, 36);
+}
 // Something big blowing up: the snap, a punch you feel, a fireball that rolls out and darkens, echoes off the ground, falling scrap. Two channels.
 export function blast(sr, len = 3.2) {
   const n = sr * len | 0, mono = new Float32Array(n), scrap = [...Array(16)].map(() => ({ at: rr(.22, 2), f: rr(475, 2400), d: rr(.012, .053), v: rr(.066, .18), p: random() })), t2 = rr(.085, .13), body = svf(.9), low = svf(1.2), mid = svf(.7); let ph = 0, p2 = 0, sw = 1, sg = 1;

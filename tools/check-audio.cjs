@@ -84,7 +84,7 @@ async function check() {
     const stress = await page.evaluate(async () => {
       for (let frame = 0; frame < 50; frame++) {
         for (let i = 0; i < 3; i++) {
-          a.sfx.blast(1.4, .3); a.sfx.bigBlast(1.3, -.3); a.sfx.ping(); a.sfx.dirt();
+          a.sfx.blast(1.4, .3); a.sfx.bigBlast(1.3, -.3); a.sfx.ping(); a.sfx.dirt(); a.sfx.armorHit(.3);
           if (frame % 4 === 0) a.sfx.crumble();
         }
         await new Promise(r => setTimeout(r, 40));
@@ -187,6 +187,7 @@ async function check() {
         skid: () => a.bellySkid().set(.83, 1),
         gunMotor: () => a.gunMotor().set(.9, true),
         tankMotor: () => a.tankMotor().set(.7),
+        turbineHit: () => a.sfx.armorHit(-.35, true),
         dartMiss: () => a.sfx.dartHit(0),
         dartBull: () => a.sfx.dartHit(50, true)
       };

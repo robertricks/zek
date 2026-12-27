@@ -276,11 +276,28 @@ body:has(.phone) #net,body:has(canvas.panel) #net{opacity:0}
 #menu #docAudio:checked ~ *{color:var(--green);border-color:currentColor}
 #menu #docAudio:focus-visible{outline:2px solid white;outline-offset:4px}
 
-.combat .form{font:bold 13px system-ui;letter-spacing:.09em;color:#ffbd78}
-.combat .telegraph{height:4px;background:#ffffff1a;margin:8px 0;border-radius:4px;overflow:hidden}
-.combat .telegraph i{display:block;height:100%;transform-origin:left}
-.combat .counter{font:700 13px system-ui;letter-spacing:.06em;color:#67e8ff}
-.combat .counter.now{background:#57f1fd;color:#09152a;padding:5px}
+/* The flight instruments stay out of the firing lane at any desktop zoom. */
+.flight-hud{
+  position:absolute;top:41px;left:18px;width:clamp(176px,21vw,208px);padding:9px 11px;
+  background:linear-gradient(105deg,#081325ed,#09172bc9);border:1px solid #bfdcff38;
+  border-radius:6px;font:600 13px/1.25 system-ui;font-variant-numeric:tabular-nums;
+  box-shadow:0 3px 12px #00132d21;
+}
+.flight-hud .readout,.flight-hud .counter,.flight-hud #pc{
+  display:flex;justify-content:space-between;font-size:11px;line-height:15px;
+  font-weight:750;text-transform:uppercase;letter-spacing:.055em;color:#8affa9
+}
+.flight-hud .enemy{color:#ffad79}
+.flight-hud .gauge,.flight-hud .telegraph{height:5px;margin:3px 0 7px;background:#ffffff24;overflow:hidden;border-radius:1px}
+.flight-hud .gauge{color:#5df498;mask-image:repeating-linear-gradient(90deg,black 0 calc(10% - 1px),transparent calc(10% - 1px) 10%)}
+.flight-hud .gauge.enemy{color:#ff8548}
+.flight-hud .gauge.critical:not(.enemy){color:#ff4b3a}
+.flight-hud i{display:block;transform-origin:left;height:100%;background:currentColor}
+.flight-hud .telegraph{height:3px;margin:5px 0}
+.flight-hud .counter{align-items:center;min-height:18px;color:#74efff;letter-spacing:.025em}
+.flight-hud .counter.now{background:#6df1ff;color:#08172c;justify-content:center;border-radius:2px}
+.flight-hud #pc{font-size:12px;text-transform:none;letter-spacing:0;color:#bad1ed}
+.flight-hud ~ .pop{left:18px;transform:none}
 
 @media (min-width:960px) and (min-height:640px){
   #menu .chapters{grid-template-columns:repeat(6,minmax(0,1fr))}

@@ -320,17 +320,24 @@ export async function reveal(ch, name, sub, color = '#2fbf6b', { dist = 2.1, sid
 }
 
 // ---------- minigame shell ----------
-export function minigame({ title, how, art, fallback = {} }, setup) {
+export function minigame({ title, how, art, fallback = {}, immediate = false }, setup) {
   cine(false); hint('');
   return new Promise(res => {
     const parent = scope, mg = new Scope(); mg.mg = true; children.push(mg);
-    const r = mg.ui(`<div class="sheet"><h3>${title}</h3><div class="art">${ART[art]()}</div><p>${how}</p><button class="btn">Go</button></div>`, 'ready');
-    let started = false;
     const finish = v => {
       if (mg.dead) return; mg.dispose(); children = children.filter(c => c !== mg); G.mgDone = null; $('#btnSkip').hidden = true; hint('');
       G.ts = 1; if (parent === scope) res(v ?? fallback);
     };
     G.mgDone = finish; $('#btnSkip').hidden = false;
+    // A continuation shares the same skip and cleanup lifecycle without
+    // another ready screen, start sound or keyboard listener.
+    if (immediate) {
+      G.mgStart = null;
+      setup(mg, finish);
+      return;
+    }
+    const r = mg.ui(`<div class="sheet"><h3>${title}</h3><div class="art">${ART[art]()}</div><p>${how}</p><button class="btn">Go</button></div>`, 'ready');
+    let started = false;
     const go = () => { if (started) return; started = true; sfx.go(); r.remove(); setup(mg, finish); };
     G.mgStart = go; r.querySelector('button').onclick = go;
     mg.listen(window, 'keydown', e => { if (!started && (e.code === 'Enter' || e.code === 'Space')) { e.preventDefault(); go(); } });

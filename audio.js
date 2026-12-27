@@ -103,7 +103,7 @@ export async function bounce(fn, sec = 3) {
 }
 // Keep transient load bounded. Retire the oldest tail in the same family
 // first, leaving dedicated space for new impacts, gunfire and the score.
-const voiceLimits = { shot: 6, thud: 6, ping: 6, blast: 4, tail: 4, quake: 2, cannon: 2, hull: 2, synth: 48 };
+const voiceLimits = { shot: 6, thud: 6, ping: 6, armor: 5, blast: 4, tail: 4, quake: 2, cannon: 2, hull: 2, synth: 48 };
 const voices = new Map();
 function limitVoice(family, source, gain) {
   if (source.context.startRendering) return;
@@ -154,7 +154,7 @@ function noise(d = .2, vol = .3, f = 1200, { type = 'lowpass', to, at = 0, bus, 
 // Gunfire has its own path: a fast limiter straight to the output, so it stays loud and rough without clipping.
 // Keep the buffers across scene changes. Never block input waiting for a whole kit.
 const shotCount = 7;
-let kit = null; const takes = {}, WANT = [['shot', shotCount], ['ping', 8], ['thud', 3], ['tail', 1], ['hull', 1], ['cannon', 2], ['blast', 4], ['quake', 2]];
+let kit = null; const takes = {}, WANT = [['shot', shotCount], ['ping', 8], ['thud', 3], ['armor', 6], ['tail', 1], ['hull', 1], ['cannon', 2], ['blast', 4], ['quake', 2]];
 for (const [name] of WANT) takes[name] = [];
 function storeTake({ name, channels, rate }) {
   const b = new AudioBuffer({ numberOfChannels: channels.length, length: channels[0].length, sampleRate: rate });
@@ -883,6 +883,17 @@ export const sfx = {
     tone(466, .474, 'triangle', .144, { at: .046, to: 115, atk: .032 });
     tone(646, .109, 'triangle', .195, { at: .225, to: 533 });
   },
+  armorHit: (pan = 0, exposed = false) => {
+    // The reactor housing and turbines transmit more low-end vibration.
+    clip('armor', exposed ? .35 : .29, { rate: exposed ? .85 : 1, vary: .09, pan, wet: .13 });
+  },
+  plateBreak: (pan = 0) => {
+    // Stagger the fastener failure, tearing seam and panel hitting the frame.
+    clip('armor', .44, { rate: .7, pan, wet: .26 });
+    noise(.24, .44, 1520, { type: 'bandpass', q: .78, to: 340, pan, at: .012, atk: .036 });
+    clip('thud', .32, { rate: .84, low: true, at: .026 });
+    clip('armor', .28, { rate: .57, pan: pan * .5, at: .094, wet: .32 });
+  },
   ping: (pan = 0) => {
     tone(1660 + Math.random() * 539, .101, 'sine', .097, { pan, at: .006, to: 885 });
     return clip('ping', .95, { rate: 1.14, vary: .09, pan, wet: .087 });
@@ -1165,7 +1176,7 @@ const DUCK = { dartHit: .105, bellyHit: .58, slam: .5, boom: .9, blast: .7, farB
 // Coalesce those calls before allocating nodes or restarting music ducking.
 const spacing = {
   blast: .075, bigBlast: .09, farBlast: .12, quake: .15, crumble: .18,
-  crack: .08, dirt: .065, hull: .12, ping: .032, tear: .05, thwack: .04, breakup: .09,
+  armorHit: .035, plateBreak: .09, crack: .08, dirt: .065, hull: .12, ping: .032, tear: .05, thwack: .04, breakup: .09,
   boom: .075, gatTail: .08
 };
 const lastCue = new Map();

@@ -14,12 +14,21 @@ async function test() {
       await page.goto(url.href);
       await page.waitForFunction(() => !document.querySelector('#boot') || document.querySelector('#boot.ready'));
       if (await page.locator('#boot.ready').count()) await page.click('#boot');
-      await page.getByRole('heading', { name:'HEADWINDS' }).waitFor();
-      await page.evaluate(() => { window.__G.manual = true; });
-      await page.getByRole('button', { name:'Go', exact:true }).click();
+      await page.waitForFunction(() => {
+        if (!window.__G.scene?.userData.dog?.battle && !document.querySelector('.ready')) return false;
+        window.__G.manual = true;
+        return true;
+      });
+      assert.equal(await page.locator('.ready').count(), 0, 'Boss practice starts without a card');
       await page.waitForFunction(async () => (await import('./audio.js')).probe().recording === 'docheadwinds');
     }
     await start();
+    // Desktop zoom can put the viewport below the old 960px CSS breakpoint.
+    for (const [width,height] of [[827,626],[1280,720]]) {
+      await page.setViewportSize({width,height});
+      const bounds=await page.locator('.flight-hud').boundingBox();
+      assert.ok(bounds && bounds.x+bounds.width<width*.26 && bounds.height<145, 'HUD covers firing lane');
+    }
     const motion=await page.evaluate(async () => {
       const { G, C, step, toScreen } = await import('./core.js');
       const { battle:b, RK, E } = G.scene.userData.dog;
@@ -70,6 +79,14 @@ async function test() {
       const { G, C, step, draw, toScreen } = await import('./core.js');
       const { battle:b, E:targets, RK, armor } = G.scene.userData.dog;
       const events = new Set();
+      const { sfx } = await import('./audio.js');
+      for (const key of ['armorHit','plateBreak','ping']) {
+        const play=sfx[key];
+        sfx[key]=(...args)=>{
+          if (b.two && b.act==='open' && !RK.some(r=>r.on)) events.add(key);
+          return play(...args);
+        };
+      }
       const original = [];
       armor[1].traverse(o=>{
         if(o.isMesh) original.push([o.geometry.attributes.position,o.geometry.attributes.position.array.slice()]);
@@ -140,6 +157,8 @@ async function test() {
     for (const key of ['patrol','bank','track','crossfire','disarm','dodge','transform','dent','shear','perfect','left coil','right coil','punch','follow-up','counter','beam','salvo','down']) {
       assert.ok(result.events.includes(key), key);
     }
+    assert.ok(result.events.includes('armorHit') && result.events.includes('plateBreak'));
+    assert.ok(!result.events.includes('ping'), 'No ricochet on direct mech hits');
     assert.equal(result.plates,4);
     assert.ok(result.gone);
     assert.ok(result.returned && result.transformed && result.finished);
