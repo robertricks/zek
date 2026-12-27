@@ -1,5 +1,4 @@
-// The original score: twelve tracks played live from these charts, note by note. No audio files.
-// audio.js picks between this and the recorded arrangements in score/ with ORIGINAL_SCORE.
+// Shared charts and instruments for the original loops and live fallback.
 const N = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 }, mf = m => 440 * Math.pow(2, (m - 69) / 12);
 const hz = s => mf(N[s.slice(0, -1)] + (+s.slice(-1) + 1) * 12);
 const seq = s => s.trim().split(/\s+/).map(x => x === '.' ? null : hz(x));
@@ -23,43 +22,53 @@ const TRACKS = {
 // Later scenes ask for songs of their own; here they get the track they had before.
 const SAME = { manor: 'chill', office: 'chill', ben: 'bar', rage: 'boss', flight: 'boss', landing: 'boss', board: 'exec' };
 
-// level: how loud the whole score sits on the music bus
-export function originalScore(ac, { musicBus, verb, noiseBuf, level = 1 }) {
+export { TRACKS as originalTracks };
+export function originalName(name) {
+  const key = SAME[name] || name;
+  return Object.hasOwn(TRACKS, key) ? key : null;
+}
+
+// A separate graph per play lets the mixer retire every scheduled voice on a cut.
+export function originalScore(ac, { musicBus, verb, noiseBuf, level = 1 }, t, start) {
+  const active = new Map();
+  function end(source, time) {
+    source.stop(time);
+    if (ac.startRendering) return; // Offline renders run to completion.
+    active.set(source, time);
+    source.onended = () => active.delete(source);
+  }
   const gain = (v, ...to) => { const g = ac.createGain(); g.gain.value = v; to.forEach(n => g.connect(n)); return g; }, dry = gain(level, musicBus), room = gain(level, verb);
   // tempo echo, darker on every repeat
-  const echo = ac.createDelay(1), fb = gain(.38, echo), lp = ac.createBiquadFilter(); echo.delayTime.value = .3; lp.type = 'lowpass'; lp.frequency.value = 2400; echo.connect(lp); lp.connect(fb); lp.connect(gain(.5, dry, room));
+  const echo = ac.createDelay(1), fb = gain(.38, echo), lp = ac.createBiquadFilter(); echo.delayTime.value = Math.min(.95, 45 / t.bpm); lp.type = 'lowpass'; lp.frequency.value = 2400; echo.connect(lp); lp.connect(fb); lp.connect(gain(.5, dry, room));
   function tone(f, d = .1, type = 'square', vol = .3, { to, at = 0, bus, atk = .004 } = {}) {
-    if (!ac) return; const t = clk() + at, o = ac.createOscillator(), g = ac.createGain();
+    const t = start + at, o = ac.createOscillator(), g = ac.createGain();
     o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + d);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + atk); g.gain.exponentialRampToValueAtTime(.0008, t + d);
-    o.connect(g); g.connect(bus); o.start(t); o.stop(t + d + .03);
+    o.connect(g); g.connect(bus); o.start(t); end(o, t + d + .03);
   }
   function noise(d = .2, vol = .3, f = 1200, { type = 'lowpass', to, at = 0, bus, q = 1, atk = .004 } = {}) {
-    if (!ac) return; const t = clk() + at, s = ac.createBufferSource(), g = ac.createGain(), b = ac.createBiquadFilter();
+    const t = start + at, s = ac.createBufferSource(), g = ac.createGain(), b = ac.createBiquadFilter();
     s.buffer = noiseBuf; s.loop = true; b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, t); if (to) b.frequency.exponentialRampToValueAtTime(to, t + d);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + atk); g.gain.exponentialRampToValueAtTime(.0008, t + d);
-    s.connect(b); b.connect(g); g.connect(bus); s.start(t, Math.random() * .5); s.stop(t + d + .03);
+    s.connect(b); b.connect(g); g.connect(bus); s.start(t, Math.random() * .5); end(s, t + d + .03);
   }
   // One musical voice: two detuned oscillators through a moving filter, panned, with reverb and echo sends.
   function voice(f, d, type, vol, { at = 0, cut = 3000, cut2, q = .8, pan = 0, rv = 0, ec = 0, atk = .006, det = 0, out, hold = 0 } = {}) {
-    const t = clk() + at, g = ac.createGain(), b = ac.createBiquadFilter(), p = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain(); b.type = 'lowpass'; b.Q.value = q; b.frequency.setValueAtTime(cut, t); if (cut2) b.frequency.exponentialRampToValueAtTime(cut2, t + d); if (p.pan) p.pan.value = pan;
+    const t = start + at, g = ac.createGain(), b = ac.createBiquadFilter(), p = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain(); b.type = 'lowpass'; b.Q.value = q; b.frequency.setValueAtTime(cut, t); if (cut2) b.frequency.exponentialRampToValueAtTime(cut2, t + d); if (p.pan) p.pan.value = pan;
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + atk); if (hold) g.gain.setValueAtTime(vol, t + hold); g.gain.exponentialRampToValueAtTime(.0006, t + d);
-    for (const c of det ? [-det, det] : [0]) { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = c; o.connect(b); o.start(t); o.stop(t + d + .05); }
+    for (const c of det ? [-det, det] : [0]) { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = c; o.connect(b); o.start(t); end(o, t + d + .05); }
     b.connect(g); g.connect(p); p.connect(out || bus.mus); for (const [k, n] of [[rv, bus.verb], [ec, bus.echo]]) if (k) { const s = ac.createGain(); s.gain.value = k; p.connect(s); s.connect(n); }
   }
-  const kick = (at, v = 1) => { tone(165, .2, 'sine', .85 * v, { to: 43, at, bus: bus.mus }); noise(.012, .3 * v, 3000, { at, bus: bus.mus }); const t = clk() + at, d = bus.duck.gain; d.cancelScheduledValues(t); d.setValueAtTime(.42, t); d.linearRampToValueAtTime(1, t + .2); };
+  const kick = (at, v = 1) => { tone(165, .2, 'sine', .85 * v, { to: 43, at, bus: bus.mus }); noise(.012, .3 * v, 3000, { at, bus: bus.mus }); const t = start + at, d = bus.duck.gain; d.cancelScheduledValues(t); d.setValueAtTime(.42, t); d.linearRampToValueAtTime(1, t + .2); };
   const snare = (at, v = 1, clap) => { noise(.15, .32 * v, 1900, { type: 'highpass', at, bus: bus.mus }); noise(.2, .12 * v, 3200, { type: 'bandpass', at, bus: bus.verb }); tone(205, .09, 'triangle', .28 * v, { to: 140, at, bus: bus.mus }); if (clap) for (const k of [0, .011, .023]) noise(.05, .2 * v, 1500, { type: 'bandpass', q: 1.6, at: at + k, bus: bus.mus }); };
-  // Notes are queued AHEAD seconds early, so music keeps playing while a new scene is being built. Each track plays through its own
-  // bus and sends; changing track fades that bus out, which also silences whatever it still had queued.
-  const AHEAD = 6; let cur = null, stepI = 0, nextT = 0, bus = null, base = null; const clk = () => base === null ? ac.currentTime : base;
-  const drop = () => { if (!bus) return; const o = bus, t = ac.currentTime; bus = null; for (const g of o.all) { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(1, t); g.gain.linearRampToValueAtTime(0, t + .25); } setTimeout(() => o.all.forEach(g => g.disconnect()), 400); };
-  const openBus = () => { const mk = to => { const g = ac.createGain(); g.connect(to); return g; }, mus = mk(dry), rv = mk(room), ec = mk(echo); bus = { mus, verb: rv, echo: ec, duck: mk(mus), all: [mus, rv, ec] }; }; // pads and bass breathe around the kick
-  function music(name) { if (name === cur) return; cur = name; stepI = 0; nextT = 0; if (ac) drop(); if (name && echo) echo.delayTime.value = Math.min(.95, 60 / TRACKS[name].bpm * .75); audioTick(); } // queue at once: the first frame of a scene can take seconds
-  function audioTick() {
-    if (!ac || !cur || ac.state !== 'running') return;
-    const t = TRACKS[cur], sp = 60 / t.bpm / 4, now = ac.currentTime; if (nextT < now) { nextT = now + .04; if (!bus) openBus(); echo.delayTime.value = Math.min(.95, 60 / t.bpm * .75); }
-    base = now; while (nextT < now + AHEAD) {
-      const i = stepI, s = i % 32, b16 = i % 16, sec = Math.floor(i / 32) % 4, at = nextT - now + (i % 2 ? sp * t.sw : 0), hum = .84 + Math.random() * .3; // four passes: plain, arpeggio, full, breakdown into a fill
+  // Construct the bus even when the first tick is exactly at audio time zero.
+  const bus = { mus: dry, verb: room, echo, duck: gain(1, dry) };
+  const sp = 15 / t.bpm;
+  let stepI = 0;
+  function schedule(until, skipTo = 0) {
+    stepI = Math.max(stepI, skipTo);
+    while (stepI < until) {
+      const i = stepI, s = i % 32, b16 = i % 16, sec = Math.floor(i / 32) % 4, at = i * sp + (i % 2 ? sp * t.sw : 0), hum = .84 + Math.random() * .3; // four passes: plain, arpeggio, full, breakdown into a fill
       const b = t.bass[i % t.bass.length], l = t.lead[i % t.lead.length], ch = t.ch[s >> 3], brk = sec === 3 && s < 16 && !t.wash;
       if (b) { voice(b, sp * 2.4, t.bw, t.bv * 1.05, { at, cut: 1100, cut2: 240, q: 2, out: bus.duck }); tone(b, sp * 2.2, 'sine', t.bv * .55, { at, bus: bus.mus }); }
       if (l) { const d = t.ld || .24, pan = Math.sin(i * .7) * .22; voice(l, d + .08, t.lw, t.lv * hum, { at, cut: 4200, cut2: 1300, det: t.ld ? 7 : 3, pan, rv: .22, ec: .3 }); if (sec === 2) voice(l / 2, d + .1, 'triangle', t.lv * .6, { at, cut: 2400, pan: -pan, rv: .2 }); if (sec === 2 && s % 4 === 0) voice(l * 2, d * 1.4, 'sine', t.lv * .3, { at, cut: 9000, pan: -.4, rv: .5, ec: .4 }); }
@@ -68,11 +77,20 @@ export function originalScore(ac, { musicBus, verb, noiseBuf, level = 1 }) {
       if (t.stab && t.stab[b16] === 'x' && sec !== 0) for (const n of ch) voice(mf(n + 12), .11, 'square', .02, { at, cut: 2600, cut2: 700, rv: .3, out: bus.duck });
       if (!brk) { if (t.k[b16] === 'x') kick(at); if (t.s[b16] === 'x') snare(at, 1, t.clap); if (t.h[b16] === 'x') noise(.035, .12 * hum, 8200, { type: 'highpass', at, bus: bus.mus }); if (sec > 0 && t.h && b16 % 4 === 2) noise(.16, .055, 9000, { type: 'highpass', at, bus: bus.mus }); }
       if (t.perc && t.perc[b16] === 'x' && sec !== 0) noise(.028, .06 * hum, 5200, { type: 'bandpass', q: 2.4, at, bus: bus.mus });
-      if (sec === 3 && s >= 26 && t.s) snare(at, .3 + (s - 26) * .11); if (sec === 0 && s === 0 && i && t.k) noise(1.3, .1, 7000, { type: 'highpass', at, bus: bus.mus }); // fill, then a crash
+      if (sec === 3 && s >= 26 && t.s) snare(at, .3 + (s - 26) * .11); if (sec === 0 && s === 0 && (i || ac.startRendering) && t.k) noise(1.3, .1, 7000, { type: 'highpass', at, bus: bus.mus }); // fill, then a crash
       if (t.wash && s === 0) noise(sp * 26, .05, 500, { type: 'bandpass', to: 1800, q: .7, atk: sp * 12, at, bus: bus.verb });
-      stepI++; nextT += sp;
+      stepI++;
     }
-    base = null;
   }
-  return { play: name => music(SAME[name] || name), tick: audioTick, get track() { return cur; } };
+  schedule.stop = time => {
+    for (const [source, endTime] of active) if (endTime > time) source.stop(time);
+    active.clear();
+  };
+  schedule.dispose = () => {
+    fb.disconnect();
+    echo.disconnect();
+    dry.disconnect();
+    room.disconnect();
+  };
+  return schedule;
 }

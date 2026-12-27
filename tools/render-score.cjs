@@ -1,5 +1,5 @@
 // Optional authoring tool. Requires Node, Playwright with Chromium, and ffmpeg.
-// From the repository root, run node tools/render-score.cjs [track names].
+// From the repository root, run node tools/render-score.cjs [--original] [track names].
 // Web Audio uses randomized timbre and dynamics. Rebuild only edited tracks.
 const { chromium } = require('playwright');
 const { execFileSync } = require('node:child_process');
@@ -18,20 +18,21 @@ async function render() {
       return route.fulfill({ contentType: 'text/javascript', body: readFileSync(path.join(__dirname, '..', file)) });
     });
     await page.goto('http://localhost/');
-    const names = await page.evaluate(async () => {
+    const original = process.argv.includes('--original');
+    const names = await page.evaluate(async original => {
       const audio = await import('./audio.js');
       document.querySelector('button').onclick = audio.unlock;
-      return audio.trackNames;
-    });
+      return original ? Object.keys((await import('./tunes.js')).originalTracks) : audio.trackNames;
+    }, original);
     await page.click('button');
-    const requested = process.argv.slice(2);
+    const requested = process.argv.slice(2).filter(arg => arg !== '--original');
     const dir = path.join(__dirname, '..', 'score');
     mkdirSync(dir, { recursive: true });
     for (const name of requested.length ? requested : names) {
       if (!names.includes(name)) throw Error('Unknown track ' + name);
-      const pcm = await page.evaluate(async key => {
+      const pcm = await page.evaluate(async ([key, original]) => {
         const { renderScore } = await import('./audio.js');
-        const b = await renderScore(key);
+        const b = await renderScore(key, undefined, original);
         const pcm = new Float32Array(b.length * 2);
         for (let c = 0; c < 2; c++) {
           const wave = b.getChannelData(c);
@@ -41,10 +42,10 @@ async function render() {
         let data = '';
         for (let i = 0; i < bytes.length; i += 16384) data += String.fromCharCode(...bytes.subarray(i, i + 16384));
         return btoa(data);
-      }, name);
+      }, [name, original]);
       execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'f32le', '-ar', '32000', '-ac', '2',
         '-i', 'pipe:0', '-af', 'volume=0.25', '-c:a', 'libopus', '-b:a', '128k',
-        path.join(dir, name + '.ogg')], { input: Buffer.from(pcm, 'base64') });
+        path.join(dir, (original ? 'original' : '') + name + '.ogg')], { input: Buffer.from(pcm, 'base64') });
       console.log('Rendered', name);
     }
   } finally {

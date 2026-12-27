@@ -2,11 +2,11 @@
 import { buildCues } from './cues.js';
 import { renderTake } from './takes.js';
 import * as Guns from './guns.js';
-import { originalScore } from './tunes.js';
-// true: the original live score (tunes.js). false: the recorded arrangements in score/.
+import { originalScore, originalName, originalTracks } from './tunes.js';
+// true: the original score (tunes.js). false: the recorded arrangements in score/.
 const ORIGINAL_SCORE = true;
-let last = null; export const probe = () => ({ ac, node: last, LV, mix, low: kit && kit.low, track: tunes ? tunes.track : cur, loop: !!player?.source }); // for sound checks
-let ac = null, master, mix, duckBus, musicBus, sfxBus, effectsOut, noiseBuf, verb, muted = false, volume = .8, lvl = 1;
+let last = null; export const probe = () => ({ ac, node: last, LV, mix, low: kit && kit.low, track: cur, loop: !!player?.source }); // for sound checks
+let ac = null, master, mix, duckBus, fireDuck, musicBus, sfxBus, effectsOut, noiseBuf, verb, muted = false, volume = .8, lvl = 1;
 const loud = () => muted ? 0 : volume;
 let paused = false;
 const SCORE_GAIN = .41;
@@ -23,21 +23,54 @@ export function setMix(key, value) {
   levels[key] = Math.min(100, Math.max(0, value));
   try { localStorage.setItem('zekMix.' + key, String(levels[key])); } catch {}
   if (!ac) return;
+  if (key === 'effects' && heldBurst) fireDuck.gain.setTargetAtTime(levels.effects ? .82 : 1, ac.currentTime, .03);
   const gain = key === 'music' ? musicBus.gain : effectsOut.gain;
   gain.setTargetAtTime(levels[key] / 80 * (key === 'music' ? SCORE_GAIN : 1), ac.currentTime, .02);
 }
 export function pauseAudio(value) {
   paused = value;
   if (!ac) return;
-  const action = paused || document.hidden ? ac.suspend() : ac.resume();
-  action.catch(() => {}); // A gesture will retry if the browser blocked resume.
+  if (paused || document.hidden) {
+    if (ac.state !== 'closed') ac.suspend().catch(() => {});
+  } else unlock();
 }
+
+function recoverAudio() {
+  if (!ac || paused || document.hidden) return;
+  if (ac.state === 'running') audioTick();
+  else unlock();
+}
+
 export function unlock() {
   if (paused || document.hidden) return;
-  if (ac) { if (ac.state !== 'running') ac.resume().catch(() => { }); return; }
+  if (ac?.state === 'closed') {
+    ac.onstatechange = null;
+    if (player) fadeOut(player, ac.currentTime);
+    heldBurst?.stop();
+    player = kit = ac = null;
+    voices.clear();
+    lastCue.clear();
+    deep = [];
+  }
+  if (ac) {
+    // Retry on a gesture or focus change if autoplay or a device change blocked us.
+    if (ac.state !== 'running') ac.resume().catch(() => {});
+    return;
+  }
   const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
-  try { ac = new A({ latencyHint: 'interactive' }); build(); warmGuns(); }
-  catch (err) { ac?.close().catch(() => {}); ac = master = duckBus = null; console.warn('Audio unavailable', err); }
+  try {
+    ac = new A({ latencyHint: 'interactive' });
+    build();
+    warmGuns();
+    if (heldBurst) heldBurst.stop = beginFire();
+    ac.onstatechange = recoverAudio;
+    audioTick();
+  } catch (err) {
+    if (ac) ac.onstatechange = null;
+    ac?.close().catch(() => {});
+    ac = master = duckBus = null;
+    console.warn('Audio unavailable', err);
+  }
 }
 // Everything meets in `mix`, is evened out by a gentle equaliser, held together by a compressor, caught by a limiter, and only then turned up or down.
 function build() {
@@ -45,7 +78,7 @@ function build() {
   const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = .012; comp.release.value = .26; const lim = ac.createDynamicsCompressor(); lim.threshold.value = -5; lim.ratio.value = 20; lim.knee.value = 3; lim.attack.value = .003; lim.release.value = .24; /* slow enough not to follow the bass wave by wave, which is what makes it crackle */ const soft = ac.createWaveShaper(), cv = new Float32Array(4097); for (let i = 0; i < 4097; i++) { const x = (i / 2048 - 1) * 2, a = Math.abs(x), k = .72; cv[i] = Math.sign(x) * (a < k ? a : k + (.97 - k) * Math.tanh((a - k) / (.97 - k))); } soft.curve = cv; soft.oversample = '2x'; const half = ac.createGain(); half.gain.value = .5;
   [mix, eq('highpass', 30, 0, .7), eq('lowshelf', 95, 1.5), eq('peaking', 330, -2.5), eq('peaking', 2600, 1), eq('highshelf', 7000, -2.5), comp, lim, half, soft, master, ac.destination].reduce((a, b) => (a.connect(b), b)); last = master;
   noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  musicBus = ac.createGain(); musicBus.gain.value = SCORE_GAIN * levels.music / 80; duckBus = ac.createGain(); musicBus.connect(duckBus); duckBus.connect(mix);
+  musicBus = ac.createGain(); musicBus.gain.value = SCORE_GAIN * levels.music / 80; duckBus = ac.createGain(); musicBus.connect(duckBus); fireDuck = ac.createGain(); duckBus.connect(fireDuck); fireDuck.connect(mix);
   effectsOut = ac.createGain();
   effectsOut.gain.value = levels.effects / 80;
   effectsOut.connect(mix);
@@ -57,15 +90,42 @@ function build() {
 }
 // A hidden page draws nothing, so hold the sound there too instead of letting the queued music run on by itself.
 document.addEventListener('visibilitychange', () => pauseAudio(paused));
+window.addEventListener('focus', recoverAudio);
+window.addEventListener('pageshow', recoverAudio);
 export const audioOn = () => !!ac && ac.state === 'running';
 const turn = () => { if (master) master.gain.setTargetAtTime(loud(), ac.currentTime, .015); };
 export function setMuted(m) { muted = m; turn(); }
 export function setVolume(v) { volume = Math.max(0, Math.min(1, v)); turn(); }
 // Renders a sound to a buffer without playing it, to measure how loud it really is.
 export async function bounce(fn, sec = 3) {
-  const keep = [ac, master, mix, duckBus, musicBus, sfxBus, effectsOut, noiseBuf, verb, last, kit, volume, muted, base, deep, beat], c = new OfflineAudioContext(2, 48000 * sec, 48000); ac = c; kit = null; deep = []; volume = .8; muted = false; base = .4;
-  try { build(); fn(); } finally { [ac, master, mix, duckBus, musicBus, sfxBus, effectsOut, noiseBuf, verb, last, kit, volume, muted, base, deep, beat] = keep; } return c.startRendering();
+  const keep = [ac, master, mix, duckBus, fireDuck, musicBus, sfxBus, effectsOut, noiseBuf, verb, last, kit, volume, muted, base, deep, beat], c = new OfflineAudioContext(2, 48000 * sec, 48000); ac = c; kit = null; deep = []; volume = .8; muted = false; base = .4;
+  try { build(); fn(); } finally { [ac, master, mix, duckBus, fireDuck, musicBus, sfxBus, effectsOut, noiseBuf, verb, last, kit, volume, muted, base, deep, beat] = keep; } return c.startRendering();
 }
+// Keep transient load bounded. Retire the oldest tail in the same family
+// first, leaving dedicated space for new impacts, gunfire and the score.
+const voiceLimits = { shot: 6, thud: 6, ping: 6, blast: 4, tail: 4, quake: 2, cannon: 2, hull: 2, synth: 48 };
+const voices = new Map();
+function limitVoice(family, source, gain) {
+  if (source.context.startRendering) return;
+  if (!voices.has(family)) voices.set(family, new Map());
+  const group = voices.get(family);
+  if (group.size >= voiceLimits[family]) {
+    const [old, param] = group.entries().next().value;
+    group.delete(old);
+    const now = old.context.currentTime;
+    if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(now);
+    else {
+      const value = param.value;
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(value, now);
+    }
+    param.linearRampToValueAtTime(0, now + .012);
+    old.stop(now + .014);
+  }
+  group.set(source, gain.gain);
+  source.onended = () => group.delete(source);
+}
+
 function shape(g, vol, t, atk, d, pan, bus) {
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(vol, t + Math.min(atk, d * .9));
@@ -82,29 +142,41 @@ function tone(f, d = .1, type = 'square', vol = .3, { to, at = 0, bus, atk = .00
   o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + d);
   shape(g, vol, t, atk, d, pan, bus);
   o.connect(g); o.start(t); o.stop(t + d + .03);
+  if (!bus) limitVoice('synth', o, g);
 }
 function noise(d = .2, vol = .3, f = 1200, { type = 'lowpass', to, at = 0, bus, q = 1, atk = .004, pan = 0 } = {}) {
   if (!ac || !(vol > 0)) return; if (!bus) vol *= lvl; const ctx = bus?.context || ac, t = bus ? at : clk() + at, s = ctx.createBufferSource(), g = ctx.createGain(), b = ctx.createBiquadFilter();
   s.buffer = noiseBuf; s.loop = true; b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, t); if (to) b.frequency.exponentialRampToValueAtTime(to, t + d);
   shape(g, vol, t, atk, d, pan, bus);
   s.connect(b); b.connect(g); s.start(t, Math.random() * .5); s.stop(t + d + .03);
+  if (!bus) limitVoice('synth', s, g);
 }
 // Gunfire has its own path: a fast limiter straight to the output, so it stays loud and rough without clipping.
 // Keep the buffers across scene changes. Never block input waiting for a whole kit.
-let kit = null; const takes = {}, WANT = [['shot', 7], ['ping', 8], ['thud', 3], ['tail', 1], ['hull', 1], ['cannon', 2], ['blast', 4], ['quake', 2]];
+const shotCount = 7;
+let kit = null; const takes = {}, WANT = [['shot', shotCount], ['ping', 8], ['thud', 3], ['tail', 1], ['hull', 1], ['cannon', 2], ['blast', 4], ['quake', 2]];
 for (const [name] of WANT) takes[name] = [];
 function storeTake({ name, channels, rate }) {
-  const b = ac.createBuffer(channels.length, channels[0].length, rate);
+  const b = new AudioBuffer({ numberOfChannels: channels.length, length: channels[0].length, sampleRate: rate });
   channels.forEach((data, i) => b.copyToChannel(data, i));
   takes[name].push(b);
+  if (name === 'shot' && takes.shot.length === shotCount && takes.thud.length) {
+    renderBurst(rate).then(buffer => { burstBuffer = buffer; })
+      .catch(err => console.warn('Using individual rounds', err));
+  }
 }
+// Decoded buffers can be reused when a device change replaces the context.
+let warming = false;
 function warmGuns() {
+  if (warming) return;
+  warming = true;
   // A blocked worker still leaves a playable kit on restricted web hosts.
+  const rate = ac.sampleRate;
   const fallback = () => {
     const next = WANT.find(([name, count]) => takes[name].length < count);
     if (!next) return;
     const [name] = next;
-    storeTake(renderTake(name, takes[name].length, ac.sampleRate));
+    storeTake(renderTake(name, takes[name].length, rate));
     setTimeout(fallback, 140);
   };
   try {
@@ -150,14 +222,84 @@ function clip(name, vol = 1, { rate = 1, vary = .06, pan = 0, at = 0, cut = 0, w
     }
   }
   const s = ac.createBufferSource(), g = ac.createGain(), t = clk() + at; s.buffer = L[Math.floor(Math.random() * L.length)]; s.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * vary); g.gain.value = vol * lvl; let n = s;
-  if (cut) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; n.connect(f); n = f; } if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); n.connect(p); n = p; } n.connect(g); g.connect(low ? kit.low : kit.inp); if (wet) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); w.connect(kit.room); } s.start(t); if (name === 'quake') { deep = deep.filter(q => q.ac === ac); for (const q of deep) q.g.gain.setTargetAtTime(q.v * .12, t, .05); deep = [...deep.slice(-3), { g, v: vol * lvl, ac }]; }
+  if (cut) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; n.connect(f); n = f; } if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); n.connect(p); n = p; } n.connect(g); g.connect(low ? kit.low : kit.inp); if (wet) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); w.connect(kit.room); } s.start(t);
+  limitVoice(name, s, g);
+  if (name === 'quake') { deep = deep.filter(q => q.ac === ac); for (const q of deep) q.g.gain.setTargetAtTime(q.v * .12, t, .05); deep = [...deep.slice(-3), { g, v: vol * lvl, ac }]; }
   return s;
 }
-// Schedule ahead while the trigger is held, without tying the sound to
-// individual animation frames. Only cancel rounds that have not yet begun.
-export function startBurst(period) {
-  if (!ac) return () => {};
-  let next = ac.currentTime, queue = [];
+// Keep the weapon and the game on the same cadence. Render a varied burst
+// once, with the low thumps on their own channel for the existing bass bus.
+export const shotInterval = .058;
+let burstBuffer;
+const leadRounds = 8, loopRounds = 32;
+async function renderBurst(rate) {
+  const ctx = new OfflineAudioContext(2, Math.round((leadRounds + loopRounds) * shotInterval * rate), rate);
+  const stems = ctx.createChannelMerger(2);
+  stems.connect(ctx.destination);
+  // Repeat the first eight rounds at the end so the overlapping tails match
+  // exactly when the loop returns to round nine.
+  function layer(samples, channel, at, vol, speed, vary) {
+    const take = samples[Math.floor(Math.random() * samples.length)];
+    const pitch = speed * (1 + (Math.random() * 2 - 1) * vary);
+    const g = ctx.createGain();
+    g.gain.value = vol * LV.gat;
+    g.connect(stems, 0, channel);
+    for (; at < ctx.length / rate; at += loopRounds * shotInterval) {
+      const s = ctx.createBufferSource();
+      s.buffer = take;
+      s.playbackRate.value = pitch;
+      s.connect(g);
+      s.start(at);
+    }
+  }
+  for (let i = 0; i < loopRounds; i++) {
+    const heavy = i % 2 === 0, at = i * shotInterval;
+    layer(takes.shot, 0, at, heavy ? 1.24 : 1.15, heavy ? .99 : 1.05, .037);
+    if (heavy) layer(takes.thud, 1, at + .009, .76, 1.18, .04);
+  }
+  return ctx.startRendering();
+}
+
+// Scene cleanup keeps the same release handle if the browser replaces the
+// audio device while the trigger is held.
+let heldBurst = null;
+export function startBurst() {
+  heldBurst?.stop();
+  const burst = heldBurst = { stop: beginFire() };
+  return () => {
+    if (heldBurst !== burst) return;
+    burst.stop();
+    heldBurst = null;
+  };
+}
+
+function beginFire() {
+  if (!ac || !loadGuns()) return () => {};
+  return burstBuffer ? playBurst(ac.currentTime) : individualRounds(shotInterval);
+}
+
+function playBurst(start) {
+  const src = ac.createBufferSource(), amp = ac.createGain(), split = ac.createChannelSplitter(2);
+  src.buffer = burstBuffer;
+  src.loop = true;
+  src.loopStart = leadRounds * shotInterval;
+  src.connect(amp); amp.connect(split);
+  split.connect(kit.inp, 0); split.connect(kit.low, 1);
+  const duck = fireDuck.gain;
+  if (levels.effects) duck.setTargetAtTime(.82, ac.currentTime, .03);
+  src.start(start);
+  return () => {
+    const now = src.context.currentTime;
+    duck.setTargetAtTime(1, now, .18);
+    amp.gain.setTargetAtTime(0, now, .004);
+    src.stop(now + .025);
+  };
+}
+
+// Direct chapter jumps can beat the worker. Keep firing during warm-up.
+function individualRounds(period) {
+  const ctx = ac;
+  let next = ctx.currentTime, queue = [], stopLoop;
   function pump() {
     if (!audioOn()) return;
     const now = ac.currentTime;
@@ -168,17 +310,24 @@ export function startBurst(period) {
       gain.setTargetAtTime(.82, now, .03);
       gain.setTargetAtTime(1, now + .14, .18);
     }
+    if (burstBuffer) {
+      clearInterval(timer);
+      stopLoop = playBurst(Math.max(next, now));
+      return;
+    }
     next = Math.max(next, now);
     while (next < now + .18) {
       queue.push({ at: next, sounds: sfx.gat(next - now) });
       next += period;
     }
   }
-  pump();
   const timer = setInterval(pump, 60);
+  pump();
   return () => {
     clearInterval(timer);
-    for (const q of queue) if (q.at > ac.currentTime)
+    stopLoop?.();
+    if (!stopLoop) fireDuck.gain.setTargetAtTime(1, ctx.currentTime, .18);
+    for (const q of queue) if (q.at > ctx.currentTime)
       for (const sound of q.sounds) if (sound) sound.stop();
     queue = [];
   };
@@ -990,9 +1139,22 @@ export const sfx = {
 // Measured levels: how far each sound is turned up or down so that all of its kind come out equally loud.
 let beat = 0; const LV = { bigBlast: .68, quake: .77, crumble: .34, crash: 0.28, mech: 0.31, charge: .8, beam: 0.78, tick: 1.7, key: 2.5, chalk: 2, beep: 3.6, lock: 2.8, hit: 5.9, pour: 5.5, kibble: 4.4, sizzle: 1.2, chop: 2.6, squeak: 2.7, zap: 3.4, thunk: 1.3, gulp: .93, dart: 1.19, breathIn: 2, breathOut: .98, plug: 1.1, bonk: 1.7, clamp: 1.7, rip: 2.5, dash: 2.7, whoosh: 3.1, splash: 1.5, steam: 0.58, stepper: 6, buzz: 16, go: .89, good: 1, coin: 1, cash: .98, ice: .83, magic: 1.2, bad: 1.9, ring: 1.2, hang: 1.2, quack: 1.28, bark: 1.8, horn: 2.3, fire: 3.5, inflate: .88, rocket: 2.45, alarm: 2.1, spin: 2.8, gunUp: 1.8, fall: .58, jet: 1.8, engine: 0.99, crack: .69, clink: 0.53, drop: .51, node: .65, star: .48, bell: 0.61, choir: .95, cheer: 1.85, fanfare: 1.6, power: 1.1, death: 0.93, slam: 1.2, table: .78, dartHit: .87, drum: .61, boom: 1.1, bull: .6, ton80: .66, hull: .2, blast: 0.2, cannon: 0.19, farBlast: .24, dirt: 0.55, gat: .30, ping: .28, gatTail: .28, thwack: .56, tear: .73, breakup: 0.72 };
 const DUCK = { dartHit: .105, bellyHit: .58, slam: .5, boom: .9, blast: .7, farBlast: .4, hull: .6, cannon: .45, beam: .6, mech: .5, crumble: .4, gat: .1, breakup: .24, bull: 1.6, ton80: 1.8, fanfare: 1, alarm: 1, crash: 1 }; // the music steps back for these
+// Several destroyed objects can report the same impact on one frame.
+// Coalesce those calls before allocating nodes or restarting music ducking.
+const spacing = {
+  blast: .075, bigBlast: .09, farBlast: .12, quake: .15, crumble: .18,
+  crack: .08, dirt: .065, hull: .12, ping: .032, tear: .05, thwack: .04, breakup: .09,
+  boom: .075, gatTail: .08
+};
+const lastCue = new Map();
 for (const k of Object.keys(sfx)) {
   const f = sfx[k];
   sfx[k] = (...a) => {
+    if (ac && !ac.startRendering && spacing[k]) {
+      const now = ac.currentTime;
+      if (now - (lastCue.get(k) ?? -Infinity) < spacing[k]) return;
+      lastCue.set(k, now);
+    }
     const was = lvl;
     lvl = LV[k] ?? 1;
     if (DUCK[k] && duckBus && levels.effects && (k !== 'gat' || !a[0])) {
@@ -1428,17 +1590,24 @@ function sequencer(ac, musicBus, verb, track, start) {
   };
 }
 
-// Render the full arrangement in small batches off the live audio graph. The last
-// notes, echoes and room reflections wrap onto beat one without a seam.
-async function renderLoop(track, impulse, cancelled) {
-  const steps = track.long ? 256 : 128;
+function scheduleTrack(original, ctx, out, room, track, start) {
+  // The restored score was mixed for a .3 music bus.
+  return original
+    ? originalScore(ctx, { musicBus: out, verb: room, noiseBuf, level: .3 / SCORE_GAIN }, track, start)
+    : sequencer(ctx, out, room, track, start);
+}
+
+async function renderLoop(track, impulse, cancelled, original) {
+  // The original six-note arpeggios line up with the 128-step arrangement
+  // every third pass. Preserve those variations before wrapping the tail.
+  const steps = original ? (track.ap.length === 6 ? 384 : 128) : (track.long ? 256 : 128);
   const rate = 32000, length = Math.round(rate * steps * 15 / track.bpm);
   const ctx = new OfflineAudioContext(2, length + 4 * rate, rate);
   const room = ctx.createConvolver(), wet = ctx.createGain();
   room.buffer = impulse;
   wet.gain.value = .55;
   room.connect(wet); wet.connect(ctx.destination);
-  const schedule = sequencer(ctx, ctx.destination, room, track, 0);
+  const schedule = scheduleTrack(original, ctx, ctx.destination, room, track, 0);
   // A bar of lookahead bounds the number of active nodes. Offline rendering
   // with an entire long arrangement connected at once can take tens of seconds.
   const block = 16, sp = 15 / track.bpm;
@@ -1466,12 +1635,13 @@ async function renderLoop(track, impulse, cancelled) {
   return loop;
 }
 
-let cur = null, player = null, impulse, tunes = null;
+let cur = null, player = null, impulse;
 const loops = new Map();
 function fadeOut(p, time) {
   p.request?.abort();
   clearInterval(p.timer);
   if (!p.out) return;
+  if (p.room) p.room.gain.setTargetAtTime(0, time, .03);
   const gain = p.out.gain;
   if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(time);
   else {
@@ -1481,17 +1651,23 @@ function fadeOut(p, time) {
   }
   gain.linearRampToValueAtTime(0, time + .12);
   p.source?.stop(time + .13);
-  setTimeout(() => { p.out.disconnect(); p.room?.disconnect(); }, 220);
+  p.schedule?.stop?.(time + .13);
+  setTimeout(() => {
+    p.schedule?.dispose?.();
+    p.out.disconnect();
+    p.room?.disconnect();
+  }, 220);
 }
-function output(start) {
+function output(start, level = 1) {
   const out = ac.createGain();
   out.connect(musicBus);
+  out.gain.value = 0;
   out.gain.setValueAtTime(0, start);
-  out.gain.linearRampToValueAtTime(1, start + .12);
+  out.gain.linearRampToValueAtTime(level, start + .12);
   return out;
 }
-function playLoop(buffer, start, offset = 0) {
-  const source = ac.createBufferSource(), out = output(start);
+function playLoop({ buffer, level }, start, offset = 0) {
+  const source = ac.createBufferSource(), out = output(start, level);
   source.buffer = buffer;
   source.loop = true;
   source.connect(out);
@@ -1500,7 +1676,7 @@ function playLoop(buffer, start, offset = 0) {
 }
 // The shipped loops are these same arrangements rendered once. AudioBuffer
 // playback stays on the audio thread, including during shader compilation.
-export async function renderScore(name, cancelled = () => false) {
+export async function renderScore(name, cancelled = () => false, original = false) {
   if (!impulse) {
     const ctx = new OfflineAudioContext(2, 32000 * 2, 32000);
     const src = ctx.createBufferSource();
@@ -1508,25 +1684,28 @@ export async function renderScore(name, cancelled = () => false) {
     src.connect(ctx.destination); src.start();
     impulse = await ctx.startRendering();
   }
-  return renderLoop(TRACKS[name], impulse, cancelled);
+  return renderLoop((original ? originalTracks : TRACKS)[name], impulse, cancelled, original);
 }
 async function prepare(name, intro) {
-  let loop;
+  let buffer, level = 1;
   try {
-    const url = new URL('./score/' + name + '.ogg', import.meta.url);
+    const url = new URL('./score/' + (ORIGINAL_SCORE ? 'original' : '') + name + '.ogg', import.meta.url);
     const response = await fetch(url, { signal: intro.request.signal });
     if (!response.ok) throw Error('Missing score');
-    loop = await ac.decodeAudioData(await response.arrayBuffer());
-    // The encoder reserves 12 dB of headroom before the shared mixer.
-    for (let c = 0; c < loop.numberOfChannels; c++) {
-      const data = loop.getChannelData(c);
-      for (let i = 0; i < data.length; i++) data[i] *= 4;
-    }
+    const bytes = await response.arrayBuffer();
+    if (player !== intro) return;
+    buffer = await ac.decodeAudioData(bytes);
+    // Restore encoder headroom on the gain node, without rewriting millions
+    // of decoded samples on the game thread.
+    level = 4;
   } catch {
     if (player !== intro) return;
-    loop = await renderScore(name, () => player !== intro);
+    // Keep playing live without a competing offline render during gameplay.
+    if (ORIGINAL_SCORE) return;
+    buffer = await renderScore(name, () => player !== intro);
   }
-  if (!loop || intro !== player) return;
+  if (!buffer || intro !== player) return;
+  const loop = { buffer, level };
   if (loops.size >= 3) loops.delete(loops.keys().next().value);
   loops.set(name, loop);
   const t = Math.max(intro.start, ac.currentTime + .016);
@@ -1534,7 +1713,7 @@ async function prepare(name, intro) {
   playLoop(loop, t, intro.schedule ? t - intro.start : 0);
 }
 export function music(name) {
-  if (ORIGINAL_SCORE) { cur = name; audioTick(); return; }
+  if (ORIGINAL_SCORE) name = originalName(name);
   if (name === cur) return;
   if (player) fadeOut(player, ac.currentTime);
   player = null;
@@ -1542,13 +1721,8 @@ export function music(name) {
   audioTick();
 }
 export function audioTick() {
-  if (ORIGINAL_SCORE) { // same loudness as before: it was mixed for a music bus at .3
-    if (!ac) return;
-    tunes ||= originalScore(ac, { musicBus, verb, noiseBuf, level: .3 / SCORE_GAIN });
-    tunes.play(cur); tunes.tick(); return;
-  }
-  if (!ac || !cur || player?.source || ac.state !== 'running') return;
-  const track = TRACKS[cur], now = ac.currentTime;
+  if (!ac || !cur || paused || document.hidden || player?.source || ac.state !== 'running') return;
+  const track = (ORIGINAL_SCORE ? originalTracks : TRACKS)[cur], now = ac.currentTime;
   if (!player) {
     const start = now + .035;
     if (loops.has(cur)) return playLoop(loops.get(cur), start);
@@ -1557,14 +1731,16 @@ export function audioTick() {
   }
   // On a slow connection play the opening live until the loop is decoded.
   // Skip overdue notes after a stall instead of starting them all at once.
-  if (now < player.start + .085) return;
+  // Prime the original immediately, before a first frame can block fetch callbacks.
+  if (!ORIGINAL_SCORE && now < player.start + .085) return;
   if (!player.schedule) {
-    player.start = now + .02;
+    if (!ORIGINAL_SCORE) player.start = now + .02;
     player.out = output(player.start);
     player.room = ac.createGain();
     player.room.connect(verb);
-    player.schedule = sequencer(ac, player.out, player.room, track, player.start);
+    player.schedule = scheduleTrack(ORIGINAL_SCORE, ac, player.out, player.room, track, player.start);
   }
   const step = (now - player.start) * track.bpm / 15;
-  player.schedule(Math.ceil(step + .85 * track.bpm / 15), Math.floor(step));
+  const ahead = ORIGINAL_SCORE ? 1.5 : .85;
+  player.schedule(Math.ceil(step + ahead * track.bpm / 15), Math.floor(step));
 }
