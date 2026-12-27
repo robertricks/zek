@@ -1,5 +1,5 @@
 // All sound is synthesised at runtime: no audio files.
-let ac = null, master, musicBus, sfxBus, noiseBuf, verb, echo, duck, muted = false;
+let ac = null, master, musicBus, sfxBus, noiseBuf, verb, echo, muted = false;
 export function unlock() {
   if (ac) { if (ac.state !== 'running') ac.resume().catch(() => { }); return; }
   const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
@@ -13,18 +13,19 @@ export function unlock() {
   verb = ac.createConvolver(); verb.buffer = ir; const vg = ac.createGain(); vg.gain.value = .55; verb.connect(vg); vg.connect(musicBus);
   // tempo echo, darker on every repeat
   echo = ac.createDelay(1); echo.delayTime.value = .3; const fb = ac.createGain(), lp = ac.createBiquadFilter(), eg = ac.createGain(); fb.gain.value = .38; lp.type = 'lowpass'; lp.frequency.value = 2400; eg.gain.value = .5; echo.connect(lp); lp.connect(fb); fb.connect(echo); lp.connect(eg); eg.connect(musicBus); eg.connect(verb);
-  duck = ac.createGain(); duck.connect(musicBus); // pads and bass breathe around the kick
 }
+// A hidden page draws nothing, so hold the sound there too instead of letting the queued music run on by itself.
+addEventListener('visibilitychange', () => { if (ac) (document.hidden ? ac.suspend() : ac.resume()).catch(() => { }); });
 export const audioOn = () => !!ac && ac.state === 'running';
 export function setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : .8; }
 function tone(f, d = .1, type = 'square', vol = .3, { to, at = 0, bus, atk = .004 } = {}) {
-  if (!ac) return; const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
+  if (!ac) return; const t = clk() + at, o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + d);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + atk); g.gain.exponentialRampToValueAtTime(.0008, t + d);
   o.connect(g); g.connect(bus || sfxBus); o.start(t); o.stop(t + d + .03);
 }
 function noise(d = .2, vol = .3, f = 1200, { type = 'lowpass', to, at = 0, bus, q = 1, atk = .004 } = {}) {
-  if (!ac) return; const t = ac.currentTime + at, s = ac.createBufferSource(), g = ac.createGain(), b = ac.createBiquadFilter();
+  if (!ac) return; const t = clk() + at, s = ac.createBufferSource(), g = ac.createGain(), b = ac.createBiquadFilter();
   s.buffer = noiseBuf; s.loop = true; b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, t); if (to) b.frequency.exponentialRampToValueAtTime(to, t + d);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + atk); g.gain.exponentialRampToValueAtTime(.0008, t + d);
   s.connect(b); b.connect(g); g.connect(bus || sfxBus); s.start(t, Math.random() * .5); s.stop(t + d + .03);
@@ -131,30 +132,35 @@ const TRACKS = {
 };
 // One musical voice: two detuned oscillators through a moving filter, panned, with reverb and echo sends.
 function voice(f, d, type, vol, { at = 0, cut = 3000, cut2, q = .8, pan = 0, rv = 0, ec = 0, atk = .006, det = 0, out, hold = 0 } = {}) {
-  const t = ac.currentTime + at, g = ac.createGain(), b = ac.createBiquadFilter(), p = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain(); b.type = 'lowpass'; b.Q.value = q; b.frequency.setValueAtTime(cut, t); if (cut2) b.frequency.exponentialRampToValueAtTime(cut2, t + d); if (p.pan) p.pan.value = pan;
+  const t = clk() + at, g = ac.createGain(), b = ac.createBiquadFilter(), p = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain(); b.type = 'lowpass'; b.Q.value = q; b.frequency.setValueAtTime(cut, t); if (cut2) b.frequency.exponentialRampToValueAtTime(cut2, t + d); if (p.pan) p.pan.value = pan;
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + atk); if (hold) g.gain.setValueAtTime(vol, t + hold); g.gain.exponentialRampToValueAtTime(.0006, t + d);
   for (const c of det ? [-det, det] : [0]) { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = c; o.connect(b); o.start(t); o.stop(t + d + .05); }
-  b.connect(g); g.connect(p); p.connect(out || musicBus); for (const [k, n] of [[rv, verb], [ec, echo]]) if (k) { const s = ac.createGain(); s.gain.value = k; p.connect(s); s.connect(n); }
+  b.connect(g); g.connect(p); p.connect(out || bus.mus); for (const [k, n] of [[rv, bus.verb], [ec, bus.echo]]) if (k) { const s = ac.createGain(); s.gain.value = k; p.connect(s); s.connect(n); }
 }
-const kick = (at, v = 1) => { tone(165, .2, 'sine', .85 * v, { to: 43, at, bus: musicBus }); noise(.012, .3 * v, 3000, { at, bus: musicBus }); const t = ac.currentTime + at; duck.gain.cancelScheduledValues(t); duck.gain.setValueAtTime(.42, t); duck.gain.linearRampToValueAtTime(1, t + .2); };
-const snare = (at, v = 1, clap) => { noise(.15, .32 * v, 1900, { type: 'highpass', at, bus: musicBus }); noise(.2, .12 * v, 3200, { type: 'bandpass', at, bus: verb }); tone(205, .09, 'triangle', .28 * v, { to: 140, at, bus: musicBus }); if (clap) for (const k of [0, .011, .023]) noise(.05, .2 * v, 1500, { type: 'bandpass', q: 1.6, at: at + k, bus: musicBus }); };
-let cur = null, stepI = 0, nextT = 0;
-export function music(name) { if (name === cur) return; cur = name; stepI = 0; nextT = 0; if (name && echo) echo.delayTime.value = Math.min(.95, 60 / TRACKS[name].bpm * .75); }
+const kick = (at, v = 1) => { tone(165, .2, 'sine', .85 * v, { to: 43, at, bus: bus.mus }); noise(.012, .3 * v, 3000, { at, bus: bus.mus }); const t = clk() + at, d = bus.duck.gain; d.cancelScheduledValues(t); d.setValueAtTime(.42, t); d.linearRampToValueAtTime(1, t + .2); };
+const snare = (at, v = 1, clap) => { noise(.15, .32 * v, 1900, { type: 'highpass', at, bus: bus.mus }); noise(.2, .12 * v, 3200, { type: 'bandpass', at, bus: bus.verb }); tone(205, .09, 'triangle', .28 * v, { to: 140, at, bus: bus.mus }); if (clap) for (const k of [0, .011, .023]) noise(.05, .2 * v, 1500, { type: 'bandpass', q: 1.6, at: at + k, bus: bus.mus }); };
+// Notes are queued AHEAD seconds early, so music keeps playing while a new scene is being built. Each track plays through its own
+// bus and sends; changing track fades that bus out, which also silences whatever it still had queued.
+const AHEAD = 6; let cur = null, stepI = 0, nextT = 0, bus = null, base = null; const clk = () => base === null ? ac.currentTime : base;
+const drop = () => { if (!bus) return; const o = bus, t = ac.currentTime; bus = null; for (const g of o.all) { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(1, t); g.gain.linearRampToValueAtTime(0, t + .25); } setTimeout(() => o.all.forEach(g => g.disconnect()), 400); };
+const openBus = () => { const mk = to => { const g = ac.createGain(); g.connect(to); return g; }, mus = mk(musicBus), rv = mk(verb), ec = mk(echo); bus = { mus, verb: rv, echo: ec, duck: mk(mus), all: [mus, rv, ec] }; }; // pads and bass breathe around the kick
+export function music(name) { if (name === cur) return; cur = name; stepI = 0; nextT = 0; if (ac) drop(); if (name && echo) echo.delayTime.value = Math.min(.95, 60 / TRACKS[name].bpm * .75); audioTick(); } // queue at once: the first frame of a scene can take seconds
 export function audioTick() {
   if (!ac || !cur || ac.state !== 'running') return;
-  const t = TRACKS[cur], sp = 60 / t.bpm / 4, now = ac.currentTime; if (nextT < now) { nextT = now + .04; echo.delayTime.value = Math.min(.95, 60 / t.bpm * .75); }
-  while (nextT < now + .16) {
+  const t = TRACKS[cur], sp = 60 / t.bpm / 4, now = ac.currentTime; if (nextT < now) { nextT = now + .04; if (!bus) openBus(); echo.delayTime.value = Math.min(.95, 60 / t.bpm * .75); }
+  base = now; while (nextT < now + AHEAD) {
     const i = stepI, s = i % 32, b16 = i % 16, sec = Math.floor(i / 32) % 4, at = nextT - now + (i % 2 ? sp * t.sw : 0), hum = .84 + Math.random() * .3; // four passes: plain, arpeggio, full, breakdown into a fill
     const b = t.bass[i % t.bass.length], l = t.lead[i % t.lead.length], ch = t.ch[s >> 3], brk = sec === 3 && s < 16 && !t.wash;
-    if (b) { voice(b, sp * 2.4, t.bw, t.bv * 1.05, { at, cut: 1100, cut2: 240, q: 2, out: duck }); tone(b, sp * 2.2, 'sine', t.bv * .55, { at, bus: musicBus }); }
+    if (b) { voice(b, sp * 2.4, t.bw, t.bv * 1.05, { at, cut: 1100, cut2: 240, q: 2, out: bus.duck }); tone(b, sp * 2.2, 'sine', t.bv * .55, { at, bus: bus.mus }); }
     if (l) { const d = t.ld || .24, pan = Math.sin(i * .7) * .22; voice(l, d + .08, t.lw, t.lv * hum, { at, cut: 4200, cut2: 1300, det: t.ld ? 7 : 3, pan, rv: .22, ec: .3 }); if (sec === 2) voice(l / 2, d + .1, 'triangle', t.lv * .6, { at, cut: 2400, pan: -pan, rv: .2 }); if (sec === 2 && s % 4 === 0) voice(l * 2, d * 1.4, 'sine', t.lv * .3, { at, cut: 9000, pan: -.4, rv: .5, ec: .4 }); }
-    if (s % 8 === 0) for (const [j, n] of ch.entries()) voice(mf(n), sp * 8.6, t.pw, t.pad * .5, { at, cut: 480 + sec * 160, cut2: 900 + sec * 420, det: 9, pan: (j - 1.5) * .42, rv: .5, atk: sp * 2.2, hold: sp * 6, out: duck });
+    if (s % 8 === 0) for (const [j, n] of ch.entries()) voice(mf(n), sp * 8.6, t.pw, t.pad * .5, { at, cut: 480 + sec * 160, cut2: 900 + sec * 420, det: 9, pan: (j - 1.5) * .42, rv: .5, atk: sp * 2.2, hold: sp * 6, out: bus.duck });
     if ((sec || t.wash) && i % t.as === 0 && t.arp) { const a = t.ap[Math.floor(i / t.as) % t.ap.length]; voice(mf(ch[a] + 12), .16, t.aw, t.arp * hum, { at, cut: 1500 + 1300 * Math.sin(i * .05) ** 2, pan: i % 4 < 2 ? .5 : -.5, rv: .25, ec: .45 }); }
-    if (t.stab && t.stab[b16] === 'x' && sec !== 0) for (const n of ch) voice(mf(n + 12), .11, 'square', .02, { at, cut: 2600, cut2: 700, rv: .3, out: duck });
-    if (!brk) { if (t.k[b16] === 'x') kick(at); if (t.s[b16] === 'x') snare(at, 1, t.clap); if (t.h[b16] === 'x') noise(.035, .12 * hum, 8200, { type: 'highpass', at, bus: musicBus }); if (sec > 0 && t.h && b16 % 4 === 2) noise(.16, .055, 9000, { type: 'highpass', at, bus: musicBus }); }
-    if (t.perc && t.perc[b16] === 'x' && sec !== 0) noise(.028, .06 * hum, 5200, { type: 'bandpass', q: 2.4, at, bus: musicBus });
-    if (sec === 3 && s >= 26 && t.s) snare(at, .3 + (s - 26) * .11); if (sec === 0 && s === 0 && i && t.k) noise(1.3, .1, 7000, { type: 'highpass', at, bus: musicBus }); // fill, then a crash
-    if (t.wash && s === 0) noise(sp * 26, .05, 500, { type: 'bandpass', to: 1800, q: .7, atk: sp * 12, at, bus: verb });
+    if (t.stab && t.stab[b16] === 'x' && sec !== 0) for (const n of ch) voice(mf(n + 12), .11, 'square', .02, { at, cut: 2600, cut2: 700, rv: .3, out: bus.duck });
+    if (!brk) { if (t.k[b16] === 'x') kick(at); if (t.s[b16] === 'x') snare(at, 1, t.clap); if (t.h[b16] === 'x') noise(.035, .12 * hum, 8200, { type: 'highpass', at, bus: bus.mus }); if (sec > 0 && t.h && b16 % 4 === 2) noise(.16, .055, 9000, { type: 'highpass', at, bus: bus.mus }); }
+    if (t.perc && t.perc[b16] === 'x' && sec !== 0) noise(.028, .06 * hum, 5200, { type: 'bandpass', q: 2.4, at, bus: bus.mus });
+    if (sec === 3 && s >= 26 && t.s) snare(at, .3 + (s - 26) * .11); if (sec === 0 && s === 0 && i && t.k) noise(1.3, .1, 7000, { type: 'highpass', at, bus: bus.mus }); // fill, then a crash
+    if (t.wash && s === 0) noise(sp * 26, .05, 500, { type: 'bandpass', to: 1800, q: .7, atk: sp * 12, at, bus: bus.verb });
     stepI++; nextT += sp;
   }
+  base = null;
 }

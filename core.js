@@ -5,6 +5,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { GlossPass } from './gloss.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { sfx, music, blip, audioTick, setMuted, unlock, clockAlarm, liquidLoop } from './audio.js';
 import { ART } from './cards.js';
@@ -42,12 +44,15 @@ export const cam = new THREE.PerspectiveCamera(45, 1, .05, 4000);
 const pm = new THREE.PMREMGenerator(renderer);
 export const envTex = pm.fromScene(new RoomEnvironment(), .04).texture;
 const emptyScene = new THREE.Scene();
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(4, 4) }));
 const renderPass = new RenderPass(emptyScene, cam);
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), .45, .5, .92);
 // One bad pixel (NaN/inf) would otherwise be smeared over the whole frame by the bloom blur.
 const cleanPass = new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform sampler2D tDiffuse;varying vec2 u;void main(){vec4 c=texture2D(tDiffuse,u);bvec3 ok=equal(c.rgb,c.rgb);gl_FragColor=vec4(ok.x&&ok.y&&ok.z?clamp(c.rgb,0.,40.):vec3(0.),1.);}' });
-composer.addPass(renderPass); composer.addPass(cleanPass); composer.addPass(bloomPass); composer.addPass(new OutputPass());
+const PHONE = matchMedia('(pointer:coarse)').matches, gloss = new GlossPass(cam, PHONE), smaa = new SMAAPass(4, 4); smaa.enabled = false; let glossOff = false;
+composer.addPass(renderPass); composer.addPass(gloss); composer.addPass(cleanPass); composer.addPass(bloomPass); composer.addPass(new OutputPass()); composer.addPass(smaa);
+// Showroom extras (reflections, ambient occlusion, SMAA) for the car scene only; null turns them off.
+export const setGloss = o => { gloss.enabled = !!o && !glossOff; smaa.enabled = gloss.enabled && !PHONE; if (o) gloss.set(o); };
 export const setBloom = (s, th = .92) => { bloomPass.strength = s; bloomPass.threshold = th; };
 
 let W = 1, H = 1;
@@ -352,13 +357,14 @@ function loop(now) {
   if (raw < .4 && !document.hidden && !capped) {
     frames++; sum += raw; if (raw > .03) slow++;
     if (frames >= 150) { const avg = sum / frames; if (slow > 75 && before && avg > before * .92 && avg < .037) { capped = true; G.quality = 1; G.bloom = true; resize(); } // steady 30 fps cap: lower quality does not help
-      else if (slow > 75) { before = avg; if (G.quality > .75) { G.quality = .7; resize(); } else if (G.bloom) G.bloom = false; else if (G.quality > .55) { G.quality = .5; resize(); } } frames = slow = sum = 0; }
+      else if (slow > 75 && gloss.enabled) { glossOff = true; setGloss(null); } else if (slow > 75) { before = avg; if (G.quality > .75) { G.quality = .7; resize(); } else if (G.bloom) G.bloom = false; else if (G.quality > .55) { G.quality = .5; resize(); } } frames = slow = sum = 0; }
   }
 }
 export function start() { resize(); requestAnimationFrame(loop); }
 
 // ---------- scene runner ----------
 export function resetScope() {
+  setGloss(null);
   children.forEach(c => c.dispose()); children = []; scope.dispose(); scope = new Scope();
   dlg = null; $('#dialog').classList.remove('on'); $('#card').classList.remove('on'); $('#gl').classList.remove('frozen');
   G.mgDone = null; G.ts = 1; G.pause = false; $('#btnSkip').hidden = true; hint(''); cine(false);
