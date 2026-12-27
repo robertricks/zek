@@ -1,5 +1,5 @@
 // The mega computer in Zek's room. It runs Claude day and night, and finished video games blast out of it like water from a fire hose.
-import { THREE, V, G, TAU, rand, pick, clamp, lerp, onUpdate } from './core.js';
+import { THREE, V, G, TAU, rand, pick, clamp, lerp, onUpdate, afterMotion } from './core.js';
 import * as K from './models.js';
 import { makeFlood } from './flood.js';
 const { mat, glow, box, rbox, cyl, plane, tex, grp, sign, tube, M, fuse, lamp } = K;
@@ -65,7 +65,7 @@ export function megaComputer(s, { fill = 0, x = -.25, z = 4.28, ry = Math.PI } =
     gt += dt; if (gt > D) { gt = 0; gi = (gi + 1) % GAMES.length; for (let i = 0; i < 9; i++) lines[i] = pick(CODE); } if (t - last > .07 || t < last) { last = t; screen(t); if (dirtyN) { dirtyN = false; count(); } }
     // the hose sweeps the room, bucking as it goes; it eases off once the room is full
     hose += dt; const full = clamp((.8 - fl.mean) / .2, 0, 1), kick = Math.sin(t * 61) * .012, yaw = api.aim === null ? Math.sin(hose * .62) * .92 + Math.sin(hose * 1.9) * .2 : api.aim * .85 + Math.sin(hose * 1.9) * .15, pit = .42 + Math.sin(hose * 1.13) * .16; noz.rotation.set(-pit + kick, yaw, 0); noz.position.z = .1 + Math.sin(t * 47) * .012; g.rotation.z = Math.sin(t * 53) * .0011;
-    noz.updateWorldMatrix(true, false); jet = Math.min(jet + dt * lerp(14, 62, full), 8); while (jet >= 1) { jet--; const a = rand(TAU), r = rand(.13); tip.set(Math.cos(a) * r, Math.sin(a) * r, rand(.62, .85)); noz.localToWorld(tip); dirn.set(rand(-.07, .07), rand(-.07, .07), 1).transformDirection(noz.matrixWorld); const v = (4.7 + Math.abs(yaw) * 2.1) * rand(.88, 1.12); if (fl.spawn(tip.x, tip.y, tip.z, dirn.x * v, dirn.y * v, dirn.z * v)) { n++; dirtyN = true; } } fl.step(dt);
+    noz.updateWorldMatrix(true, false); jet = Math.min(jet + dt * lerp(14, 62, full), 8); while (jet >= 1) { jet--; const a = rand(TAU), r = rand(.13); tip.set(Math.cos(a) * r, Math.sin(a) * r, rand(.62, .85)); noz.localToWorld(tip); dirn.set(rand(-.07, .07), rand(-.07, .07), 1).transformDirection(noz.matrixWorld); const v = (4.7 + Math.abs(yaw) * 2.1) * rand(.88, 1.12); if (fl.spawn(tip.x, tip.y, tip.z, dirn.x * v, dirn.y * v, dirn.z * v)) { n++; dirtyN = true; } }
     
     for (const [r, w] of spin) r.rotation.z -= w * dt;
     gF.rotation.z = -1.35 + Math.sin(t * 11) * .07; gB.rotation.z = Math.sin(t * 1.7) * .9 + Math.sin(t * 5) * .2;
@@ -73,5 +73,6 @@ export function megaComputer(s, { fill = 0, x = -.25, z = 4.28, ry = Math.PI } =
     for (let i = 0; i < BN; i++) { const k = (t * (.16 + i % 5 * .03) + i * .137) % 1; bub.setMatrixAt(i, lm.makeTranslation((i % 2 ? 1 : -1) * 2.32 + Math.sin(i * 7 + t * 3) * .045, .36 + k * 2.5, -.22 + Math.cos(i * 5 + t * 2) * .045)); } bub.instanceMatrix.needsUpdate = true;
     warm.emissiveIntensity = 2.4 + Math.sin(t * 2.4) * .7; li.intensity = (15 + Math.sin(t * 2.4) * 2) * (1 - .6 * Math.min(1, fl.mean / .7));
   });
+  afterMotion(fl.step);
   return api;
 }

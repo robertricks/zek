@@ -7,7 +7,7 @@ import { pool, stream, drink, pitcher, mug, crown } from './fluid.js';
 const { mat, glow, box, rbox, cyl, sph, plane, tex, grp, sign, lamp, tube, cap } = K;
 
 export function rideIn(s, z, sg, from, to, dur = 1.6) { // Segway arrival
-  z.root.position.set(0, .31, -.02); z.pose('ride', true); z.rides = sg; const r = grp(...from, s); r.add(sg, z.root); const d = V(to[0] - from[0], 0, to[2] - from[2]); r.rotation.y = Math.atan2(d.x, d.z);
+  sg.mount(z); const r = grp(...from, s); r.add(sg, z.root); const d = V(to[0] - from[0], 0, to[2] - from[2]); r.rotation.y = Math.atan2(d.x, d.z);
   let last = 0; return { r, go: () => tween(dur, k => { r.position.set(lerp(from[0], to[0], k), 0, lerp(from[2], to[2], k)); sg.roll((k - last) * d.length()); last = k; r.rotation.x = .1 * (1 - k); }, ease.out) };
 }
 async function hopOff(s, z, r, to, ry = 0) { const p = z.root.getWorldPosition(V()); s.add(z.root); z.root.position.copy(p); const y0 = r.rotation.y; z.pose('jump'); sfx.dash(); await tween(.5, k => { z.root.position.lerpVectors(p, V(...to), k); z.root.position.y += Math.sin(k * Math.PI) * .7; z.root.rotation.y = lerp(y0, ry, k); }, ease.lin); z.pose('stand'); }
@@ -98,7 +98,7 @@ function office(s, x) {
   card('THE JACKET', 2.06, .86, .62, .24, '#1a1a1e', { fg: '#ffffff', rz: .05 }); card("JENSEN'S\nOWN REVENUE", 2.06, .02, .66, .32, '#c9f29a', { rz: -.05 }); card('MARRIED. TO THE\nJACKET. AND THE\nREVENUE.', 2.1, -.72, .66, .42, '#ffc9dd', { rz: .04, fg: '#c2185b' }); for (const k of [-1, 1]) arcs.push(tube([[2.06 + k * .2, .72, .09], [2.06 + k * .37, .46, .1], [2.06 + k * .22, .2, .09]], .009, red, B, false, 14)); for (const [X, Y, q] of [[1.72, .46, .07], [2.42, .46, .07], [2.06, .46, .1]]) { const h = new THREE.Shape(); h.moveTo(0, -q); h.bezierCurveTo(-q * 1.8, 0, -q, q * 1.3, 0, q * .5); h.bezierCurveTo(q, q * 1.3, q * 1.8, 0, 0, -q); arcs.push(K.M(new THREE.ShapeGeometry(h), glow(0xff3b7a, 1.4), X, Y, .12, B)); }
   card('WHO IS\nPAYING??', -2.08, .92, .6, .36, '#ffffff', { fg: '#d3262f' }); card('THE JACKET IS\nCOLLATERAL', -2.1, .36, .62, .3, '#fff27a'); card('1 HUMAN =\n1.5 VOLTS', -2.08, -.2, .58, .32, '#ffd0d0'); card('JOBS LEFT:\n0', -2.12, -.68, .5, .28, '#ffffff'); card('ZEK KNOWS', -1.98, -1.08, .52, .18, '#8ff0b0'); arcs.push(tube([[-1.8, .8, .04], [-1.2, .62, .04], [-.4, .15, .04]], .008, red, B, false, 14), tube([[-1.82, -.2, .04], [-.9, -.5, .04], [1.85, -.7, .04]], .008, red, B, false, 20));
   // the patient, plugged in
-  const pd = pod(g, 3.35, -1.55, 'suit', 'worry'); const ps = band('PATIENT: CALEB  41%', .665, .17, 1.7, '#7dffa9', '#06130b', 1.1); ps.position.y = .16; pd.b.add(ps); tube([[3.35, .1, -1], [2.7, .03, -.5], [1.9, .03, -1.3], [1.9, .8, -2.2]], .03, mat(0x0a0b0d), g, false, 30);
+  const pd = pod(g, 3.35, -1.55, 'caleb', 'worry'); const ps = band('PATIENT: CALEB  41%', .665, .17, 1.7, '#7dffa9', '#06130b', 1.1); ps.position.y = .16; pd.b.add(ps); tube([[3.35, .1, -1], [2.7, .03, -.5], [1.9, .03, -1.3], [1.9, .8, -2.2]], .03, mat(0x0a0b0d), g, false, 30);
   // exam table, desk, X-ray, chart, skeleton of a computer
   const et = grp(-3.5, 0, -1.25, g); rbox(1.9, .16, .8, .06, mat(0x2f7a72, { roughness: .5 }), 0, .82, 0, et); rbox(.6, .14, .78, .06, mat(0x2f7a72, { roughness: .5 }), -.62, .95, 0, et).rotation.z = -.32; rbox(1.6, .7, .6, .03, mat(0xe9eef0, { roughness: .4 }), 0, .38, 0, et); plane(1.3, .56, mat(0xffffff, { roughness: 1 }), .25, .905, 0, et).rotation.x = -Math.PI / 2; const cr = grp(-2.35, 0, -1.2, g); cr.rotation.z = .16; for (const k of [-1, 1]) cyl(.016, .016, 1.35, mat(0xb9c0c8, { metalness: 1, roughness: .3 }), k * .06, .68, 0, cr, 10); rbox(.24, .06, .07, .025, mat(0x15171c), 0, 1.37, 0, cr); rbox(.17, .04, .05, .015, mat(0x15171c), 0, .86, 0, cr);
   const xl = grp(-3.6, 2.55, -2.52, g); rbox(.86, 1.06, .08, .02, mat(0xf2f4f4), 0, 0, 0, xl); plane(.76, .95, new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffffff, emissiveMap: xray(), emissiveIntensity: .8 }), 0, 0, .046, xl).castShadow = false;
@@ -111,10 +111,38 @@ function pods(s, x) { // Doc's vision: people as double-A batteries
   lamp(g, 0xff3a5a, 26, 0, 3.4, 2.4, 13); lamp(g, 0x4a7aff, 16, -5, 3, 1, 12); return P;
 }
 export async function callScene() {
-  const s = newScene({ bg: 0x0d0a0c, amb: .5, env: .25, sun: .9, sunPos: [2, 8, 6], area: 5 }); setBloom(.35, 1); const H = hallway(s); H.seg.children.forEach(() => { });
-  const z = K.makeZek(), sg = K.makeSegway(); sg.position.set(0, 0, 0); s.add(sg); z.root.position.set(0, .31, 0); z.pose('ride', true); z.rides = sg; s.add(z.root); const ph = K.phoneProp(); ph.visible = false; z.hold(ph);
-  const st = study(s, 60), bk = office(s, 120), pp = pods(s, 180), pl = K.makePerson('plan'), dc = K.makePerson('doc'); pl.root.position.set(60, 0, 0); dc.root.position.set(120, 0, .2); s.add(pl.root, dc.root); pl.hold(K.phoneProp()); dc.hold(K.phoneProp()); pl.pose('phone', true); dc.pose('phone', true); dc.setFace('worry'); pl.setFace('happy'); { const c = dc.joints.kL, w = mat(0xf4f6f6, { roughness: 1 }); cyl(.125, .118, .3, w, 0, -.2, 0, c, 28); rbox(.21, .17, .33, .07, w, 0, -.335, .06, c); const t = sign('GET WELL\nDOC', { w: .15, h: .09, fg: '#d3262f', size: 200, px: 512 }); t.position.set(0, -.2, .127); c.add(t); } // the foot really is broken
-  let sp = 3.4, doom = 0; onUpdate((dt, t) => { z.update(dt); pl.update(dt); dc.update(dt); pp.forEach(p => p.update(dt)); bk.tick(dt, t); H.roll(sp * dt); sg.roll(sp * dt); bk.red.intensity = 5 + Math.sin(t * 5) * 4 + doom * 12; }); const sun = s.userData.sun, at = x => { sun.position.set(x + 2, 8, 6); sun.target.position.set(x, 0, 0); };
+  const s = newScene({ bg: 0x0d0a0c, amb: .5, env: .25, sun: .9, sunPos: [2, 8, 6], area: 5 }); setBloom(.35, 1); // The four sets are 60 units apart. Only one is in the shot at a time.
+  const sets = [0, 60, 120, 180].map(() => grp(0, 0, 0, s));
+  const H = hallway(sets[0]);
+  const z = K.makeZek(), sg = K.makeSegway(); sg.position.set(0, 0, 0); sets[0].add(sg); sg.mount(z); sets[0].add(z.root); const ph = K.phoneProp(); ph.visible = false; z.hold(ph);
+  study(sets[1], 60);
+  const bk = office(sets[2], 120), pp = pods(sets[3], 180), pl = K.makePerson('plan'), dc = K.makePerson('doc'); pl.root.position.set(60, 0, 0); dc.root.position.set(120, 0, .2); sets[1].add(pl.root); sets[2].add(dc.root); pl.hold(K.phoneProp()); dc.hold(K.phoneProp()); pl.pose('phone', true); dc.pose('phone', true); dc.setFace('worry'); pl.setFace('happy'); { const c = dc.joints.kL, w = mat(0xf4f6f6, { roughness: 1 }); cyl(.125, .118, .3, w, 0, -.2, 0, c, 28); rbox(.21, .17, .33, .07, w, 0, -.335, .06, c); const t = sign('GET WELL\nDOC', { w: .15, h: .09, fg: '#d3262f', size: 200, px: 512 }); t.position.set(0, -.2, .127); c.add(t); } // the foot really is broken
+  // Keep the shader's light count constant across cuts without shading every
+  // pixel with the lights in all the other rooms.
+  const lights = sets.map(group => {
+    let count = 0;
+    group.traverse(o => { if (o.isPointLight) count++; });
+    return count;
+  });
+  const maxLights = Math.max(...lights);
+  sets.forEach((group, i) => {
+    for (let n = lights[i]; n < maxLights; n++) group.add(new THREE.PointLight(0, 0));
+  });
+  let sp = 3.4, doom = 0, active = 0;
+  onUpdate((dt, t) => {
+    if (active === 0) { z.update(dt); H.roll(sp * dt); sg.roll(sp * dt); }
+    if (active === 1) pl.update(dt);
+    if (active === 2) {
+      dc.update(dt); bk.tick(dt, t);
+      bk.red.intensity = 5 + Math.sin(t * 5) * 4 + doom * 12;
+    }
+    if (active === 3) pp.forEach(p => p.update(dt));
+  });
+  const sun = s.userData.sun, at = x => {
+    active = x / 60;
+    sets.forEach((group, i) => { group.visible = i === active; });
+    sun.position.set(x + 2, 8, 6); sun.target.position.set(x, 0, 0);
+  };
   const Z = (p = [.7, 1.75, 2.7], l = [0, 1.55, 0], f = 38) => { at(0); shot(p, l, f); }, P = (p = [60.5, 1.9, 2.6], l = [60, 1.62, 0], f = 38) => { at(60); shot(p, l, f); }, D = (p = [119.4, 1.85, 2.5], l = [120, 1.62, .2], f = 38) => { at(120); shot(p, l, f); };
   music('chill'); cine(true); Z([-1.6, 1.3, 4], [0, 1.2, 0], 44); fade(0, .5); await camTo([.9, 1.5, 3.2], [0, 1.4, 0], 40, 1.6, ease.soft); sfx.ring(); await wait(.7); z.setFace('shock'); await wait(.8); sfx.ring(); sp = 0; z.pose('phone'); ph.visible = true; z.headY = -.12; z.setFace('w'); await say('zek', 'Yo, Robbie.', { char: z });
   const tag = ui('<div class="tag">Robbie, Doc, Zek</div>', 'call'); sfx.whoosh(); P([60.7, 1.9, 3.3], [60, 1.6, 0], 42); await reveal(pl, 'PLANTLOVER', 'Professor. Zek calls him Robbie.', '#5fbf4a', { dist: 1.85, side: .3 });
@@ -123,7 +151,10 @@ export async function callScene() {
   music('doom'); sfx.whoosh(); D([117.6, 1.7, 4.3], [120.5, 1.55, -.8], 50); await camTo([119, 1.75, 3.2], [120.2, 1.65, -.2], 46, 2, ease.soft); await reveal(dc, 'DOC', 'Has seen what is coming', '#8b9bb4', { dist: 1.85, side: -.3 });
   camTo([119.75, 1.8, 1.7], [120, 1.76, .2], 34, 7, ease.lin); await say('doc', 'Zek. The AI, Zek.', { char: dc }); await say('doc', 'The AI are coming, Zek.', { char: dc });
   sfx.whoosh(); dc.root.rotation.y = -.9; dc.pose('point'); shot([121.3, 2.3, 1.7], [119.8, 2.45, -2.5], 52); camTo([120.2, 2.45, .5], [119.85, 2.5, -2.5], 50, 5.5, ease.soft); await say('doc', 'Follow the money, Zek. It goes in a CIRCLE, Zek.', { char: dc }); shot([121.0, 2.75, -.7], [121.95, 2.6, -2.5], 42); await say('doc', "It's all the same hundred dollars, Zek.", { char: dc });
-  sfx.whoosh(); shot([122.2, 1.6, 1.9], [123.3, 1.45, -1.5], 42); camTo([122.7, 1.6, 1.2], [123.35, 1.45, -1.5], 40, 5, ease.lin); await say('doc', "That's Caleb, Zek. He's at 41 percent, Zek."); bk.caleb.setFace('sad'); await wait(.5); dc.root.rotation.y = 0; dc.pose('phone');
+  sfx.whoosh(); shot([122.96, .58, -.05], [123.35, .43, -1.55], 36);
+  await wait(.42);
+  await camTo([122.2, 1.48, 2.85], [123.35, 1.12, -1.55], 46, 1.08, ease.soft);
+  camTo([123, 1.43, 2.65], [123.35, 1.08, -1.55], 45, 5, ease.lin); await say('doc', "That's Caleb, Zek. He's at 41 percent, Zek."); bk.caleb.setFace('sad'); await wait(.5); dc.root.rotation.y = 0; dc.pose('phone');
   const m = ui('<div>Doom</div><div class="meter"><i style="background:#ff3b2a;width:20%"></i></div>', 'topbox'), dm = v => { doom = v; m.querySelector('i').style.width = v * 100 + '%'; }; Z(); let O = ['What do you mean?', 'Coming where?', 'Yeah man.'], c = await choose(O); await say('zek', O[c], { char: z });
   at(180); shot([176.4, 1.7, 4.4], [178.4, 1.4, 0], 44); dm(.4); sfx.zap(); camTo([182.4, 1.8, 4], [181, 1.4, 0], 42, 5.5, ease.soft); await say('doc', "They're turning us into BATTERIES, Zek.", { shout: true }); await say('doc', 'Double A, Zek.');
   Z([-.8, 1.7, 2.6]); z.setFace('smug'); O = ['Yeah man.', 'What do you mean?', 'Rechargeable?']; c = await choose(O); await say('zek', O[c], { char: z });
@@ -136,7 +167,7 @@ export async function callScene() {
   await say('zek', 'Claude.', { char: z }); await say('claude', 'Hey Zek. What do you need?'); await say('zek', 'Make Doc pregnant.', { char: z }); await say('claude', 'On it.'); dc.setFace('worry'); dc.pose('phone', true); sfx.whoosh(); D([119.2, 1.55, 3.1], [120, 1.35, .2], 42); await say('doc', 'Zek? Zek? Did you hang up, Zek?', { char: dc });
   dc.pose('stand'); dc.setFace('shock'); sfx.magic(); const bp = V(120, 1.15, .5); let glit = 1; onUpdate((dt, t) => { if (glit > .02) for (let i = 0; i < 2; i++) { const a = t * 6 + i * Math.PI, y = .5 + ((t * .8 + i * .5) % 1) * 1.5; FX.emit(V(120 + Math.cos(a) * .55, y, .2 + Math.sin(a) * .55), { n: 1, color: [0xffd98a, 0xe08a5f, 0xffffff], speed: .15, life: .8, size: .13 * glit, spread: .02 }); } }); camTo([119.35, 1.45, 2.5], [120, 1.25, .2], 38, 2.6, ease.soft); await wait(.8); const tk = ui('<div class="big">Month 0</div>', 'topbox'); let mo = 0; sfx.inflate();
   dc.headX = .3; await tween(2.1, k => { dc.pregnant(k); const n = Math.min(9, Math.floor(k * 9.99)); if (n !== mo) { mo = n; tk.querySelector('.big').textContent = 'Month ' + n; sfx.tick(); } }, ease.inOut); tween(.5, k => { dc.pregnant(1 + Math.sin(k * Math.PI * 3) * .08 * (1 - k)); }); glit = 0; sfx.fanfare(); shake(.06); FX.emit(bp, { n: 60, color: [0xffd98a, 0xffffff, 0x9fe3ff, 0xff9fc0], speed: 2.8, life: 1.4, size: .13, g: 1.5 }); pop('9 MONTHS', '#ffd98a');
-  dc.reach.L = { p: V(), w: 0 }; dc.reach.R = { p: V(), w: 0 }; let hold = 1; onUpdate((dt, t) => { for (const [k, x] of [['L', .13], ['R', -.13]]) { const r = dc.reach[k]; if (!r) continue; dc.root.updateWorldMatrix(true, true); r.p.copy(dc.bellyAt(x, .06 + Math.sin(t * 2.4 + x * 9) * .035)); r.w = Math.min(hold, r.w + dt * 2.5); } }); await wait(1.1); tk.remove(); await say('claude', 'Done. Nine months. Congratulations, Doc.');
+  dc.reach.L = { p: V(), w: 0 }; dc.reach.R = { p: V(), w: 0 }; let hold = 1; onUpdate((dt, t) => { if (active !== 2) return; for (const [k, x] of [['L', .13], ['R', -.13]]) { const r = dc.reach[k]; if (!r) continue; dc.root.updateWorldMatrix(true, true); r.p.copy(dc.bellyAt(x, .06 + Math.sin(t * 2.4 + x * 9) * .035)); r.w = Math.min(hold, r.w + dt * 2.5); } }); await wait(1.1); tk.remove(); await say('claude', 'Done. Nine months. Congratulations, Doc.');
   shot([120.75, 1.85, 1.7], [120, 1.62, .2], 36); dc.headX = 0; dc.setFace('shock'); await say('doc', 'Zek.', { char: dc }); shot([119.6, 1.5, 2.1], [120, 1.45, .2], 42, .05); tween(.25, k => { dc.pregnant(1 + Math.sin(k * Math.PI) * .09); }); sfx.drum(); await say('doc', 'IT KICKED, ZEK. IT KICKED!', { char: dc, shout: true }); P([60.5, 1.9, 2.6]); pl.setFace('happy'); pl.pose('cheer'); await say('plan', "I'll bring a fern!", { char: pl });
   Z([.7, 1.75, 2.7]); await say('zek', "I'm calling Ben to come over for a cold one.", { char: z }); sfx.ring(); await wait(1); await say('zek', 'Ben. Come over for a cold one.', { char: z }); await say('ben', "I'm in your driveway."); z.setFace('happy'); await wait(.9); await fade(1, .5, '#000');
 }
@@ -148,10 +179,10 @@ export async function benScene() {
   const cou = grp(3.9, 0, -2.6, s), lt = mat(0x6b3320, { roughness: .45 }); rbox(2.9, .45, 1.1, .12, lt, 0, .35, 0, cou); rbox(2.9, .9, .35, .14, lt, 0, .8, -.5, cou); for (const k of [-1, 1]) rbox(.35, .7, 1.1, .12, lt, k * 1.4, .5, 0, cou);
   const door = grp(-4.8, 0, -4.4, s); box(1.7, 3, .12, mat(0xf0e4c8), .75, 1.5, -.02, door); box(1.4, 2.7, .05, glow(0xfff2d0, 1.4), .75, 1.36, .03, door); const lf = grp(.05, 0, .1, door); rbox(1.4, 2.7, .08, .02, mat(0x5a2d14), .7, 1.36, 0, lf); sph(.06, mat(0xe0b040, { metalness: 1, roughness: .2 }), 1.25, 1.3, .08, lf); lamp(s, 0xffd8a0, 16, 0, 3.8, 1.8, 12); lamp(s, 0xffb870, 9, 3.5, 3, -2, 9);
   const z = K.makeZek(), b = K.makePerson('ben'); z.root.position.set(1.1, 0, -.45); s.add(z.root, b.root); z.root.scale.setScalar(1.05); b.root.position.set(-4.05, 0, -4.1); b.root.visible = false; const cool = grp(0, -.32, .1); rbox(.5, .34, .34, .04, mat(0xd42f2f), 0, 0, 0, cool); rbox(.52, .08, .36, .03, mat(0xf4f4f4), 0, .2, 0, cool); b.hold(cool, 'L'); onUpdate(dt => { z.update(dt); b.update(dt); });
-  music('bar'); cine(true); shot([-1.4, 1.7, .4], [-4, 1.4, -4.2], 46); fade(0, .5); sfx.thunk(); await wait(.35); sfx.thunk(); await wait(.35); b.root.visible = true; b.setFace('happy'); await tween(.5, k => { lf.rotation.y = -k * 1.9; }, ease.back); shake(.08);
+  music('ben'); cine(true); shot([-1.4, 1.7, .4], [-4, 1.4, -4.2], 46); fade(0, .5); sfx.thunk(); await wait(.35); sfx.thunk(); await wait(.35); b.root.visible = true; b.setFace('happy'); await tween(.5, k => { lf.rotation.y = -k * 1.9; }, ease.back); shake(.08);
   b.walk = 1; await tween(1.1, k => { b.root.position.set(lerp(-4.05, -3.2, k), 0, lerp(-4.1, -2.8, k)); }, ease.lin); b.walk = 0; b.root.rotation.y = .5; await reveal(b, 'BEN', 'Always down for a cold one', '#ff7a45', { dist: 1.9, side: .3 });
   b.walk = 1.1; b.root.rotation.y = 1.1; camTo([0, 1.9, 4.4], [0, 1.25, 0], 42, 1.6); await tween(1.6, k => { b.root.position.set(lerp(-3.2, -.95, k), 0, lerp(-2.8, -.45, k)); }, ease.lin); b.walk = 0; b.root.rotation.y = .35; z.root.rotation.y = -.35; cool.removeFromParent(); s.add(cool); cool.position.set(-1.42, 1.24, .12); cool.rotation.set(0, .2, 0);
-  await say('ben', 'Zek.', { char: b }); await say('zek', 'Ben.', { char: z }); await say('ben', 'Cold one?', { char: b }); music(null); z.setFace('shock'); shot([.35, 1.62, 1.35], [1.0, 1.55, -.75], 36); camTo([.6, 1.6, .75], [1.05, 1.56, -.75], 32, 5, ease.lin); await wait(.5); await say('zek', "Ben. I HAVEN'T HAD A COLD ONE IN 1 YEAR.", { char: z, shout: true }); shot([-.1, 1.8, 1.1], [-.95, 1.62, -.75], 36); b.setFace('shock'); await say('ben', 'One YEAR?', { char: b }); b.setFace('happy'); sfx.fanfare(); music('bar'); await say('ben', 'Then we better get started.', { char: b }); z.setFace('happy');
+  await say('ben', 'Zek.', { char: b }); await say('zek', 'Ben.', { char: z }); await say('ben', 'Cold one?', { char: b }); music(null); z.setFace('shock'); shot([.35, 1.62, 1.35], [1.0, 1.55, -.75], 36); camTo([.6, 1.6, .75], [1.05, 1.56, -.75], 32, 5, ease.lin); await wait(.5); await say('zek', "Ben. I HAVEN'T HAD A COLD ONE IN 1 YEAR.", { char: z, shout: true }); shot([-.1, 1.8, 1.1], [-.95, 1.62, -.75], 36); b.setFace('shock'); await say('ben', 'One YEAR?', { char: b }); b.setFace('happy'); sfx.fanfare(); music('ben'); await say('ben', 'Then we better get started.', { char: b }); z.setFace('happy');
   // two cans, two frosted mugs, and beer that behaves like beer
   const A = side(s, b, -1), B = side(s, z, 1); onUpdate(dt => { A.tick(dt); B.tick(dt); }); await camTo([0, 1.66, 2.5], [0, 1.4, .1], innerWidth < innerHeight ? 60 : 44, .7);
   const r = await minigame({ title: 'COLD ONE', how: 'Crack. Pour. Clink. Chug.', art: 'cold', fallback: { sc: 0 } }, (mg, done) => coldOne(mg, done, s, A, B, z, b));

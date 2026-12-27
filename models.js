@@ -1,5 +1,6 @@
 // Procedural models. Characters face +Z, feet at y=0.
 import { THREE, renderer, V, rand, TAU, damp, clamp, lerp, pick, tween, wait, ease, sfx, shake, hitstop } from './core.js';
+import { cockpit } from './xc90.js';
 import { paintMap } from './gloss.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -9,7 +10,7 @@ export const glow = (color, i = 2) => new THREE.MeshStandardMaterial({ color: 0x
 export const chrome = () => mat(0xdfe4ea, { metalness: 1, roughness: .16 });
 export const M = (geo, m, x = 0, y = 0, z = 0, parent) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; if (parent) parent.add(o); return o; };
 export const box = (w, h, d, m, x, y, z, p) => M(new THREE.BoxGeometry(w, h, d), m, x, y, z, p);
-export const rbox = (w, h, d, r, m, x, y, z, p) => M(new RoundedBoxGeometry(w, h, d, 4, r), m, x, y, z, p);
+export const rbox = (w, h, d, r, m, x, y, z, p) => M(new RoundedBoxGeometry(w, h, d, r < .04 ? 2 : r < .11 ? 3 : 4, r), m, x, y, z, p);
 export const cyl = (r0, r1, h, m, x, y, z, p, seg = 24) => M(new THREE.CylinderGeometry(r0, r1, h, seg), m, x, y, z, p);
 export const sph = (r, m, x, y, z, p, sx = 1, sy = 1, sz = 1) => { const o = M(new THREE.SphereGeometry(r, 28, 20), m, x, y, z, p); o.scale.set(sx, sy, sz); return o; };
 export const cap = (r, l, m, x, y, z, p) => M(new THREE.CapsuleGeometry(r, l, 6, 16), m, x, y, z, p);
@@ -149,26 +150,54 @@ function rig(o) {
   // Put a hand on a world-space point: c.reach.R = { p: Vector3, w: 0..1 }. Two-bone solve, elbows down and out.
   c.reach = { L: null, R: null }; const tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion(), tv = V(), te = V(), tp = V(), th = V();
   const solveArm = (s, g) => {
-    const a = c.joints['a' + s], e = c.joints['e' + s]; c.torso.updateWorldMatrix(true, false); c.torso.worldToLocal(tv.copy(g.p)).sub(a.position); const st = 1 + (clamp(tv.length() / (arm * 2.0), 1, 1.55) - 1) * g.w, la = arm * st, lb = arm * 1.02 * st; a.scale.setScalar(st); const d = clamp(tv.length(), .06, (la + lb) * .998), bend = Math.acos(clamp((d * d - la * la - lb * lb) / (2 * la * lb), -1, 1)); tv.normalize();
+    const a = c.joints['a' + s], e = c.joints['e' + s]; c.torso.updateWorldMatrix(true, false); c.torso.worldToLocal(tv.copy(g.p)).sub(a.position); // Lock the palm center to the handlebar. Other reaches target the knuckles.
+    const grip = g === c.hands[s], forearm = grip ? .98 : 1.02;
+    const reach = arm * (grip ? (1 + forearm) * .998 : 2);
+    const st = 1 + (clamp(tv.length() / reach, 1, 1.55) - 1) * g.w, la = arm * st, lb = arm * forearm * st;
+    a.scale.setScalar(st); const d = clamp(tv.length(), .06, (la + lb) * .998), bend = Math.acos(clamp((d * d - la * la - lb * lb) / (2 * la * lb), -1, 1)); tv.normalize();
     th.set(0, -la - lb * Math.cos(bend), lb * Math.sin(bend)).normalize(); tq.setFromUnitVectors(th, tv); te.set(0, -1, 0).applyQuaternion(tq); te.addScaledVector(tv, -te.dot(tv)); tp.set(s === 'L' ? .7 : -.7, -1, -.4); tp.addScaledVector(tv, -tp.dot(tv)); const ang = Math.atan2(tv.dot(te.clone().cross(tp)), te.dot(tp)); tq2.setFromAxisAngle(tv, ang); tq.premultiply(tq2); a.quaternion.slerp(tq, g.w); e.rotation.x = lerp(e.rotation.x, -bend, g.w);
   };
   c.hands = { L: { p: V(), w: 0, fresh: true }, R: { p: V(), w: 0, fresh: true } }; let shown = ''; c.expr = 'w';
   c.setFace = e => { c.expr = e; };
   const pose = { ...structuredClone(POSES.stand) };
   c.pose = (n, snap) => { c.poseName = n; if (snap) { const p = structuredClone(POSES[n]); Object.assign(pose, p); } };
+  let speech = 0, stride = c.t, lift = 0;
   c.update = dt => {
-    c.t += dt; const P = POSES[c.poseName], k = 1 - Math.exp(-c.speed * dt), J = c.joints, w = c.walk ? Math.sin(c.t * 10 * c.walk) * .6 : 0;
+    // Keep the stride phase continuous when the actor changes speed.
+    stride += dt * 10 * c.walk;
+    lift = damp(lift, c.walk ? 1 : 0, 18, dt);
+    speech = damp(speech, c.talking ? 1 : 0, c.talking ? 18 : 10, dt);
+    c.t += dt; const P = POSES[c.poseName], k = 1 - Math.exp(-c.speed * dt), J = c.joints, w = Math.sin(stride) * .6 * lift;
     for (const s of ['aL', 'aR']) for (let i = 0; i < 3; i++) pose[s][i] = lerp(pose[s][i], P[s][i], k);
     for (const s of ['eL', 'eR', 'lL', 'lR', 'kL', 'kR']) pose[s] = lerp(pose[s], P[s], k);
-    const tk = c.talking ? Math.sin(c.t * 13) * .07 : 0;
+    const tk = speech * (.043 * Math.sin(c.t * 8.7) + .021 * Math.sin(c.t * 13));
     J.aL.rotation.set(pose.aL[0] - w + tk, pose.aL[1], pose.aL[2]); J.aR.rotation.set(pose.aR[0] + w - tk, pose.aR[1], pose.aR[2]);
     J.eL.rotation.x = pose.eL; J.eR.rotation.x = pose.eR; J.lL.rotation.x = pose.lL + w; J.lR.rotation.x = pose.lR - w;
+    J.kL.rotation.x = pose.kL + Math.max(0, -w) * .9; J.kR.rotation.x = pose.kR + Math.max(0, w) * .9;
+    if (c.rides && c.poseName === 'ride') {
+      // Equal leg lengths. Flex both knees without sliding or pitching the feet.
+      const a = .12 + (c.compression || 0);
+      c.pelvis.position.y = hip - (thigh + shin) * (1 - Math.cos(a));
+      for (const s of ['L', 'R']) {
+        J['l' + s].rotation.x = -a;
+        J['k' + s].rotation.x = 2 * a;
+        c['foot' + s].rotation.x = -a;
+      }
+    } else if (c.rides) {
+      c.pelvis.position.y = hip;
+      c.footL.rotation.x = c.footR.rotation.x = 0;
+    }
+    c.torso.scale.y = 1 + Math.sin(c.t * 2.2) * .012; c.body.position.y = c.walk ? Math.cos(stride) ** 2 * .04 * lift : 0;
     if (c.rides) { c.rides.updateWorldMatrix(true, false); tv.setFromMatrixPosition(c.rides.matrixWorld); c.root.updateWorldMatrix(true, false); th.setFromMatrixPosition(c.root.matrixWorld); const on = Math.hypot(tv.x - th.x, tv.z - th.z) < .12 && Math.abs(tv.y - th.y) < .4; for (const s of ['L', 'R']) { const q = c.hands[s], to = on && (c.poseName === 'ride' || (s === 'L' && /phone/i.test(c.poseName))) ? 1 : 0; q.w = dt > 0 && !q.fresh ? lerp(q.w, to, 1 - Math.exp(-14 * dt)) : to; q.fresh = false; if (q.w > .01) { c.rides.grips[s].getWorldPosition(q.p); solveArm(s, q); } else J['a' + s].scale.setScalar(1); } } // hands on the Segway
     for (const s of ['L', 'R']) if (c.reach[s] && c.reach[s].w > 0) solveArm(s, c.reach[s]); else if (c.rides) continue; else c.joints['a' + s].scale.setScalar(1);
-    J.kL.rotation.x = pose.kL + Math.max(0, -w) * .9; J.kR.rotation.x = pose.kR + Math.max(0, w) * .9;
-    c.torso.scale.y = 1 + Math.sin(c.t * 2.2) * .012; c.body.position.y = c.walk ? Math.abs(Math.cos(c.t * 10 * c.walk)) * .04 : 0;
-    c.head.rotation.x = (c.headX || 0) + (c.talking ? Math.sin(c.t * 9) * .05 : Math.sin(c.t * 1.3) * .015); c.head.rotation.z = (c.headZ || 0) + (c.talking ? Math.sin(c.t * 5.3) * .045 : 0); c.head.rotation.y = c.headY || 0;
-    const e = c.expr + (c.talking && Math.sin(c.t * 22) > 0 ? '+' : ''), b = (c.t % 3.7) < .11, id = e + b;
+    const nod = Math.sin(c.t * 8.6) * .038 + Math.sin(c.t * 5.15) * .022;
+    c.head.rotation.x = (c.headX || 0) + lerp(Math.sin(c.t * 1.3) * .015, nod, speech);
+    c.head.rotation.z = (c.headZ || 0) + speech * Math.sin(c.t * 4.3) * .039;
+    c.head.rotation.y = c.headY || 0;
+    // Dialogue supplies the actual syllable timing. Scripted background
+    // conversations can still animate without an active dialogue box.
+    const speaking = c.talking && (c.syllable == null ? Math.sin(c.t * 22) > 0 : c.syllable > 0);
+    const e = c.expr + (speaking ? '+' : ''), b = (c.t % 3.7) < .11, id = e + b;
     if (id !== shown) { shown = id; drawFace(fg, e, o.face, b); ft.needsUpdate = true; }
   };
   c.facePatch = (rx, ry, rz, z) => { const f = M(new THREE.SphereGeometry(1, 40, 40, Math.PI / 2 - .98, 1.96, Math.PI / 2 - .92, 1.9), c.faceMat, 0, 0, z, c.head); f.scale.set(rx, ry, rz); f.castShadow = false; f.renderOrder = 2; return f; };
@@ -251,13 +280,14 @@ export function makePerson(kind) {
     plan: { skin: 0xd9a27a, top: 0x3f7d3a, pants: 0x4a3a2a, shoe: 0x3a2314, brow: '#3a2a20', hair: 0x4a3222, glasses: '#caa23a' },
     lisa: { skin: 0xf0c8a4, top: 0x17181d, pants: 0x17181d, shoe: 0x0a0a0a, brow: '#1a1412', hair: 0x191413, blush: true, shut: true },
     earl: { skin: 0xd99a78, top: 0x3d3a34, pants: 0x283247, shoe: 0x3a2314, brow: '#7a7468', hair: 0x9a948a, browT: 4, wide: 1.35 },
+    caleb: { skin: 0xe5ac81, top: 0xfaf7ed, pants: 0x192e49, shoe: 0x2181b8, brow: '#442a19', hair: 0x492d1a },
     suit: { skin: pick([0xe9b48c, 0xb97f56, 0x8a5a3a, 0xf0c8a4]), top: 0x2b3140, pants: 0x2b3140, shoe: 0x0a0a0a, brow: '#2a1c12', hair: pick([0x2a1c12, 0x8a8a8a, 0x5a3a1c]) },
     jensen: { skin: 0xe6b98e, top: 0x0b0b0d, pants: 0x0e0e11, shoe: 0x0a0a0a, brow: '#6d6f73', hair: 0xb7babf, glasses: '#2a2c30' },
     soldier: { skin: pick([0xd9a878, 0xcf9a68, 0xc48c5a]), top: 0x5b6539, pants: 0x4b5531, shoe: 0x1a1510, brow: '#17110d', hair: 0x100d0c, browT: 3 },
     pilot: { skin: 0xc98d62, top: 0xf4f4f4, pants: 0x14203a, shoe: 0x0a0a0a, brow: '#20140c', hair: 0x20140c },
   }[kind];
   const w = P.wide || (kind === 'doc' ? 1.13 : 1), skin = mat(P.skin, { roughness: .62 }), top = mat(P.top, kind === 'lisa' ? { roughness: .38 } : kind === 'jensen' ? { roughness: .27, envMapIntensity: 2.4 } : {}), hair = mat(P.hair, { roughness: .62 });
-  const c = rig({ thigh: .36, shin: .36, torso: .56, headR: .33, sw: .27 * w, arm: .29, armR: kind === 'doc' ? .082 : .075, legR: .1, skinM: skin, sleeve: top, cuff: ['suit', 'lisa'].includes(kind) ? mat(0xf4f4f4) : 0, pants: mat(P.pants), shoe: mat(P.shoe, { roughness: .4 }), sole: mat(kind === 'ben' ? 0xffffff : 0x17120e), face: { skin: '#' + P.skin.toString(16).padStart(6, '0'), brow: P.brow, browT: P.browT, glasses: P.glasses, blush: P.blush, shut: P.shut } });
+  const c = rig({ thigh: .36, shin: .36, torso: .56, headR: .33, sw: .27 * w, arm: .29, armR: kind === 'doc' ? .082 : .075, legR: .1, skinM: skin, sleeve: kind === 'caleb' ? skin : top, cuff: ['suit', 'lisa'].includes(kind) ? mat(0xf4f4f4) : 0, pants: kind === 'caleb' ? skin : mat(P.pants), shoe: mat(P.shoe, { roughness: .4 }), sole: mat(['ben', 'caleb'].includes(kind) ? 0xffffff : 0x17120e), face: { skin: '#' + P.skin.toString(16).padStart(6, '0'), brow: P.brow, browT: P.browT, glasses: P.glasses, blush: P.blush, shut: P.shut } });
   const T = c.torso, H = c.head, r = c.headR, short = mono(LINE.short), beard = mono(LINE.beard);
   // a chest with shoulders and a waist rather than a pill
   if (kind !== 'doc') { const t = M(new THREE.LatheGeometry([[.001, -.11], [.2, -.1], [.222, -.03], [.214, .1], [.224, .24], [.245, .36], [.24, .44], [.19, .52], [.1, .575], [.001, .585]].map(q => new THREE.Vector2(...q)), 40), top, 0, 0, 0, T); t.scale.set(w * 1.13, 1, .76 * (P.wide || 1)); } cyl(kind === 'doc' ? .1 : .082, kind === 'doc' ? .115 : .095, .16, skin, 0, .56, 0, T);
@@ -266,6 +296,28 @@ export function makePerson(kind) {
   // open-front shell that wraps the torso (vests, jackets)
   const shell = (prof, m, sx, sz, gap, z = 0) => { m.side = 2; const o = M(new THREE.LatheGeometry(prof.map(q => new THREE.Vector2(...q)), 40, gap, TAU - gap * 2), m, 0, 0, z, T); o.scale.set(sx, 1, sz); return o; };
   const lapels = (m, shirt, tie) => { sph(.2, shirt, 0, .32, .045, T, .52, 1.12, .74); if (tie) { const t = M(new THREE.ConeGeometry(.042, .3, 4), tie, 0, .3, .2, T); t.rotation.x = .08; t.scale.z = .5; sph(.026, tie, 0, .455, .178, T); } for (const s of [-1, 1]) { const lp = rbox(.085, .3, .02, .008, m, s * .085, .34, .18, T); lp.rotation.set(-.12, s * .32, -s * .26); } sph(.012, m, 0, .13, .184, T); };
+  if (kind === 'caleb') {
+    hairShell(H, r, hair, short, (a, y, d) => .03 + .11 * sstep(.48, .92, y) + .012 * strand(d, 24, 4));
+    const navy = mat(P.pants), trim = mat(0xff6a32), sock = mat(0xf5f4ee);
+    // Scoop neck with a bound edge, cut away under the arms.
+    sph(.145, skin, 0, .507, .09, T, .88, 1.06, .58);
+    tube([[-.123,.51,.119],[-.09,.418,.17],[0,.365,.191],[.09,.418,.17],[.123,.51,.119]], .012, sock, T);
+    shell([[.224,-.083],[.233,-.024],[.222,.045]], navy, 1.14, .8, 0);
+    for (const [k, side] of [['L', 1], ['R', -1]]) {
+      sph(.108, skin, side * .218, .447, 0, T, .85, 1.03, 1.06);
+      tube([[side*.16,.39,.153],[side*.164,.507,.105],[side*.155,.543,0],[side*.15,.49,-.12]], .04, top, T);
+      const leg = c.joints['l' + k], calf = c.joints['k' + k], foot = c['foot' + k];
+      cyl(.12, .134, .285, navy, 0, -.132, 0, leg);
+      cyl(.136, .136, .016, trim, 0, -.257, 0, leg);
+      box(.017, .246, .036, trim, side*.121, -.128, .024, leg);
+      cyl(.095,.086,.155,sock,0,-.263,0,calf);
+      for (const y of [-.207,-.23]) cyl(.096,.095,.009,navy,0,y,0,calf);
+      rbox(.18,.034,.324,.016,sock,0,-.04,.057,foot);
+      rbox(.16,.045,.094,.02,trim,0,.023,-.062,foot);
+      for (const sign of [-1,1]) tube([[sign*.081,.045,-.03],[sign*.084,.004,.04],[sign*.083,.02,.135]],.012,trim,foot);
+      for (let i=0;i<4;i++) box(.094,.012,.012,sock,0,.07,.045+i*.026,foot).rotation.y = i%2 ? .14 : -.14;
+    }
+  }
   if (kind === 'ben') {
     top.roughness = .92; hairShell(H, r, hair, short, (a, y, d) => .05 + .17 * sstep(.45, .95, y) + .07 * sstep(.35, .8, d.z) * sstep(.4, .7, y) + .014 * strand(d, 22, 5));
     // black hoodie, hood down
@@ -419,6 +471,26 @@ export function makeSegway() {
   const Y = .715; rbox(.09, .06, .07, .02, bk, 0, Y, 0, st); tube([[-.31, Y - .008, -.03], [-.2, Y, -.018], [-.1, Y + .002, 0], [.1, Y + .002, 0], [.2, Y, -.018], [.31, Y - .008, -.03]], .015, sv, st, false, 40); g.grips = {};
   for (const [k, s] of [['L', 1], ['R', -1]]) { const h = grp(s * .245, Y - .004, -.024, st); h.rotation.y = s * .11; const q = cyl(.025, .025, .13, ru, 0, 0, 0, h, 18); q.rotation.z = Math.PI / 2; for (let i = 0; i < 6; i++) { const r = M(new THREE.TorusGeometry(.0255, .0035, 6, 18), bk, -.05 + i * .02, 0, 0, h); r.rotation.y = Math.PI / 2; } for (const e of [-1, 1]) { const c = cyl(.031, .031, .014, gn, e * .07, 0, 0, h, 18); c.rotation.z = Math.PI / 2; } tube([[-s * .085, 0, .012], [-s * .06, -.004, .05], [s * .05, -.01, .058]], .0065, sv, h, false, 14); tube([[-s * .09, -.005, .01], [-s * .16, -.06, .045], [-s * .205, -.17, .035], [-s * .232, -.27, .025]], .005, ru, h, false, 14); g.grips[k] = h; }
   { const d = grp(0, Y + .045, -.012, st); d.rotation.x = .95; rbox(.125, .085, .022, .012, bk, 0, 0, 0, d); const t = tex(128, 80, (c, W, H) => { c.fillStyle = '#04140c'; c.fillRect(0, 0, W, H); c.fillStyle = '#3dff8b'; c.font = '700 46px Bungee'; c.textAlign = 'center'; c.fillText('12', W / 2, 50); c.font = '700 15px Bungee'; c.fillText('MPH', W / 2, 70); }), q = plane(.104, .065, new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 1.1, side: 2 }), 0, 0, -.0125, d); q.rotation.y = Math.PI; q.castShadow = false; const be = sph(.02, mat(0xe0a92e, { metalness: 1, roughness: .2 }), -.115, Y + .032, 0, st, 1, .8, 1); be.castShadow = false; }
+  // Deck tread is at .319. The soles of Zek's bare feet sit .028 above his root.
+  g.stance = V(0, .291, -.062);
+  // Spheres in part-local space. The rolling contact patches follow the tread,
+  // including during a turn when the two wheels spin in opposite directions.
+  g.contacts = [[g, 0, .285, .3, .115]];
+  for (const wheel of g.wheels) {
+    g.contacts.push([wheel, 0, 0, 0, .12]);
+    for (let i = 0; i < 12; i++) {
+      const a = i * TAU / 12;
+      g.contacts.push([wheel, 0, .18 * Math.cos(a), .18 * Math.sin(a), .076]);
+    }
+  }
+  for (const x of [-.17, 0, .17]) for (const z of [-.14, .03, .2]) g.contacts.push([g, x, .25, z, .1]);
+  for (let i = 1; i <= 7; i++) g.contacts.push([g, 0, .3 + i * .098, .28 + i * .02, .055]);
+  for (const x of [-.26, -.13, 0, .13, .26]) g.contacts.push([g, x, 1, .405, .066]);
+  g.mount = z => {
+    z.root.position.copy(g.stance);
+    z.pose('ride', true);
+    z.rides = g;
+  };
   fuse(g, [...g.wheels]); g.roll = d => g.wheels.forEach(w => { w.rotation.x += d / .245; }); return g;
 }
 export const phoneProp = () => { const g = grp(); rbox(.12, .22, .02, .012, mat(0x0a0a0c, { roughness: .2 }), 0, 0, 0, g); plane(.105, .2, glow(0x54ffa0, 1.1), 0, 0, .012, g); g.position.set(0, -.05, .06); g.rotation.x = -1.6; return g; };
@@ -499,7 +571,7 @@ const rearWiper = (p, GT) => {
   const by = new Map(); for (const o of w.children) { o.updateMatrix(); const q = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrix); by.has(o.material) ? by.get(o.material).push(q) : by.set(o.material, [q]); o.geometry.dispose(); }
   w.clear(); for (const [m, L] of by) M(mergeGeometries(L), m, 0, 0, 0, w); return w;
 };
-export function makeVolvo(color = 0x35465f, { env = 'day', shine = 1 } = {}) { // big three-row Swedish SUV
+export function makeVolvo(color = 0x35465f, { env = 'day', shine = 1, interior = false } = {}) { // big three-row Swedish SUV
   const g = grp(), envMap = shineEnv(env), paint = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(color).multiplyScalar(.6), metalness: .62, roughness: .3, clearcoat: 1, clearcoatRoughness: .012, envMap, envMapIntensity: 1.2 * shine, side: 2 }), glass = new THREE.MeshPhysicalMaterial({ color: 0x05080c, metalness: 0, roughness: .03, clearcoat: 1, clearcoatRoughness: .01, envMap, envMapIntensity: 1.1 * shine, side: 2 }), bk = mat(0x08090b, { roughness: .42, side: 2 }), cr = mat(0xc4cad1, { metalness: 1, roughness: .2, envMap, envMapIntensity: .85 * shine, side: 2 }); const line = mat(0x04060a, { roughness: .8, side: 2 });
   // Wheel arches and panel gaps are cut in the body's shader from its own shape, so they stay perfectly crisp and flush at any distance.
   const bodyPaint = paint.clone(); bodyPaint.onBeforeCompile = sh => {
@@ -540,22 +612,31 @@ if(vO.z>-1.985&&vO.z<.83&&vO.y>mix(YB[wi],YB[wi+1],wf)+.006&&vO.y<mix(YT[wi],YT[
 if(vO.z>.3&&vO.z<.945&&abs(vO.x)<mix(.6,.695,(vO.z-.285)/.67))discard;
 if(vO.z<-2.142&&vO.z>-2.327&&vO.y>1.2&&abs(vO.x)<mix(.622,.565,(vO.z+2.335)/.2))discard;`); };
   const shell = paint.clone(), lining = mat(0x24262a, { roughness: 1, side: 1 }); shell.onBeforeCompile = holes; lining.onBeforeCompile = holes;
-  { // inside: a real cabin. Low floor, footwells, door panels, console, three rows of cognac leather
-    const le = mat(0x6b4529, { roughness: .6 }), pf = mat(0x5a3820, { roughness: .75 }), dkp = mat(0x15171a, { roughness: .8 }), rug = mat(0x0c0d0f, { roughness: 1 }), oak = mat(0x6e4f30, { roughness: .5 }), I = grp(0, 0, 0, g), FL = .64, RF = .87;
+  { // inside: a real cabin. Low floor, footwells, door panels, console, three rows of light leather
+    const le = mat(0xd4bb96, { roughness: .6 }), pf = mat(0xbba284, { roughness: .75 }), dkp = mat(0x15171a, { roughness: .8 }), rug = mat(0x0c0d0f, { roughness: 1 }), oak = mat(0x6e4f30, { roughness: .5 }), I = grp(0, 0, 0, g), FL = .64, RF = .87;
     box(1.42, .02, 1.52, rug, 0, FL, -.27, I); box(1.42, .02, 1.12, rug, 0, RF, -1.57, I); box(1.42, RF - FL, .02, rug, 0, (FL + RF) / 2, -1.02, I); box(1.42, .3, .02, rug, 0, 1.02, -2.12, I); box(1.42, .54, .02, rug, 0, .9, .49, I); box(1.42, .02, .5, dkp, 0, 1.162, .64, I); // floor, step up over the rear axle, tail wall, firewall, cowl
-    for (const s of [-1, 1]) { box(.02, .54, 2.62, dkp, s * .705, .9, -.81, I); box(.12, .018, 2.36, dkp, s * .752, 1.164, -.74, I); for (const [z, l] of [[-.1, .72], [-.98, .6]]) { rbox(.07, .06, l, .025, le, s * .675, 1.03, z, I); rbox(.03, .022, l * 1.1, .008, oak, s * .692, 1.105, z, I); rbox(.05, .1, l * .8, .02, dkp, s * .682, .78, z, I); } }
+    for (const s of [-1, 1]) { box(.02, .54, 2.62, dkp, s * .705, .9, -.81, I); box(.12, .018, 2.36, dkp, s * .752, 1.164, -.74, I); for (const [z, l] of [[-.1, .72], [-.98, .6]]) { rbox(.07, .06, l, .025, le, s * .675, 1.03, z, I); if (!interior || z < -.5) rbox(.03, .022, l * 1.1, .008, oak, s * .692, 1.105, z, I); rbox(.05, .1, l * .8, .02, dkp, s * .682, .78, z, I); } }
     const seat = (x, z, w, top, sit, r, fl, len = .44) => { const q = grp(x, sit - .05, z, I), h = top - sit + .05; q.rotation.x = r; rbox(w, h, .13, .05, le, 0, h / 2, 0, q); rbox(w * .56, h * .8, .03, .012, pf, 0, h / 2, .062, q); for (const k of [-1, 1]) { cyl(.007, .007, .12, cr, k * .05, h + .03, 0, q, 6); rbox(.055, h * .72, .07, .025, le, k * (w / 2 - .035), h * .46, .07, q); } rbox(w * .56, .14, .09, .035, le, 0, h + .12, .01, q);
       const cz = z + len / 2 + .02; rbox(w, .13, len, .05, le, x, sit - .065, cz, I); rbox(w * .58, .02, len * .84, .008, pf, x, sit + .002, cz, I); for (const k of [-1, 1]) rbox(.06, .06, len * .9, .025, le, x + k * (w / 2 - .035), sit + .008, cz, I); rbox(w * .8, sit - .13 - fl, len * .72, .02, dkp, x, (sit - .13 + fl) / 2, cz, I); };
     seat(.36, -.42, .46, 1.49, .87, -.16, FL); seat(-.36, -.42, .46, 1.49, 1, -.16, FL); for (const x of [-.47, 0, .47]) seat(x, -1.04, .42, 1.45, .98, -.18, FL, .4); for (const x of [-.34, .34]) seat(x, -1.68, .4, 1.41, 1.02, -.16, RF, .36);
-    rbox(.21, .32, .86, .04, dkp, 0, .8, -.02, I); rbox(.19, .05, .36, .022, le, 0, .975, -.26, I); rbox(.17, .012, .4, .005, oak, 0, .962, .14, I); for (const z of [.02, .11]) cyl(.034, .034, .012, rug, 0, .966, z, I, 24); cyl(.012, .015, .05, cr, 0, .985, .23, I, 14); rbox(.034, .036, .05, .012, mat(0xcfe0ea, { roughness: .08 }), 0, 1.02, .23, I); // console, cups, crystal shifter
-    rbox(1.42, .13, .34, .05, dkp, 0, 1.19, .56, I); rbox(1.4, .3, .2, .05, dkp, 0, 1.0, .6, I); rbox(1.3, .02, .27, .01, le, 0, 1.252, .565, I); rbox(1.2, .006, .025, .002, rug, 0, 1.263, .66, I); rbox(1.36, .02, .02, .006, oak, 0, 1.215, .39, I); rbox(.34, .05, .1, .02, dkp, .36, 1.268, .46, I); cyl(.022, .026, .26, dkp, .36, 1.2, .38, I, 14).rotation.x = 1.15;
-    for (const [x, w] of [[.29, .07], [.43, .07]]) rbox(w, .1, .012, .005, cr, x, .8, .44, I).rotation.x = -.5; // pedals
-    // seventy-odd parts become one mesh per material
-    I.updateMatrixWorld(true); const by = new Map(), inv = I.matrixWorld.clone().invert(); I.traverse(o => { if (!o.isMesh) return; const q = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(inv.clone().multiply(o.matrixWorld)); by.has(o.material) ? by.get(o.material).push(q) : by.set(o.material, [q]); o.geometry.dispose(); }); I.clear(); for (const [m, L] of by) M(mergeGeometries(L), m, 0, 0, 0, I).castShadow = false;
-    const sw = grp(.36, 1.27, .27, g); sw.rotation.x = -.42; M(new THREE.TorusGeometry(.165, .015, 10, 40), dkp, 0, 0, 0, sw); rbox(.13, .09, .03, .012, dkp, 0, 0, .005, sw); box(.3, .025, .012, dkp, 0, 0, 0, sw); fuse(sw); g.steer = a => { for (const k of g.knuckles) k.rotation.y = a; sw.rotation.z = a * 3.2; }; g.wheelIn = sw; const sc = rbox(.17, .24, .014, .006, mat(0x05070a, { roughness: .1, emissive: 0x24507a, emissiveIntensity: .22 }), 0, 1.31, .4, g); sc.rotation.x = -.2; }
+    rbox(.21, .32, .86, .04, dkp, 0, .8, -.02, I); rbox(.19, .05, .36, .022, le, 0, .975, -.26, I);
+    if (interior) {
+      const keep = cockpit(g, I, { dark: dkp, hide: le, rug, metal: cr }, { M, grp, box, cyl, plane, tex, mat, fuse, tube });
+      I.traverse(o => { o.castShadow = o.receiveShadow = false; });
+      fuse(I, keep);
+      g.cabin = I;
+    } else {
+      rbox(.17, .012, .4, .005, oak, 0, .962, .14, I); for (const z of [.02, .11]) cyl(.034, .034, .012, rug, 0, .966, z, I, 24); cyl(.012, .015, .05, cr, 0, .985, .23, I, 14); rbox(.034, .036, .05, .012, mat(0xcfe0ea, { roughness: .08 }), 0, 1.02, .23, I); // console, cups, crystal shifter
+      rbox(1.42, .13, .34, .05, dkp, 0, 1.19, .56, I); rbox(1.4, .3, .2, .05, dkp, 0, 1.0, .6, I); rbox(1.3, .02, .27, .01, le, 0, 1.252, .565, I); rbox(1.2, .006, .025, .002, rug, 0, 1.263, .66, I); rbox(1.36, .02, .02, .006, oak, 0, 1.215, .39, I); rbox(.34, .05, .1, .02, dkp, .36, 1.268, .46, I); cyl(.022, .026, .26, dkp, .36, 1.2, .38, I, 14).rotation.x = 1.15;
+      for (const [x, w] of [[.29, .07], [.43, .07]]) rbox(w, .1, .012, .005, cr, x, .8, .44, I).rotation.x = -.5; // pedals
+      // seventy-odd parts become one mesh per material
+      I.updateMatrixWorld(true); const by = new Map(), inv = I.matrixWorld.clone().invert(); I.traverse(o => { if (!o.isMesh) return; const q = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(inv.clone().multiply(o.matrixWorld)); by.has(o.material) ? by.get(o.material).push(q) : by.set(o.material, [q]); o.geometry.dispose(); }); I.clear(); for (const [m, L] of by) M(mergeGeometries(L), m, 0, 0, 0, I).castShadow = false;
+      const sw = grp(.36, 1.27, .27, g); sw.rotation.x = -.42; M(new THREE.TorusGeometry(.165, .015, 10, 40), dkp, 0, 0, 0, sw); rbox(.13, .09, .03, .012, dkp, 0, 0, .005, sw); box(.3, .025, .012, dkp, 0, 0, 0, sw); fuse(sw); g.steer = a => { for (const k of g.knuckles) k.rotation.y = a; sw.rotation.z = a * 3.2; }; g.wheelIn = sw; const sc = rbox(.17, .24, .014, .006, mat(0x05070a, { roughness: .1, emissive: 0x24507a, emissiveIntensity: .22 }), 0, 1.31, .4, g); sc.rotation.x = -.2;
+    }
+  }
   loft([...range(-2.36, -2, 22), ...range(-1.95, .95, 50), 1.02], z => { const P = []; for (let i = 0; i <= 240; i++) { const q = i / 240 * Math.PI, c = Math.cos(q), y = B0 + (GT(z) - B0) * Math.pow(Math.sin(q), EG); P.push([Math.sign(c) * Math.pow(Math.abs(c), EG) * GW(z) * tap(y), y]); } return P; }, 60, shell);
   { const o = g.children[g.children.length - 1], k = new THREE.Mesh(o.geometry, lining); k.scale.set(.985, 1, 1); k.position.y = -.008; g.add(k); }
-  const pane = (f, nu, nv, m) => { const a = skin(f, nu, nv, m); a.renderOrder = 2; a.receiveShadow = false; const b = new THREE.Mesh(a.geometry, sheen); b.renderOrder = 3; g.add(b); };
+  const pane = (f, nu, nv, m) => { const a = skin(f, nu, nv, m); a.renderOrder = 2; a.receiveShadow = false; const b = new THREE.Mesh(a.geometry, sheen); b.renderOrder = 3; g.add(b); if (m === tintF && g.windshield) g.windshield.push(a, b); };
   const ws = (u0, u1, v0, v1, n, m, k) => skin((u, v) => { const V = lerp(v0, v1, v), z = lerp(.99, .235, V), x = (lerp(u0, u1, u) * 2 - 1) * lerp(.735, .635, V); return [x, gy(z, x) + k, z + k]; }, n, n, m); ws(0, 1, 0, .075, 24, bk, .006); ws(0, 1, .93, 1, 24, bk, .006); ws(0, .035, 0, 1, 24, bk, .006); ws(.965, 1, 0, 1, 24, bk, .006); ws(.43, .57, .84, .94, 8, bk, .005); pane((u, v) => { const z = lerp(.955, .285, v), x = (u * 2 - 1) * lerp(.7, .605, v); return [x, gy(z, x) + .01, z + .01]; }, 24, 24, tintF);
   pane((u, v) => { const z = lerp(-2.335, -2.13, v), x = (u * 2 - 1) * lerp(.63, .57, v); return [x, gy(z, x) + .004, z - .012]; }, 20, 20, tintR); skin((u, v) => { const z = lerp(-1.55, .08, v), x = (u * 2 - 1) * .52; return [x, gy(z, x) + .006, z]; }, 12, 16, glass);
   // curved strips that follow the nose and tail corners: l is the distance from the centre line
@@ -571,7 +652,15 @@ if(vO.z<-2.142&&vO.z>-2.327&&vO.y>1.2&&abs(vO.x)<mix(.622,.565,(vO.z+2.335)/.2))
     // doors, handles, trims
     for (const z of [-.24, -1.1]) { rbox(.02, .06, .19, .009, line, s * (secX(z, .99) - .002), .985, z, g); rbox(.028, .03, .2, .012, paint, s * (secX(z, .99) + .018), .995, z, g); }
     skin((u, v) => { const z = lerp(.66, -.9, u), y = lerp(.436, .482, v) + .02 * (1 - u) * 0; return [s * (secX(z, y) + .006 + .02 * Math.sin(v * Math.PI)), y, z]; }, 20, 6, cr); skin((u, v) => { const z = lerp(1.005, -1.005, u), y = lerp(.285, .385, v); return [s * (secX(z, y) + .006), y, z]; }, 30, 5, bk);
-    const mr = rbox(.222, .132, .12, .05, paint, s * 1.08, 1.222, .66, g); mr.rotation.y = s * .18; rbox(.184, .102, .02, .008, cr, s * 1.07, 1.222, .601, g).rotation.y = s * .18; rbox(.12, .009, .014, .004, mat(0xd98a2a, { roughness: .2, emissive: 0x6a3000, emissiveIntensity: .3 }), s * 1.115, 1.2, .716, g).rotation.y = s * .25; rbox(.2, .05, .11, .02, bk, s * 1.075, 1.166, .657, g).rotation.y = s * .18; const am = box(.17, .035, .06, bk, s * .96, 1.155, .68, g); am.rotation.z = s * .25;
+    const mr = rbox(.222, .132, .12, .05, paint, s * 1.08, 1.222, .66, g); mr.rotation.y = s * .18;
+    if (interior) {
+      // Reuse the corresponding edge of the panoramic rear camera for each door glass.
+      const mirror = plane(.174, .095, g.rearView, s * 1.07, 1.222, .588, g);
+      mirror.rotation.y = Math.PI + s * .18;
+      const uv = mirror.geometry.attributes.uv;
+      for (let j = 0; j < uv.count; j++) uv.setX(j, (s > 0 ? 1 : .38) - uv.getX(j) * .38);
+    }
+    rbox(.184, .102, .02, .008, cr, s * 1.07, 1.222, .601, g).rotation.y = s * .18; rbox(.12, .009, .014, .004, mat(0xd98a2a, { roughness: .2, emissive: 0x6a3000, emissiveIntensity: .3 }), s * 1.115, 1.2, .716, g).rotation.y = s * .25; rbox(.2, .05, .11, .02, bk, s * 1.075, 1.166, .657, g).rotation.y = s * .18; const am = box(.17, .035, .06, bk, s * .96, 1.155, .68, g); am.rotation.z = s * .25;
     // rolled arch lips and dark wells
     for (const w of [WZ, -WZ]) { const LP = [[-.03, -.05], [-.01, -.004], [0, .0045], [.02, .0055], [.04, .003], [.052, -.002]]; skin((u, v) => { const a = lerp(-.1, Math.PI + .1, u), q = v * (LP.length - 1), i = Math.min(LP.length - 2, Math.floor(q)), r = WR + lerp(LP[i][0], LP[i + 1][0], q - i), z = w + Math.cos(a) * r, y = Math.max(.27, WY + Math.sin(a) * r); return [s * (secX(z, y) + lerp(LP[i][1], LP[i + 1][1], q - i)), y, z]; }, 72, 10, paint);
       const dk2 = new THREE.MeshBasicMaterial({ color: 0x030304, side: 2 }), wl = M(new THREE.CylinderGeometry(WR - .008, WR - .008, .37, 48, 1, true, -.2, Math.PI + .4), dk2, s * .75, WY, w, g); wl.rotation.z = Math.PI / 2; const bkp = M(new THREE.CircleGeometry(WR, 40, -.2, Math.PI + .4), dk2, s * .566, WY, w, g); bkp.rotation.y = Math.PI / 2; }
@@ -616,20 +705,54 @@ if(vO.z<-2.142&&vO.z>-2.327&&vO.y>1.2&&abs(vO.x)<mix(.622,.565,(vO.z+2.335)/.2))
   for (const s of [-1, 1]) for (const z of [WZ, -WZ]) { const kn = grp(s * .84, WY, z, g), w = grp(0, 0, 0, kn), T = M(new THREE.LatheGeometry(tp, 64), ty, 0, 0, 0, w); T.rotation.z = Math.PI / 2; const bar = M(new THREE.CylinderGeometry(.297, .297, .22, 56, 1, true), dk, 0, 0, 0, w); bar.rotation.z = Math.PI / 2; const f = grp(0, 0, 0, w); f.rotation.y = s * Math.PI / 2; M(backG, dk, 0, 0, .056, f); M(faceG, cut, 0, 0, .104, f); M(new THREE.TorusGeometry(.293, .0085, 10, 72), cut, 0, 0, .112, f); const hb = cyl(.034, .036, .02, dk, 0, 0, .078, f, 28); hb.rotation.x = Math.PI / 2; M(new THREE.TorusGeometry(.031, .003, 8, 28), cut, 0, 0, .089, f); for (let i = 0; i < 5; i++) { const a = (i + .5) * TAU / 5, n = cyl(.008, .008, .02, cut, Math.cos(a) * .058, Math.sin(a) * .058, .076, f, 6); n.rotation.x = Math.PI / 2; }
     const dc = cyl(.215, .215, .022, rotor, s * .008, 0, 0, kn, 48); dc.rotation.z = Math.PI / 2; const hat = cyl(.09, .09, .03, dk, s * .013, 0, 0, kn, 32); hat.rotation.z = Math.PI / 2; const ca = M(new THREE.TorusGeometry(.18, .034, 10, 20, 1), calM, s * .023, 0, 0, kn); ca.rotation.set(0, Math.PI / 2, 0); g.wheels.push(w); if (z > 0) g.knuckles.push(kn); }
   // wipers, aerial, badges, parking sensors, and the shadow it stands in
-  for (const [x, r] of [[.3, .12], [-.26, .2]]) { const w = grp(x, 0, 0, g), A = [.98, .33].map((z, i) => [0, 0, 0]); const P = []; for (let i = 0; i <= 8; i++) { const k = i / 8, X = x + lerp(-.34, .3, k), z = .93 - .02 * k - r * .2 * k; P.push([X - x, gy(z, X) + .024, z + .018]); } tube(P, .007, bk, w, false, 16); }
-  { const S = new THREE.Shape(); S.moveTo(-.1, 0); S.lineTo(.11, 0); S.quadraticCurveTo(.03, .03, -.05, .062); S.quadraticCurveTo(-.085, .066, -.085, .04); S.closePath(); const f = M(new THREE.ExtrudeGeometry(S, { depth: .012, bevelEnabled: true, bevelSize: .008, bevelThickness: .012, bevelSegments: 4 }), paint, .006, 1.728, -1.78, g); f.rotation.y = -Math.PI / 2; } const bdg = (t, w, x) => { const o = sign(t, { w, h: .055, fg: '#e3e9ef', size: 190 }); o.position.set(x, .83, -2.478); o.rotation.y = Math.PI; g.add(o); }; bdg('XC10T', .2, .62 * .9); bdg('T8 AWD', .22, -.56); for (const [z, y] of [[2.478, .4], [-2.468, .56]]) for (const x of [-.6, .6]) { const o = cyl(.013, .013, .006, line, x, y, z, g, 16); o.rotation.x = Math.PI / 2; }
+  for (const x of [.3, -.26]) {
+    const blade = [];
+    for (let i = 0; i <= 8; i++) {
+      const X = x + lerp(-.34, .3, i / 8), z = .963 - .02 * i / 8;
+      blade.push([X, gy(z, X) + .012, z + .01]);
+    }
+    tube(blade, .006, bk, g, false, 16);
+    tube([[x - .18, 1.16, .99], [x - .12, 1.204, .983], blade[4]], .006, bk, g, false, 8);
+  }
+  { const S = new THREE.Shape(); S.moveTo(-.1, 0); S.lineTo(.11, 0); S.quadraticCurveTo(.03, .03, -.05, .062); S.quadraticCurveTo(-.085, .066, -.085, .04); S.closePath(); const f = M(new THREE.ExtrudeGeometry(S, { depth: .012, bevelEnabled: true, bevelSize: .008, bevelThickness: .012, bevelSegments: 4 }), paint, .006, 1.728, -1.78, g); f.rotation.y = -Math.PI / 2; } const bdg = (t, w, x) => { const o = sign(t, { w, h: .055, fg: '#e3e9ef', size: 190 }); o.position.set(x, .83, -2.478); o.rotation.y = Math.PI; g.add(o); }; bdg('XC90', .2, .62 * .9); bdg('T8 AWD', .22, -.56); for (const [z, y] of [[2.478, .4], [-2.468, .56]]) for (const x of [-.6, .6]) { const o = cyl(.013, .013, .006, line, x, y, z, g, 16); o.rotation.x = Math.PI / 2; }
   const ct = tex(256, 512, (c, W, H) => { c.filter = 'blur(20px)'; c.fillStyle = '#000'; c.beginPath(); c.roundRect(52, 46, W - 104, H - 92, 40); c.fill(); c.filter = 'blur(7px)'; for (const x of [70, W - 70]) for (const y of [H / 2 - 124, H / 2 + 124]) { c.beginPath(); c.ellipse(x, y, 13, 26, 0, 0, TAU); c.fill(); } }), cs = plane(3.05, 6.05, new THREE.MeshBasicMaterial({ map: ct, transparent: true, opacity: .82, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), 0, .012, 0, g); cs.rotation.x = -Math.PI / 2; cs.castShadow = cs.receiveShadow = false; cs.renderOrder = 1;
   g.roll = d => { g.wheels.forEach(w => { w.rotation.x += d / .385; }); cs.rotation.y = -g.rotation.z; }; g.paint = paint; { // brushed metal: highlights stretch along the grain on the trim and wheels
     const done = new Map(); g.traverse(o => { const m = o.material, uv = o.geometry && o.geometry.attributes.uv; if (!m || !uv || Array.isArray(m) || !(m.metalness >= .8) || m === paint || m === bodyPaint || m === cr) return; if (!done.has(m)) { const q = new THREE.MeshPhysicalMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(q, m); q.defines = { STANDARD: '', PHYSICAL: '' }; q.anisotropy = .3; q.roughness = Math.max(.28, q.roughness); q.color.multiplyScalar(.42); done.set(m, q); } o.material = done.get(m); });
   }
   { // four hundred parts down to a few dozen. Whatever the inside camera has to look past (windshield frame, dash screen) stays separate.
-    const keep = [...g.knuckles, g.wheelIn], b = new THREE.Box3(), q = V(), z = V(); g.wheels.forEach(w => { fuse(w); if (!keep.includes(w.parent)) keep.push(w.parent); }); g.updateMatrixWorld(true);
+    const keep = [...g.knuckles, g.cabin || g.wheelIn], b = new THREE.Box3(), q = V(), z = V(); g.wheels.forEach(w => { fuse(w); if (!keep.includes(w.parent)) keep.push(w.parent); }); g.updateMatrixWorld(true);
     g.traverse(o => { if (!o.isMesh) return; b.setFromObject(o).getCenter(q); b.getSize(z); if (q.z > .3 && q.z < 1.05 && q.y > 1.26 && z.z < 1 && Math.abs(q.x) < .8) keep.push(o); }); fuse(g, keep); g.traverse(o => { if (o.material === lining) o.castShadow = false; });
   }
   return g;
 }
-export function makeCar(color) { const g = grp(), p = mat(color, { roughness: .3, metalness: .4 }), gl = mat(0x0a0f16, { roughness: .1 }); rbox(1.8, .62, 4.2, .2, p, 0, .62, 0, g); rbox(1.5, .55, 2.1, .22, gl, 0, 1.12, -.2, g); for (const s of [-1, 1]) { for (const z of [1.3, -1.3]) { const w = cyl(.34, .34, .24, mat(0x0c0c0e), s * .82, .34, z, g); w.rotation.z = Math.PI / 2; } box(.3, .12, .05, glow(0xff1525, 2.5), s * .65, .75, -2.1, g); box(.3, .12, .05, glow(0xfff2cc, 2.5), s * .65, .68, 2.1, g); } return g; }
-export function makeJet({ env = 'high', shine = 1, lit = .02 } = {}) { // long-range business jet: swept wings behind the name, T-tail, rear engines
+export function makeCar(color) {
+  const g = grp(), p = mat(color, { roughness: .3, metalness: .4 });
+  p.name = 'Traffic paint';
+  const gl = mat(0x0a1521, { roughness: .13 }), tire = mat(0x101014), rim = mat(0x85909b, { metalness: .7 });
+  const tail = glow(0xff1525, 2.5), head = glow(0xfff2cc, 2.5);
+  rbox(1.8, .62, 4.2, .2, p, 0, .62, 0, g);
+  rbox(1.53, .55, 2.3, .21, gl, 0, 1.12, -.2, g);
+  rbox(1.37, .1, 1.65, .046, p, 0, 1.39, -.23, g);
+  box(1.4, .14, 3.58, tire, 0, .295, 0, g);
+  for (const z of [-1.3, 1.3]) box(1.66, .105, .15, rim, 0, .23, z, g);
+  box(.13, .1, 3.12, rim, .48, .205, -.18, g);
+  box(1.61, .11, .11, tire, 0, .52, -2.06, g);
+  box(.41, .13, .025, rim, 0, .69, -2.105, g);
+  box(1.2, .15, .03, tire, 0, .65, 2.09, g);
+  for (const side of [-1, 1]) {
+    for (const z of [1.3, -1.3]) {
+      cyl(.34, .34, .24, tire, side * .82, .34, z, g, 14).rotation.z = Math.PI / 2;
+      cyl(.19, .19, .03, rim, side * .94, .34, z, g, 12).rotation.z = Math.PI / 2;
+    }
+    box(.07, .48, .08, p, side * .745, 1.12, -.31, g);
+    box(.2, .115, .13, p, side * .89, 1.01, .65, g);
+    box(.34, .12, .05, tail, side * .65, .75, -2.09, g);
+    box(.31, .035, .05, tail, side * .65, .62, -2.09, g);
+    box(.3, .12, .05, head, side * .65, .68, 2.1, g);
+  }
+  return fuse(g);
+}
+export function makeJet({ env = 'high', shine = 1, lit = .02, boarding = false } = {}) { // long-range business jet: swept wings behind the name, T-tail, rear engines
   const g = grp(), envMap = shineEnv(env), EI = { envMap, envMapIntensity: shine, side: 2 }, wh = new THREE.MeshPhysicalMaterial({ color: 0xf1f3f6, roughness: .42, clearcoat: 1, clearcoatRoughness: .06, ...EI, envMapIntensity: .62 * shine }), gr = new THREE.MeshPhysicalMaterial({ color: 0x0f6a35, roughness: .4, metalness: .3, clearcoat: 1, clearcoatRoughness: .04, ...EI }), gl = new THREE.MeshPhysicalMaterial({ color: 0x06090e, roughness: .03, clearcoat: 1, emissive: 0x5f9fc0, emissiveIntensity: lit * .1, ...EI, envMapIntensity: 1.25 * shine }), wg = new THREE.MeshPhysicalMaterial({ color: 0x0a0c10, roughness: .06, clearcoat: 1, emissive: 0xffc98a, emissiveIntensity: lit, ...EI }), al = mat(0xc3c9d0, { metalness: 1, roughness: .2, ...EI }), sm = mat(0x9aa1aa, { roughness: .6, side: 2 });
   const R = mono([[-8.6, .1], [-7.6, .36], [-6, .74], [-4.6, .99], [-3, 1.1], [0, 1.12], [4, 1.12], [5, 1.085], [5.7, .985], [6.3, .84], [6.9, .645], [7.4, .455], [7.75, .285], [7.93, .15], [8, .03]]), Y = z => (z > 5 ? -.3 * ((z - 5) / 3) ** 2 - .06 * sstep(6.1, 6.9, z) : z < -3.5 ? .5 * ((-3.5 - z) / 5.1) ** 1.8 : 0), S = (z, a, o = 0) => [Math.sin(a) * (R(z) + o), Math.cos(a) * (R(z) + o) + Y(z), z];
   const skin = (f, nu, nv, m) => { const pos = [], uv = [], idx = []; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { pos.push(...f(i / nu, j / nv)); uv.push(i / nu, j / nv); } for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, b = a + nu + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); } const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); q.setIndex(idx); q.computeVertexNormals(); return M(q, m, 0, 0, 0, g); };
@@ -645,7 +768,37 @@ export function makeJet({ env = 'high', shine = 1, lit = .02 } = {}) { // long-r
     const box2 = (z0, z1, a0, a1, r, w = 3) => both(Y => { c.strokeStyle = bump ? '#000' : 'rgba(25,32,45,.6)'; c.lineWidth = w; const y0 = Math.min(Y(a0), Y(a1)), h = Math.abs(Y(a1) - Y(a0)); c.beginPath(); c.roundRect(X(z0), y0, X(z1) - X(z0), h, r); c.stroke(); }); box2(4.72, 5.38, .95, 1.9, 26, 5); box2(-3.3, -2.75, .95, 1.4, 16); box2(-6.9, -6.45, 1.5, 1.9, 10); box2(2.2, 2.7, 2.3, 2.6, 8); box2(6.95, 7.0, 0, 3.1, 0, 2);
     if (!bump) { for (const s of [1, -1]) { const t = (q, z, a, px, col = '#1d2a3a') => { c.save(); c.translate(X(z), A(s > 0 ? a : TAU - a)); c.scale(s > 0 ? -1 : 1, s > 0 ? 1 : -1); c.font = `700 ${px}px Arial,sans-serif`; c.fillStyle = col; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(q, 0, 0); c.restore(); }; t('N10TZEK', -5.2, 1.78, 84, '#fff'); t('RESCUE  ►', 5.05, 2.0, 15, '#c22'); t('UNITED STATES OF ZEK', -.95, .74, 58, '#0f5e30'); t('NO STEP', -3.05, 1.5, 15, '#c22'); } c.fillStyle = '#5d6670'; for (const [z, a] of [[6.5, 1.75], [6.35, 1.95], [6.7, 1.9]]) both(Y => { c.beginPath(); c.arc(X(z), Y(a), 9, 0, TAU); c.fill(); c.fillStyle = '#23282e'; c.beginPath(); c.arc(X(z), Y(a), 4, 0, TAU); c.fill(); c.fillStyle = '#5d6670'; }); }
   }), fm = skinT(0), fb = skinT(1); fm.anisotropy = 8; fb.colorSpace = ''; const hull = wh.clone(); hull.color.set(0xe4e7ec); hull.envMapIntensity = .8 * shine; hull.map = fm; hull.bumpMap = fb; hull.bumpScale = 1.1;
-  { const o = skin((u, v) => S(lerp(-8.6, 8, 1 - (1 - v) ** 1.15), u * TAU), 72, 130, hull), q = o.geometry, P = q.attributes.position, U = q.attributes.uv, N = q.attributes.normal; for (let j = 0; j <= 130; j++) { for (let i = 0; i <= 72; i++) U.setXY(j * 73 + i, (P.getZ(j * 73 + i) + 8.6) / 16.6, 1 - i / 72); const a = j * 73, b = a + 72, n = V(N.getX(a) + N.getX(b), N.getY(a) + N.getY(b), N.getZ(a) + N.getZ(b)).normalize(); N.setXYZ(a, n.x, n.y, n.z); N.setXYZ(b, n.x, n.y, n.z); } }
+  const door = boarding ? grp(0, 0, 0, g) : null;
+  { const o = skin((u, v) => S(lerp(-8.6, 8, 1 - (1 - v) ** 1.15), u * TAU), 72, 130, hull), q = o.geometry, P = q.attributes.position, U = q.attributes.uv, N = q.attributes.normal; for (let j = 0; j <= 130; j++) { for (let i = 0; i <= 72; i++) U.setXY(j * 73 + i, (P.getZ(j * 73 + i) + 8.6) / 16.6, 1 - i / 72); const a = j * 73, b = a + 72, n = V(N.getX(a) + N.getX(b), N.getY(a) + N.getY(b), N.getZ(a) + N.getZ(b)).normalize(); N.setXYZ(a, n.x, n.y, n.z); N.setXYZ(b, n.x, n.y, n.z); }
+    if (door) {
+      // Split the existing hull along its panel grid so the closed plug matches the paint and normals.
+      const frame = [], panel = [], index = q.index.array;
+      for (let i = 0; i < index.length; i += 6) {
+        const v = index[i], a = v % 73, z = P.getZ(v);
+        const dest = a >= 44 && a < 66 && z >= 4.44 && z < 5.5 ? panel : frame;
+        dest.push(...index.subarray(i, i + 6));
+      }
+      const plug = q.clone();
+      plug.setIndex(panel); q.setIndex(frame);
+      M(plug, hull, 0, 0, 0, door);
+      const liner = mat(0x222c34), carpet = mat(0x184336);
+      box(1.5,.05,1.06,carpet,-.09,-.785,4.98,g);
+      box(.06,1.45,1.16,liner,.65,.02,4.98,g);
+      for (const z of [4.45, 5.5]) {
+        box(.24,1.46,.024,liner,-.52,.02,z,g);
+        const jamb = Array.from({length:23}, (_,i) => S(z, -(6+i)*TAU/72, .003));
+        tube(jamb, .023, al, g, false, 34);
+      }
+      box(.045,.032,1.16,glow(0xffcf83,2),-.47,.831,4.97,g);
+      const light = lamp(g,0xffc98a,3,-.62,.62,4.98,3);
+      g.openDoor = k => {
+        door.position.x = -.19 * sstep(0,.26,k);
+        door.position.z = -1.18 * sstep(.18,1,k);
+        light.intensity = 3 * k;
+      };
+      g.openDoor(0);
+    }
+  }
   { const o = cyl(.1, .13, .34, al, 0, .52, -8.62, g, 24); o.rotation.x = -Math.PI / 2; const i = cyl(.075, .075, .02, mat(0x0a0a0c), 0, .52, -8.8, g, 20); i.rotation.x = Math.PI / 2; const f = sph(1, wh, 0, -.66, -1.75, g, 1.02, .52, 3.1); f.castShadow = false; f.material = gr.clone(); f.material.envMapIntensity = .3 * shine; }
   // control surfaces, spoilers and rivets for anything with an aerofoil (canvas x goes round the section, y along the span)
   const foilT = bump => tex(1024, 2048, (c, W, H) => { const C = k => Math.acos(1 - 2 * k) / TAU * W; c.fillStyle = bump ? '#808080' : '#fff'; c.fillRect(0, 0, W, H); if (!bump) { c.fillStyle = '#aeb6bf'; c.fillRect(0, 0, C(.05), H); c.fillRect(W - C(.05), 0, C(.05), H); } const ln = bump ? '#000' : 'rgba(25,32,45,.5)', l = (x0, y0, x1, y1, w = 3) => { c.strokeStyle = ln; c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); }; for (const m of [0, 1]) { const x = k => m ? W - C(k) : C(k); l(x(.05), 0, x(.05), H); l(x(.72), H * .06, x(.72), H * .97, 5); l(x(.2), 0, x(.2), H, 1.6); l(x(.5), 0, x(.5), H, 1.6); for (const y of [.06, .36, .66, .97]) l(x(.72), H * y, x(1), H * y, 5); for (let i = 1; i < 14; i++) l(x(.05), H * i / 14, x(.72), H * i / 14, 1.4); if (!m) for (const [a, b] of [[.4, .5], [.51, .61], [.62, .7]]) { c.strokeRect(x(.56), H * a, x(.7) - x(.56), H * (b - a)); } c.fillStyle = bump ? 'rgba(255,255,255,.4)' : 'rgba(25,32,45,.2)'; for (let i = 0; i < 260; i++) for (const k of [.055, .2, .5]) { c.beginPath(); c.arc(x(k) + 7 * (m ? -1 : 1), H * i / 260, 1.6, 0, TAU); c.fill(); } } }), wT = foilT(0), wB = foilT(1); wT.anisotropy = 8; wB.colorSpace = ''; const wing = wh.clone(); wing.color.set(0xdde1e7); wing.map = wT; wing.bumpMap = wB; wing.bumpScale = .8; const tail = gr.clone(); tail.map = wT; tail.bumpMap = wB; tail.bumpScale = .8;
@@ -661,13 +814,29 @@ export function makeJet({ env = 'high', shine = 1, lit = .02 } = {}) { // long-r
     for (const [x, y, z] of [[2.0, -.6, -3.95], [3.3, -.45, -4.35], [4.6, -.3, -4.75]]) sph(1, wh, s * x, y + .02, z, g, .055, .075, .5); for (let i = 0; i < 3; i++) cyl(.006, .002, .24, al, s * (5.2 + i * .4), .0 + i * .02, -5.0 - i * .2, g, 6).rotation.x = -Math.PI / 2;
     g.strobe.push(sph(.05, glow(0xffffff, 8), s * 6.86, 1.17, -5.45, g)); const ll = sph(.12, glow(0xfff6dc, lit > .3 ? 7 : 1.2), s * 1.35, -.52, -1.22, g, 1, .7, .5); ll.castShadow = false;
     const nm = skin((u, v) => { const z = s > 0 ? lerp(4.4, .1, u) : lerp(.1, 4.4, u); return S(z, s * lerp(1.89, 1.47, v), .008); }, 50, 8, nameT); nm.castShadow = false;
-    { const w = skin((u, v) => { const q = u * TAU; return S(5.05 + Math.cos(q) * .1 * v, s * (1.2 + Math.sin(q) * .13 * v), .011); }, 24, 3, wg); w.castShadow = false; patch(4.8, 4.92, s * 1.52, s * 1.56, .012, al, 4, 2); } // cabin door window and handle
+    { const w = skin((u, v) => { const q = u * TAU; return S(5.05 + Math.cos(q) * .1 * v, s * (1.2 + Math.sin(q) * .13 * v), .011); }, 24, 3, wg); w.castShadow = false;
+      const handle = patch(4.8, 4.92, s * 1.52, s * 1.56, .012, al, 4, 2);
+      if (door && s < 0) door.add(w, handle); } // cabin door window and handle
     // cockpit glazing with body-coloured posts
     pane(v => 5.98 + .05 * v, v => 6.72 - .1 * v, .06, .6, s); pane(v => 5.92 + .02 * v, v => 6.56 - .2 * v, .74, 1.12, s); pane(v => 5.5 + .06 * v, v => 5.8 + .01 * v, .8, 1.14, s); { const P = []; for (let i = 0; i <= 8; i++) { const q = S(lerp(6.74, 6.12, i / 8), s * lerp(.12, .42, i / 8), .03); P.push(q); } tube(P, .008, seal, g, false, 16); } for (const [z, a] of [[6.75, 1.55], [6.62, 1.72]]) { const p0 = S(z, s * a, 0), p1 = S(z, s * a, .1); tube([p0, p1, [p1[0], p1[1], p1[2] + .2]], .012, al, g, false, 10); }
     foil([sec(0, 3.42, -7.55, 1.5, .11), sec(s * 1.4, 3.46, -8.05, 1.1, .08), sec(s * 2.7, 3.5, -8.55, .62, .05)], tail); sph(.05, glow(s > 0 ? 0xff2020 : 0x20ff50, 4), s * 6.5, .1, -4.45, g);
   }
   foil([sec(0, .55, -4.7, 3.6, .2, V(1, 0, 0)), sec(0, 1.1, -5.6, 2.8, .17, V(1, 0, 0)), sec(0, 3.45, -7.4, 1.65, .13, V(1, 0, 0))], tail); sph(.13, gr, 0, 3.45, -7.5, g, 1, .8, 2.2); for (const s of [-1, 1]) { const zt = sign('Z', { w: 1.1, h: 1.1, fg: '#ffd35a', size: 760 }); zt.position.set(s * .14, 2.1, -7.35); zt.rotation.y = s * Math.PI / 2; g.add(zt); } g.beacon = [sph(.055, glow(0xff2020, 6), 0, 1.15, 1, g), sph(.055, glow(0xff2020, 6), 0, -1.2, -.6, g)]; for (const [z, h] of [[2.6, .2], [-1.4, .24]]) { const S2 = new THREE.Shape(); S2.moveTo(0, 0); S2.lineTo(-.26, 0); S2.lineTo(-.2, h); S2.lineTo(-.11, h); S2.closePath(); const b = M(new THREE.ExtrudeGeometry(S2, { depth: .014, bevelEnabled: false }), wh, .007, 1.1, z, g); b.rotation.y = -Math.PI / 2; }
-  g.scale.z = 1.16; g.gear = grp(0, 0, 0, g); g.gear.scale.z = 1 / 1.16; for (const [x, z, n] of [[0, 5.8, 1], [-1.25, -3.36, 2], [1.25, -3.36, 2]]) { cyl(.055, .055, 1.1, chrome(), x, -1.3, z, g.gear); const b = cyl(.03, .03, .8, al, x, -1.25, z + .22, g.gear); b.rotation.x = .5; for (let i = 0; i < 2; i++) { const X = x + (i ? 1 : -1) * .13, w = M(new THREE.LatheGeometry([[.13, -.07], [.17, -.082], [.225, -.075], [.25, -.045], [.253, -.03], [.249, -.027], [.253, -.024], [.253, .024], [.249, .027], [.253, .03], [.25, .045], [.225, .075], [.17, .082], [.13, .07]].map(q => new THREE.Vector2(...q)), 40), mat(0x101012, { roughness: .85 }), X, -1.865, z, g.gear); w.rotation.z = Math.PI / 2; const h = cyl(.13, .13, .11, al, X, -1.865, z, g.gear, 28); h.rotation.z = Math.PI / 2; for (let q = 0; q < 6; q++) { const a = q / 6 * TAU, b = cyl(.022, .022, .13, mat(0x2a2d33), X, -1.865 + Math.cos(a) * .078, z + Math.sin(a) * .078, g.gear, 8); b.rotation.z = Math.PI / 2; } } const ax = cyl(.032, .032, .3, al, x, -1.865, z, g.gear); ax.rotation.z = Math.PI / 2; cyl(.075, .075, .55, wh, x, -1.12, z, g.gear); for (const [y, rr] of [[-1.5, .5], [-1.68, -.5]]) { const t = box(.05, .24, .02, al, x, y, z - .1, g.gear); t.rotation.x = rr; } for (const k of n > 1 ? [Math.sign(x)] : [-1, 1]) { const d = rbox(.02, .46, n > 1 ? .8 : .95, .008, n > 1 ? wh : gr, x + k * (n > 1 ? .2 : .24), -1.24, z, g.gear); d.rotation.z = k * .16; } if (n < 2) for (const k of [-1, 1]) { const q = sph(.065, glow(0xfff6dc, lit > .3 ? 9 : 1.5), k * .1, -1.33, z + .1, g.gear); q.castShadow = false; } }
+  const struts = [];
+  g.scale.z = 1.16; g.gear = grp(0, 0, 0, g); g.gear.scale.z = 1 / 1.16; for (const [x, z, n] of [[0, 5.8, 1], [-1.25, -3.36, 2], [1.25, -3.36, 2]]) {
+    const pivot = grp(x, -.83, z, g.gear);
+    const leg = grp(-x, .83, -z, pivot);
+    struts.push(pivot);
+    cyl(.055, .055, 1.1, chrome(), x, -1.3, z, leg); const b = cyl(.03, .03, .8, al, x, -1.25, z + .22, leg); b.rotation.x = .5; for (let i = 0; i < 2; i++) { const X = x + (i ? 1 : -1) * .13, w = M(new THREE.LatheGeometry([[.13, -.07], [.17, -.082], [.225, -.075], [.25, -.045], [.253, -.03], [.249, -.027], [.253, -.024], [.253, .024], [.249, .027], [.253, .03], [.25, .045], [.225, .075], [.17, .082], [.13, .07]].map(q => new THREE.Vector2(...q)), 40), mat(0x101012, { roughness: .85 }), X, -1.865, z, leg); w.rotation.z = Math.PI / 2; const h = cyl(.13, .13, .11, al, X, -1.865, z, leg, 28); h.rotation.z = Math.PI / 2; for (let q = 0; q < 6; q++) { const a = q / 6 * TAU, b = cyl(.022, .022, .13, mat(0x2a2d33), X, -1.865 + Math.cos(a) * .078, z + Math.sin(a) * .078, leg, 8); b.rotation.z = Math.PI / 2; } } const ax = cyl(.032, .032, .3, al, x, -1.865, z, leg); ax.rotation.z = Math.PI / 2; cyl(.075, .075, .55, wh, x, -1.12, z, leg); for (const [y, rr] of [[-1.5, .5], [-1.68, -.5]]) { const t = box(.05, .24, .02, al, x, y, z - .1, leg); t.rotation.x = rr; } for (const k of n > 1 ? [Math.sign(x)] : [-1, 1]) { const d = rbox(.02, .46, n > 1 ? .8 : .95, .008, n > 1 ? wh : gr, x + k * (n > 1 ? .2 : .24), -1.24, z, leg); d.rotation.z = k * .16; } if (n < 2) for (const k of [-1, 1]) { const q = sph(.065, glow(0xfff6dc, lit > .3 ? 9 : 1.5), k * .1, -1.33, z + .1, leg); q.castShadow = false; }
+    fuse(leg);
+  }
+  g.retract = fraction => {
+    const angle = clamp(fraction, 0, 1) * Math.PI * .5;
+    struts[0].rotation.x = angle;
+    struts[1].rotation.z = angle;
+    struts[2].rotation.z = -angle;
+    g.gear.visible = fraction < 1;
+  };
   let bt = 0; g.update = dt => { bt += dt; g.fans.forEach(f => { f.rotation.z += dt * 9; }); const f = bt % 1.2, on = f < .06 || (f > .16 && f < .22); g.strobe.forEach(o => { o.scale.setScalar(on ? 1.5 : .001); }); const b = .3 + Math.max(0, Math.sin(bt * 5)) ** 6 * 8; g.beacon.forEach(o => { o.material.emissiveIntensity = b; }); }; return g;
 }
 

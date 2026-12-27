@@ -31,7 +31,19 @@ void main(){vec3 c=clean(texture2D(tDiffuse,vUv).rgb)+texture2D(tBloom,vUv).rgb*
     });
     this.quad = new FullScreenQuad(this.out); this.useBloom = true;
   }
-  setSize(w, h) { w = Math.max(1, Math.floor(w)); h = Math.max(1, Math.floor(h)); this.main.setSize(w, h); this.flat.setSize(w, h); this.ldr.setSize(w, h); this.gloss.setSize(w, h); this.smaa.setSize(w, h); this.bloom.setSize(w, h); }
+  setSize(w, h, reduced = false) {
+    w = Math.max(1, Math.floor(w)); h = Math.max(1, Math.floor(h));
+    const samples = reduced ? 0 : 4;
+    if (this.main.samples !== samples) {
+      this.main.dispose();
+      this.main.samples = samples;
+    }
+    this.main.setSize(w, h); this.flat.setSize(w, h); this.ldr.setSize(w, h);
+    this.gloss.setSize(w, h); this.smaa.setSize(w, h);
+    // Bloom is already blurred. Keep the full-resolution image for edges.
+    const k = Math.min(1, 1280 / w, 800 / h);
+    this.bloom.setSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+  }
   pass(m, target) { this.quad.material = m; this.r.setRenderTarget(target); this.quad.render(this.r); }
   glow(src) {
     const b = this.bloom, U = b.highPassUniforms; U.tDiffuse.value = src; U.luminosityThreshold.value = b.threshold; this.pass(b.materialHighPassFilter, b.renderTargetBright); let from = b.renderTargetBright;

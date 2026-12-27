@@ -81,12 +81,44 @@ export function fighter(ace) {
   // nose furniture, gun, spine aerials
   cyl(.008, .02, .85, st, 0, -.04, 5.35, g, 8).rotation.x = HP; for (const s of [-1, 1]) { const p = cyl(.007, .012, .3, st, s * .25, .1, 4.15, g, 6); p.rotation.set(HP, 0, -s * .25); } cyl(.1, .1, .1, gr, .12, .33, 3.55, g, 18); sph(.095, new THREE.MeshPhysicalMaterial({ color: 0x1a1206, roughness: .04, metalness: .6, clearcoat: 1, envMap: K.shineEnv('high') }), .12, .4, 3.55, g); const gun = cyl(.05, .05, .5, st, -.6, .17, 1.95, g, 14); gun.rotation.x = HP; cyl(.034, .034, .02, dk, -.6, .17, 2.21, g, 12).rotation.x = HP; for (const [y, z] of [[.68, -.2], [.5, -2]]) { const b = foil([[0, 0, .14, -.14, .04], [.2, 0, -.02, -.16, .015]], gr, g, FX2); b.rotation.z = HP; b.position.set(0, y - .06, z); }
   // the office
-  const tub = grp(0, 0, 0, g); rbox(.58, .1, 1.72, .04, dk, 0, .385, 2.12, tub); for (const s of [-1, 1]) { rbox(.05, .1, 1.6, .02, gr, s * .3, .44, 2.12, tub); for (let i = 0; i < 6; i++) box(.02, .006, .05, i % 3 ? glow(0x3dff8b, 1.6) : glow(0xffb03a, 1.6), s * .3, .493, 2.45 - i * .14, tub); } rbox(.5, .13, .24, .05, dk, 0, .52, 2.83, tub); for (const x of [-.13, .13]) box(.17, .1, .01, glow(0x2f9f6a, .9), x, .5, 2.7, tub).rotation.x = .25; for (const s of [-1, 1]) box(.012, .19, .012, gr, s * .075, .66, 2.8, tub); { const hg = plane(.16, .17, new THREE.MeshBasicMaterial({ color: 0x3dff8b, transparent: true, opacity: .3, blending: THREE.AdditiveBlending, depthWrite: false, side: 2 }), 0, .7, 2.79, g); hg.rotation.x = -.6; }
-  { const e = grp(0, .42, 1.58, tub); e.rotation.x = -.2; rbox(.36, .5, .1, .03, wd, 0, .1, 0, e); rbox(.25, .15, .13, .035, gr, 0, .39, .02, e); for (const s of [-1, 1]) { rbox(.03, .66, .06, .01, st, s * .16, .12, -.07, e); const h = M(new THREE.TorusGeometry(.045, .011, 8, 18), tm2(), s * .06, .485, .03, e); h.rotation.y = .2; } }
+  const tub = grp(0, 0, 0, g); rbox(.58, .1, 1.72, .04, dk, 0, .385, 2.12, tub); for (const s of [-1, 1]) { rbox(.05, .1, 1.6, .02, gr, s * .3, .44, 2.12, tub); for (let i = 0; i < 6; i++) box(.02, .006, .05, i % 3 ? glow(0x3dff8b, 1.6) : glow(0xffb03a, 1.6), s * .3, .493, 2.45 - i * .14, tub); } rbox(.5, .13, .24, .05, dk, 0, .52, 2.83, tub); for (const x of [-.13, .13]) box(.17, .1, .01, glow(0x2f9f6a, .9), x, .5, 2.7, tub).rotation.x = .25; for (const s of [-1, 1]) box(.012, .19, .012, gr, s * .075, .555, 2.8, tub); { const hg = plane(.16, .17, new THREE.MeshBasicMaterial({ color: 0x3dff8b, transparent: true, opacity: .3, blending: THREE.AdditiveBlending, depthWrite: false, side: 2 }), 0, .595, 2.79, g); hg.rotation.x = -.6; }
+  { const e = grp(0, .305, 1.65, tub); e.rotation.x = -.2; rbox(.36, .5, .1, .03, wd, 0, .1, 0, e); rbox(.25, .15, .13, .035, gr, 0, .39, .02, e); for (const s of [-1, 1]) { rbox(.03, .66, .06, .01, st, s * .16, .12, -.07, e); const h = M(new THREE.TorusGeometry(.045, .011, 8, 18), tm2(), s * .06, .485, .03, e); h.rotation.y = .2; } }
   const pl = seated(ace, .74); pl.position.set(0, .2, 1.94); g.add(pl); fuse(pl); fuse(g, [pl]);
-  const GS = [[3.2, .04, .03, .03, 1, .37], [2.95, .19, .2, .03, 1, .42], [2.6, .285, .4, .03, 1, .44], [2.15, .325, .53, .03, 1, .45], [1.7, .31, .47, .03, 1, .46], [1.25, .24, .28, .03, 1, .47], [.8, .09, .1, .03, 1, .46]];
-  const cn = loft(GS, new THREE.MeshPhysicalMaterial({ color: ace ? 0xffb868 : 0xffdba6, transparent: true, opacity: .13, roughness: .02, metalness: .1, clearcoat: 1, depthWrite: false, envMap: K.shineEnv('high'), envMapIntensity: 1.7, side: 2 }), g, { seg: 36, N: 44 }); cn.renderOrder = 2;
-  { const f = grp(0, 0, 0, g), hoop = (u, r) => { const s = curve(GS, u), P = []; for (let i = 0; i <= 14; i++) { const q = point(s, -HP * 1.02 + i / 14 * Math.PI * 1.02); P.push([q[0] * 1.01, s[5] + (q[1] - s[5]) * 1.01, q[2] - (q[1] - s[5]) * .22]); } tube(P, r, gr, f, false, 28); }; hoop(1.55, .02); hoop(4.35, .024); for (const s of [-1, 1]) { const P = []; for (let i = 0; i <= 12; i++) { const q = curve(GS, .3 + i / 12 * 5.4); P.push([s * q[1] * 1.02, q[5] - .005, q[0]]); } tube(P, .024, gr, f, false, 30); } fuse(f); }
+  // Low, raked windscreen, a nearly level crown over the seat, then a long dorsal fairing.
+  const GS = [
+    [3.47,.065,.032,.02,.89,.306], [3.12,.206,.176,.03,.87,.36],
+    [2.67,.287,.354,.035,.83,.398], [2.34,.303,.445,.04,.83,.405],
+    [1.96,.301,.484,.04,.81,.415], [1.58,.282,.446,.04,.83,.422],
+    [1.14,.242,.312,.03,.87,.446], [.62,.154,.129,.03,.91,.477],
+    [.28,.08,.04,.02,.95,.49]
+  ];
+  const glass = phys(ace ? 0xd59347 : 0x7695ad, {
+    transparent:true, opacity:.29, roughness:.09, metalness:.22, clearcoat:1,
+    depthWrite:false, envMapIntensity:1.15, side:THREE.DoubleSide
+  });
+  const cn = loft(GS, glass, g, { seg:36, N:64, half:true });
+  // Terminate the transparent and opaque panels on the same station.
+  const split = 5*8*36*6;
+  cn.geometry.setDrawRange(0, split);
+  const fairing = new THREE.Mesh(cn.geometry.clone(), gr);
+  fairing.geometry.setDrawRange(split, cn.geometry.index.count-split);
+  g.add(fairing);
+  cn.renderOrder = 2;
+  const frame = grp(0,0,0,g);
+  // Evaluate the glass surface at each point along both swept bows and the sill.
+  for (const [station, rake, radius] of [[1.86,.57,.017],[5,0,.024]]) {
+    const arc = Array.from({length:29}, (_,i) => {
+      const a = (i / 14 - 1) * HP;
+      return point(curve(GS, station + rake * Math.cos(a)), a);
+    });
+    tube(arc, radius, gr, frame, false, 40);
+  }
+  for (const s of [-1,1]) {
+    const sill = Array.from({length:33}, (_,i) => point(curve(GS,i/4), s*HP));
+    tube(sill,.027,gr,frame,false,48);
+    tube(sill.map(([x,y,z]) => [x,y-.031,z]),.013,st,frame,false,48);
+  }
+  fuse(frame);
   for (const s of [-1, 1]) { flame(g, s * .84, -.12, -6.3, .27, 3, 0xff8a3a, .5); flame(g, s * .84, -.12, -5.6, .17, 1.8, 0xbfd4ff, .8); for (let i = 0; i < 3; i++) { const d = sph(.1 - i * .022, new THREE.MeshBasicMaterial({ color: 0xffe2b8, transparent: true, opacity: .6 - i * .14, blending: THREE.AdditiveBlending, depthWrite: false }), s * .84, -.12, -5.3 - i * .42, g); d.scale.z = 1.7; } }
   if (ace) g.scale.setScalar(1.35); g.traverse(o => { o.castShadow = false; }); return g;
 }
