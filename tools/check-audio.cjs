@@ -175,6 +175,32 @@ async function check() {
       return { firing, stopped: await measure() };
     });
     assert.ok(restored.firing > .01 && restored.stopped < .001, 'held trigger survives replacement and releases cleanly');
+    // Render every cue in isolation so a missing layer, bad frequency or
+    // silent sample cannot hide under another effect or the score.
+    const rendered = await page.evaluate(async () => {
+      const effects = {
+        ...a.sfx,
+        voice: () => a.blip(325),
+        alarmClock: a.clockAlarm,
+        water: () => a.liquidLoop().set(.95, .4),
+        soda: () => a.liquidLoop(1).set(.95, .7),
+        skid: () => a.bellySkid().set(.83, 1),
+        gunMotor: () => a.gunMotor().set(.9, true),
+        tankMotor: () => a.tankMotor().set(.7),
+        dartMiss: () => a.sfx.dartHit(0),
+        dartBull: () => a.sfx.dartHit(50, true)
+      };
+      for (const [name, play] of Object.entries(effects)) {
+        const buffer = await a.bounce(() => play(), 4.5);
+        for (let channel=0; channel<2; channel++) {
+          let peak = 0;
+          for (const sample of buffer.getChannelData(channel)) peak = Math.max(peak, Math.abs(sample));
+          if (!(peak > .0001 && peak < 1)) throw Error(name + ' channel ' + channel + ' peak ' + peak);
+        }
+      }
+      return Object.keys(effects).length;
+    });
+    console.log('Audible stereo effect renders', rendered);
     assert.deepEqual(errors, []);
     console.log('Passed all 12 original and 14 Doc loops, live fallback, hallway, pause and audio recovery');
   } finally {
