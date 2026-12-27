@@ -33,9 +33,12 @@ export function makeFlood(s, { room, solids, geos, material, under, count = 2160
   function sampleBodies(dt) {
     bounds.makeEmpty();
     let travel = 0, radius = 0;
+    let previous;
     for (const b of bodies) {
       b.start.copy(b.end);
-      b.node.localToWorld(b.end.copy(b.local));
+      if (b.node !== previous) b.node.updateWorldMatrix(true, false);
+      previous = b.node;
+      b.end.copy(b.local).applyMatrix4(b.node.matrixWorld);
       bounds.expandByPoint(b.start).expandByPoint(b.end);
       radius = Math.max(radius, b.radius);
       travel = Math.max(travel, b.end.distanceTo(b.start));
@@ -45,13 +48,14 @@ export function makeFlood(s, { room, solids, geos, material, under, count = 2160
     return Math.max(1, Math.ceil(travel / .06));
   }
 
-  function contact(i, t) {
+  function contact(i, sample) {
     const a = i * 3;
-    rot(i);
-    for (const b of bodies) {
-      const p = b.center.lerpVectors(b.start, b.end, t);
+    let rotated = false;
+    for (let part = 0; part < bodies.length; part++) {
+      const b = bodies[part], p = b.path[sample];
       const dx = p.x - P[a], dy = p.y - P[a + 1], dz = p.z - P[a + 2];
-      if (dx * dx + dy * dy + dz * dz > (b.radius + boxRadius) ** 2) continue;
+      if (dx * dx + dy * dy + dz * dz > b.reach2) continue;
+      if (!rotated) { rot(i); rotated = true; }
       const x = R[0]*dx + R[3]*dy + R[6]*dz, y = R[1]*dx + R[4]*dy + R[7]*dz, z = R[2]*dx + R[5]*dy + R[8]*dz;
       let u = clamp(x, -HA, HA), v = clamp(y, -HB, HB), w = clamp(z, -HC, HC);
       // If the center is embedded, escape through the closest face.
@@ -102,7 +106,8 @@ export function makeFlood(s, { room, solids, geos, material, under, count = 2160
       for (let iz = Math.max(0, j-3); iz <= Math.min(NZ-1, j+3); iz++) {
         for (let ix = Math.max(0, i-3); ix <= Math.min(NX-1, i+3); ix++) {
           const c = iz * NX + ix;
-          const dist = Math.hypot(X0 + (ix+.5)*S - x, Z0 + (iz+.5)*S - z);
+          const dx = X0 + (ix+.5)*S - x, dz = Z0 + (iz+.5)*S - z;
+          const dist = Math.sqrt(dx*dx + dz*dz);
           const limit = Math.max(.025, y - b.radius - .035) + .65 * Math.max(0, dist - b.radius);
           pressure[c] = Math.min(pressure[c], limit);
         }
@@ -144,7 +149,30 @@ export function makeFlood(s, { room, solids, geos, material, under, count = 2160
   };
 
   // too steep: move some of the heap downhill
-  const relax = (n = 1) => { while (n--) { let sum = 0; for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const c = j * NX + i; if (wall[c]) continue; sum += h[c]; for (let k = 0; k < 2; k++) { if (k ? j + 1 >= NZ : i + 1 >= NX) continue; const d = k ? c + NX : c + 1; if (wall[d]) continue; const e = base[c] + h[c] - base[d] - h[d]; if (e > SLOPE && !cov[d]) { const m = Math.min(h[c], (e - SLOPE) * .22); h[c] -= m; h[d] += m; } else if (e < -SLOPE && !cov[c]) { const m = Math.min(h[d], (-e - SLOPE) * .22); h[d] -= m; h[c] += m; } } } mean = sum / open; } };
+  function spill(c, d) {
+    const e = base[c] + h[c] - base[d] - h[d];
+    if (e > SLOPE && !cov[d]) {
+      const m = Math.min(h[c], (e - SLOPE) * .22);
+      h[c] -= m; h[d] += m;
+    } else if (e < -SLOPE && !cov[c]) {
+      const m = Math.min(h[d], (-e - SLOPE) * .22);
+      h[d] -= m; h[c] += m;
+    }
+  }
+  function relax(n = 1) {
+    while (n--) {
+      let sum = 0;
+      for (let j = 0, c = 0; j < NZ; j++) {
+        for (let i = 0; i < NX; i++, c++) {
+          if (wall[c]) continue;
+          if (!n) sum += h[c];
+          if (i + 1 < NX && !wall[c + 1]) spill(c, c + 1);
+          if (j + 1 < NZ && !wall[c + NX]) spill(c, c + NX);
+        }
+      }
+      if (!n) mean = sum / open;
+    }
+  }
   const shove = dt => { cov.fill(0); for (const o of obs) { o.vx = dt ? (o.x - o.px) / dt : 0; o.vz = dt ? (o.z - o.pz) / dt : 0; o.px = o.x; o.pz = o.z; o.sp = Math.min(9, Math.hypot(o.vx, o.vz)); const m = Math.ceil(o.r / S), ci = (o.x - X0) / S | 0, cj = (o.z - Z0) / S | 0; for (let j = cj - m; j <= cj + m; j++) for (let i = ci - m; i <= ci + m; i++) if (i >= 0 && j >= 0 && i < NX && j < NZ && Math.hypot(X0 + (i + .5) * S - o.x, Z0 + (j + .5) * S - o.z) < o.r) cov[j * NX + i] = 1; for (let j = cj - m; j <= cj + m; j++) for (let i = ci - m; i <= ci + m; i++) { const c = j * NX + i; if (i < 1 || j < 1 || i >= NX - 1 || j >= NZ - 1 || !cov[c] || h[c] < .001) continue; const dx = X0 + (i + .5) * S - o.x, dz = Z0 + (j + .5) * S - o.z, d = Math.abs(dx) > Math.abs(dz) ? c + (dx > 0 ? 1 : -1) : c + (dz > 0 ? NX : -NX), t = h[c] * .5; if (!wall[d]) { h[d] += t; h[c] -= t; } } } };
 
   // what shows between the top layers: the same covers, dark
@@ -158,7 +186,7 @@ export function makeFlood(s, { room, solids, geos, material, under, count = 2160
     track(parts, load = false) {
       for (const [node, x, y, z, radius] of parts) {
         const local = new THREE.Vector3(x, y, z), end = node.localToWorld(local.clone());
-        bodies.push({ node, local, radius, load, end, start: end.clone(), center: end.clone(), velocity: new THREE.Vector3() });
+        bodies.push({ node, local, radius, load, end, start: end.clone(), path: [], reach2: (radius + boxRadius) ** 2, velocity: new THREE.Vector3() });
       }
     },
     // fire one out of the hose
@@ -169,7 +197,15 @@ export function makeFlood(s, { room, solids, geos, material, under, count = 2160
       shove(dt); relax(2);
       const n = dt > .02 ? 2 : 1, d = Math.min(dt, .05);
       const substeps = bodies.length ? Math.max(n, sampleBodies(dt)) : n;
-      if (bodies.length) rollPile();
+      if (bodies.length) {
+        // All nearby boxes see the same sweep. Interpolate once per part per
+        // substep, preserving the complete scan of sleeping cartridges.
+        for (const b of bodies) for (let k = 0; k < substeps; k++) {
+          const p = b.path[k] ??= new THREE.Vector3();
+          p.lerpVectors(b.start, b.end, (k + 1) / substeps);
+        }
+        rollPile();
+      }
       act = 0;
       for (let i = 0; i < N; i++) {
         if (st[i] === FREE) continue;
@@ -181,7 +217,7 @@ export function makeFlood(s, { room, solids, geos, material, under, count = 2160
         for (let k = 1; k <= steps; k++) {
           if (st[i] === FLY) sub(i, d / steps);
           if (st[i] === FREE) break;
-          if (local) contact(i, k / steps);
+          if (local) contact(i, k - 1);
         }
         if (st[i] === FLY) { act++; write(i); }
       }

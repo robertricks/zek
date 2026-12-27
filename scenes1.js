@@ -257,7 +257,7 @@ export function hallway(s) {
   // rooms: dealt left and right, one pair every eight metres
   const LOOP = 64, rooms = ROOMS.map(([name, make], i) => { const [g, up] = make(), o = grp(0, 0, 0, s), k = i % 2 ? -1 : 1; g.position.x = 2.78; o.rotation.y = k > 0 ? 0 : Math.PI; o.add(g); const t = sign(name, { w: 3.1, h: .5, fg: '#ffe9b0', bg: '#2a1210', size: 130, em: .5 }); t.position.set(2.62, DH + .52, 0); t.rotation.y = -Math.PI / 2; o.add(t); g.traverse(q => { if (q.isMesh) q.castShadow = false; }); return { o, up, k, z: Math.floor(i / 2) * 8 - 32 }; });
   lamp(s, 0xffd3a0, 14, 0, 3.4, 3, 13); lamp(s, 0xffd3a0, 18, 0, 3.4, -5, 13); lamp(s, 0xffe6c4, 2.5, 0, 2, 3.4, 7); let off = 0, run = 0, gone = 0; const place = () => { seg.position.z = -off; for (const r of rooms) { const q = r.z - run + 44; r.o.position.z = ((q % LOOP) + LOOP) % LOOP - 44; r.o.visible = gone ? r.k !== gone && Math.abs(r.o.position.z) < 19 : r.o.position.z > -40 && r.o.position.z < 10; } }; place();
-  onUpdate((dt, t) => { for (const r of rooms) if (r.up && r.o.visible && r.o.position.z > -22) r.up(dt, t); });
+  onUpdate((dt, t) => { if (!s.visible) return; for (const r of rooms) if (r.up && r.o.visible && r.o.position.z > -22) r.up(dt, t); });
   return { seg, rooms, cut: k => { gone = k; for (const q of [-1, 1]) for (const o of sides[q]) o.visible = q !== k; place(); }, roll: d => { off = (off + d) % len; run = (run + d) % LOOP; place(); } };
 }
 

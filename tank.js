@@ -44,19 +44,42 @@ export function makeBull() {
   const g = grp(), hide = mat(0x7c1f22, { roughness: .42, metalness: .35 }), dk = mat(0x4a1216, { roughness: .5, metalness: .35 }), br = mat(0xe2ac3a, { metalness: 1, roughness: .24 }), st = mat(0x33363d, { metalness: .8, roughness: .4 }), iv = mat(0xf3ead2, { roughness: .35 }), bk = mat(0x0a0b0d, { roughness: .6 });
   const H = grp(0, 0, 0, g); side([[3.25, 1.12], [2.35, 1.72], [-2.7, 1.8], [-3.25, 1.35], [-2.95, .62], [2.75, .55]], 2.5, hide, 0, H); side([[3.05, 1.42], [2.35, 1.86], [-2.9, 1.92], [-3.2, 1.62], [-3.1, 1.52], [2.3, 1.55], [2.95, 1.2]], 4.15, dk, 0, H, .05);
   for (const s of [-1, 1]) { box(.05, .07, 4.7, br, s * 2.08, 1.72, -.35, H); rbox(.42, .26, .12, .05, glow(0xfff1c8, 4), s * 1.45, 1.36, 2.98, H).rotation.x = -.5; rbox(.3, .14, .08, .03, glow(0xff2a1a, 3), s * 1.5, 1.6, -3.2, H); const ex = cyl(.15, .15, .7, st, s * .75, 1.95, -3.05, H, 18); ex.rotation.x = -.7; cyl(.11, .11, .02, bk, s * .75, 2.2, -3.28, H, 14).rotation.x = -.7; for (let i = 0; i < 4; i++) rbox(.6, .035, .1, .01, bk, s * .75, 1.93, -1.6 - i * .22, H); rbox(.5, .3, .9, .05, dk, s * 1.75, 2.05, -1.7, H); }
+  // Rear deck is in the chase camera for the whole fight. Give the hatch,
+  // stowage boxes, tow points and exhausts distinct silhouettes.
+  for (const side of [-1, 1]) {
+    const x = side * 1.75;
+    box(.55, .052, .96, st, x, 2.2, -1.7, H);
+    for (const z of [-2.01, -1.41]) box(.57, .05, .055, br, x, 2.23, z, H);
+    box(.12, .12, .045, st, x, 2.08, -2.16, H);
+    box(.44, .26, .08, st, side * .98, 1.2, -3.18, H);
+    M(new THREE.TorusGeometry(.115, .029, 6, 16), br, side * .98, 1.13, -3.25, H);
+    cyl(.165, .165, .065, st, side * .75, 2.15, -3.22, H, 20).rotation.x = -.7;
+    for (let i = 0; i < 6; i++) cyl(.034, .034, .035, br, side * 1.33, 1.936, -2.7 + i * .2, H, 6);
+  }
+  box(1.26, .04, .39, st, 0, 1.92, -2.56, H);
+  for (let i = -6; i <= 6; i++) box(.053, .022, .33, bk, i * .091, 1.95, -2.56, H);
   const pl = sign('BUY', { w: 1.25, h: .42, fg: '#1c1407', bg: '#f0c04a', size: 300 }); pl.position.set(0, .98, 3.2); pl.rotation.x = .12; H.add(pl); const pb = sign('ONLY UP', { w: 1.3, h: .36, fg: '#1c1407', bg: '#f0c04a', size: 210 }); pb.position.set(0, 1.15, -3.33); pb.rotation.y = Math.PI; H.add(pb);
   const RL = track(H, 1.62, 4.6, .56, .78, 40, true), RR = track(H, -1.62, 4.6, .56, .78, 40, true); fuse(H);
   // the turret is the bull's head: brow, ears, horns, and a nose you can load
   const Y = grp(0, 1.86, -.35, g); cyl(1.16, 1.24, .14, st, 0, .02, 0, Y, 48); const hd = sph(1, hide, 0, .52, -.1, Y, 1.42, .72, 1.62); hd.castShadow = true; sph(1, dk, 0, .86, .62, Y, 1.02, .34, .72); rbox(1.5, .5, .9, .2, dk, 0, .55, -1.45, Y);
   for (const s of [-1, 1]) { taper([[s * .85, .9, .35], [s * 1.55, 1.0, .5], [s * 2.05, 1.32, .85], [s * 2.12, 1.95, 1.25]], .23, .03, iv, Y); const c = M(new THREE.TorusGeometry(.22, .06, 10, 26), br, s * 1.02, .92, .39, Y); c.rotation.y = Math.PI / 2 - s * .2; const er = sph(1, hide, s * 1.5, .62, .02, Y, .42, .13, .24); er.rotation.z = -s * .35; const ey = sph(.17, glow(0xffb02e, 3), s * .62, .74, 1.2, Y, 1, .62, .5); ey.castShadow = false; const bw = rbox(.55, .12, .2, .04, dk, s * .6, .9, 1.24, Y); bw.rotation.set(.2, s * .35, s * .42); }
   const ht = grp(0, 1.12, -.62, Y), ring = M(new THREE.TorusGeometry(.5, .07, 10, 40), st, 0, .06, 0, ht); ring.rotation.x = Math.PI / 2; const pit = cyl(.48, .48, .02, bk, 0, .03, 0, ht, 30); pit.receiveShadow = false; const lid = grp(0, .1, -.52, ht); cyl(.52, .52, .08, hide, 0, 0, .5, lid, 36); cyl(.3, .3, .03, br, 0, .05, .5, lid, 30); fuse(lid);
-  const fp = cyl(.025, .025, 2.4, st, -1.05, 1.9, -1.3, Y, 8), ft = tex(256, 160, (c, W, h) => { c.fillStyle = '#0f8f4c'; c.fillRect(0, 0, W, h); c.strokeStyle = '#fff'; c.lineWidth = 16; c.lineJoin = 'round'; c.beginPath(); c.moveTo(22, 128); c.lineTo(84, 78); c.lineTo(126, 104); c.lineTo(216, 30); c.stroke(); c.fillStyle = '#fff'; c.beginPath(); c.moveTo(240, 12); c.lineTo(190, 22); c.lineTo(228, 60); c.fill(); }), fg = new THREE.PlaneGeometry(1.3, .8, 12, 1), flag = M(fg, mat(0xffffff, { map: ft, side: 2, roughness: .9 }), 0, .78, 0, fp); fg.translate(-.65, 0, 0); flag.rotation.y = 0;
+  const fp = cyl(.025, .025, 2.4, st, -1.05, 1.9, -1.3, Y, 8), ft = tex(256, 160, (c, W, h) => { c.fillStyle = '#0f8f4c'; c.fillRect(0, 0, W, h); c.strokeStyle = '#fff'; c.lineWidth = 16; c.lineJoin = 'round'; c.beginPath(); c.moveTo(22, 128); c.lineTo(84, 78); c.lineTo(126, 104); c.lineTo(216, 30); c.stroke(); c.fillStyle = '#fff'; c.beginPath(); c.moveTo(240, 12); c.lineTo(190, 22); c.lineTo(228, 60); c.fill(); }), fg = new THREE.PlaneGeometry(1.3, .8, 16, 4), flag = M(fg, mat(0xffffff, { map: ft, side: 2, roughness: .9 }), 0, .78, 0, fp); fg.translate(-.65, 0, 0); flag.rotation.y = 0;
   const P = grp(0, .5, 1.25, Y); sph(.72, dk, 0, 0, .05, P, 1.05, .85, .9); const tb = (r, l, m, z) => { const o = M(new THREE.CylinderGeometry(r, r, l, 40, 1, true), m, 0, 0, z, P); o.rotation.x = Math.PI / 2; m.side = 2; return o; }; tb(.45, 2.5, hide, 1.75); tb(.375, 2.5, mat(0x08080a, { roughness: .9 }), 1.75); tb(.56, .62, dk, 2.85); for (const z of [2.54, 3.16]) M(new THREE.TorusGeometry(.5, .065, 12, 44), br, 0, 0, z, P); { const o = M(new THREE.RingGeometry(.37, .55, 44), dk, 0, 0, 3.165, P); o.castShadow = false; } const end = cyl(.38, .38, .02, bk, 0, 0, 1.2, P, 30); end.rotation.x = Math.PI / 2; for (const s of [-1, 1]) sph(.1, bk, s * .3, .28, 3.05, P, 1, .7, .7); const nr = M(new THREE.TorusGeometry(.3, .055, 12, 36), br, 0, -.72, 2.95, P); nr.rotation.y = .0;
   fuse(P); fuse(Y, [P, fp, lid]); const fl = muzzleFlash(); fl.position.set(0, 0, 3.7); P.add(fl); const li = new THREE.PointLight(0xffb060, 0, 22, 1.4); li.position.set(0, 0, 3.8); P.add(li);
-  const T = { root: g, H, Y, P, hatch: ht, lid, yaw: 0, pitch: 0, kick: 0, flash: 0, muzzle: () => P.localToWorld(V(0, 0, 3.4)), t: 0, sway: 0 };
-  T.roll = (l, r) => { RL(l); RR(r); };
+  const T = { travel: 0, lean: 0, root: g, H, Y, P, hatch: ht, lid, yaw: 0, pitch: 0, kick: 0, flash: 0, muzzle: () => P.localToWorld(V(0, 0, 3.4)), t: 0, sway: 0 };
+  T.roll = (l, r) => {
+    RL(l); RR(r);
+    T.travel += (l + r) * .5;
+    T.lean = clamp((r - l) / (Math.abs(l) + Math.abs(r) + .04), -1, 1);
+  };
   T.fire = () => { T.kick = 1; T.flash = 1; };
-  T.update = dt => { T.t += dt; T.kick = damp(T.kick, 0, 5.5, dt); T.flash = Math.max(0, T.flash - dt * 7); Y.rotation.y = T.yaw; P.rotation.x = -T.pitch; P.position.z = 1.25 - T.kick * .55; H.rotation.x = Y.rotation.x = -T.kick * .035 * Math.cos(T.yaw); fl.visible = T.flash > .05; fl.scale.setScalar(2 + T.flash * 4.2); fl.material.rotation = T.t * 9; li.intensity = T.flash * 70; const a = fg.attributes.position; for (let i = 0; i < a.count; i++) a.setZ(i, Math.sin(a.getX(i) * 5 + T.t * 9) * .09 * -a.getX(i)); a.needsUpdate = true; }; return T;
+  T.update = dt => { T.t += dt; T.kick = damp(T.kick, 0, 5.5, dt); T.flash = Math.max(0, T.flash - dt * 7); Y.rotation.y = T.yaw; P.rotation.x = -T.pitch; P.position.z = 1.25 - T.kick * .55; H.rotation.x = Y.rotation.x = -T.kick * .035 * Math.cos(T.yaw) + .005 * Math.sin(T.travel * 3);
+    H.rotation.z = Y.rotation.z = damp(H.rotation.z, T.lean * .024 + T.kick * Math.sin(T.yaw) * .034, 7, dt); fl.visible = T.flash > .05; fl.scale.setScalar(2 + T.flash * 4.2); fl.material.rotation = T.t * 9; li.intensity = T.flash * 70; const a = fg.attributes.position; for (let i = 0; i < a.count; i++) {
+      const x = a.getX(i), phase = x * 5 + T.t * 9 + a.getY(i) * 1.6;
+      a.setZ(i, -x * (.094 * Math.sin(phase) + .024 * Math.sin(phase * 1.86)));
+    }
+    a.needsUpdate = true; fg.computeVertexNormals(); }; return T;
 }
 
 // ---------- the Hedge Suit ----------

@@ -106,7 +106,7 @@ export function ragdoll(man, size = 1) {
   torn(); // made ahead of time, not in the middle of a fight
   const X = RP.map(p => V(...p)), O = RP.map(p => V(...p)), W = RP.map(() => V()), nz = RP.map(() => rand(99)), part = NAMES.map(n => man.children.find(o => o.name === n)), len = STIFF.map(([a, b]) => V(...RP[a]).distanceTo(V(...RP[b])) * size), pins = new Map(); part.forEach(o => { o.scale.setScalar(size); });
   const frame = (o, at, y, f) => { by.copy(y).normalize(); bx.crossVectors(by, f); if (bx.lengthSq() < 1e-6) bx.set(1, 0, 0); bx.normalize(); bz.crossVectors(bx, by); o.quaternion.setFromRotationMatrix(m4.makeBasis(bx, by, bz)); o.position.copy(at); };
-  const pull = (a, b, want, half) => { if (gone.size && (gone.has(a) || gone.has(b))) return; const wa = pins.has(a) ? 0 : MASS[a], wb = pins.has(b) ? 0 : MASS[b]; if (!(wa + wb)) return; q1.subVectors(X[b], X[a]); const d = q1.length() || 1e-4; if (half && d >= want) return; const e = (d - want) / d / (wa + wb); X[a].addScaledVector(q1, e * wa); X[b].addScaledVector(q1, -e * wb); };
+  const pull = (a, b, want, half) => { if (gone.size && (gone.has(a) || gone.has(b))) return; const wa = pins.has(a) ? 0 : MASS[a], wb = pins.has(b) ? 0 : MASS[b]; if (!(wa + wb)) return; q1.subVectors(X[b], X[a]); const d2 = q1.lengthSq(); if (half && d2 >= want * want) return; const d = Math.sqrt(d2) || 1e-4; const e = (d - want) / d / (wa + wb); X[a].addScaledVector(q1, e * wa); X[b].addScaledVector(q1, -e * wb); };
   const gone = new Set(), off = new Set(), caps = [], bits = [];
   const panels = man.getObjectByName('panels');
   const origins = panels?.children.map(o => o.position.clone().multiplyScalar(size));
@@ -173,10 +173,10 @@ export function ragdoll(man, size = 1) {
       if (R.broken) R.breakAge += dt;
       const n = R.broken ? 0 : Math.ceil(dt / .0125), h = dt / (n || 1);
       for (let s = 0; s < n; s++) {
-        X.forEach((x, i) => { const v = W[i]; O[i].copy(x); v.y -= g * h; if (wind) v.addScaledVector(q1.subVectors(wind, v), Math.min(1, drag * h * (i % 3 === 2 ? 1.5 : 1))); if (gust) { const t = R.t * 5 + nz[i]; v.x += Math.sin(t * 1.7) * gust * h; v.y += Math.sin(t * 2.3 + 1) * gust * h; v.z += Math.cos(t * 1.9) * gust * h; } x.addScaledVector(v, h); }); for (const [i, p] of pins) X[i].copy(p);
-        for (let k = 0; k < 5; k++) { STIFF.forEach(([a, b], i) => pull(a, b, len[i])); for (const [a, b, m] of APART) pull(a, b, m * size, true);
+        X.forEach((x, i) => { if (gone.has(i)) return; const v = W[i]; O[i].copy(x); v.y -= g * h; if (wind) v.addScaledVector(q1.subVectors(wind, v), Math.min(1, drag * h * (i % 3 === 2 ? 1.5 : 1))); if (gust) { const t = R.t * 5 + nz[i]; v.x += Math.sin(t * 1.7) * gust * h; v.y += Math.sin(t * 2.3 + 1) * gust * h; v.z += Math.cos(t * 1.9) * gust * h; } x.addScaledVector(v, h); }); for (const [i, p] of pins) X[i].copy(p);
+        for (let k = 0; k < 5; k++) { for (let i = 0; i < STIFF.length; i++) pull(STIFF[i][0], STIFF[i][1], len[i]); for (const [a, b, m] of APART) pull(a, b, m * size, true);
           R.front(fw); for (const [a, b, c, w] of BEND) { if (gone.has(c)) continue; q1.addVectors(X[a], X[c]).multiplyScalar(.5).sub(X[b]); const d = -q1.dot(fw) * w; if (d < 0) { X[b].addScaledVector(fw, -d * w * .5); if (!pins.has(c)) X[c].addScaledVector(fw, d * w * .25); } } } // knees bend forward, elbows bend back
-        X.forEach((x, i) => { W[i].subVectors(x, O[i]).divideScalar(h); const l = W[i].length(); if (l > 90) W[i].multiplyScalar(90 / l); });
+        X.forEach((x, i) => { if (gone.has(i)) return; W[i].subVectors(x, O[i]).divideScalar(h); const l2 = W[i].lengthSq(); if (l2 > 8100) W[i].multiplyScalar(90 / Math.sqrt(l2)); });
       }
       for (const b of bits) { b.t += dt; b.v.y -= g * 1.15 * dt; if (wind) b.v.addScaledVector(q1.subVectors(wind, b.v), Math.min(1, .35 * dt)); b.p.addScaledVector(b.v, dt); b.q.premultiply(qt.setFromAxisAngle(b.w, b.s * dt)); } R.draw();
     },

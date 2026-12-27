@@ -111,10 +111,38 @@ function pods(s, x) { // Doc's vision: people as double-A batteries
   lamp(g, 0xff3a5a, 26, 0, 3.4, 2.4, 13); lamp(g, 0x4a7aff, 16, -5, 3, 1, 12); return P;
 }
 export async function callScene() {
-  const s = newScene({ bg: 0x0d0a0c, amb: .5, env: .25, sun: .9, sunPos: [2, 8, 6], area: 5 }); setBloom(.35, 1); const H = hallway(s); H.seg.children.forEach(() => { });
-  const z = K.makeZek(), sg = K.makeSegway(); sg.position.set(0, 0, 0); s.add(sg); sg.mount(z); s.add(z.root); const ph = K.phoneProp(); ph.visible = false; z.hold(ph);
-  const st = study(s, 60), bk = office(s, 120), pp = pods(s, 180), pl = K.makePerson('plan'), dc = K.makePerson('doc'); pl.root.position.set(60, 0, 0); dc.root.position.set(120, 0, .2); s.add(pl.root, dc.root); pl.hold(K.phoneProp()); dc.hold(K.phoneProp()); pl.pose('phone', true); dc.pose('phone', true); dc.setFace('worry'); pl.setFace('happy'); { const c = dc.joints.kL, w = mat(0xf4f6f6, { roughness: 1 }); cyl(.125, .118, .3, w, 0, -.2, 0, c, 28); rbox(.21, .17, .33, .07, w, 0, -.335, .06, c); const t = sign('GET WELL\nDOC', { w: .15, h: .09, fg: '#d3262f', size: 200, px: 512 }); t.position.set(0, -.2, .127); c.add(t); } // the foot really is broken
-  let sp = 3.4, doom = 0; onUpdate((dt, t) => { z.update(dt); pl.update(dt); dc.update(dt); pp.forEach(p => p.update(dt)); bk.tick(dt, t); H.roll(sp * dt); sg.roll(sp * dt); bk.red.intensity = 5 + Math.sin(t * 5) * 4 + doom * 12; }); const sun = s.userData.sun, at = x => { sun.position.set(x + 2, 8, 6); sun.target.position.set(x, 0, 0); };
+  const s = newScene({ bg: 0x0d0a0c, amb: .5, env: .25, sun: .9, sunPos: [2, 8, 6], area: 5 }); setBloom(.35, 1); // The four sets are 60 units apart. Only one is in the shot at a time.
+  const sets = [0, 60, 120, 180].map(() => grp(0, 0, 0, s));
+  const H = hallway(sets[0]);
+  const z = K.makeZek(), sg = K.makeSegway(); sg.position.set(0, 0, 0); sets[0].add(sg); sg.mount(z); sets[0].add(z.root); const ph = K.phoneProp(); ph.visible = false; z.hold(ph);
+  study(sets[1], 60);
+  const bk = office(sets[2], 120), pp = pods(sets[3], 180), pl = K.makePerson('plan'), dc = K.makePerson('doc'); pl.root.position.set(60, 0, 0); dc.root.position.set(120, 0, .2); sets[1].add(pl.root); sets[2].add(dc.root); pl.hold(K.phoneProp()); dc.hold(K.phoneProp()); pl.pose('phone', true); dc.pose('phone', true); dc.setFace('worry'); pl.setFace('happy'); { const c = dc.joints.kL, w = mat(0xf4f6f6, { roughness: 1 }); cyl(.125, .118, .3, w, 0, -.2, 0, c, 28); rbox(.21, .17, .33, .07, w, 0, -.335, .06, c); const t = sign('GET WELL\nDOC', { w: .15, h: .09, fg: '#d3262f', size: 200, px: 512 }); t.position.set(0, -.2, .127); c.add(t); } // the foot really is broken
+  // Keep the shader's light count constant across cuts without shading every
+  // pixel with the lights in all the other rooms.
+  const lights = sets.map(group => {
+    let count = 0;
+    group.traverse(o => { if (o.isPointLight) count++; });
+    return count;
+  });
+  const maxLights = Math.max(...lights);
+  sets.forEach((group, i) => {
+    for (let n = lights[i]; n < maxLights; n++) group.add(new THREE.PointLight(0, 0));
+  });
+  let sp = 3.4, doom = 0, active = 0;
+  onUpdate((dt, t) => {
+    if (active === 0) { z.update(dt); H.roll(sp * dt); sg.roll(sp * dt); }
+    if (active === 1) pl.update(dt);
+    if (active === 2) {
+      dc.update(dt); bk.tick(dt, t);
+      bk.red.intensity = 5 + Math.sin(t * 5) * 4 + doom * 12;
+    }
+    if (active === 3) pp.forEach(p => p.update(dt));
+  });
+  const sun = s.userData.sun, at = x => {
+    active = x / 60;
+    sets.forEach((group, i) => { group.visible = i === active; });
+    sun.position.set(x + 2, 8, 6); sun.target.position.set(x, 0, 0);
+  };
   const Z = (p = [.7, 1.75, 2.7], l = [0, 1.55, 0], f = 38) => { at(0); shot(p, l, f); }, P = (p = [60.5, 1.9, 2.6], l = [60, 1.62, 0], f = 38) => { at(60); shot(p, l, f); }, D = (p = [119.4, 1.85, 2.5], l = [120, 1.62, .2], f = 38) => { at(120); shot(p, l, f); };
   music('chill'); cine(true); Z([-1.6, 1.3, 4], [0, 1.2, 0], 44); fade(0, .5); await camTo([.9, 1.5, 3.2], [0, 1.4, 0], 40, 1.6, ease.soft); sfx.ring(); await wait(.7); z.setFace('shock'); await wait(.8); sfx.ring(); sp = 0; z.pose('phone'); ph.visible = true; z.headY = -.12; z.setFace('w'); await say('zek', 'Yo, Robbie.', { char: z });
   const tag = ui('<div class="tag">Robbie, Doc, Zek</div>', 'call'); sfx.whoosh(); P([60.7, 1.9, 3.3], [60, 1.6, 0], 42); await reveal(pl, 'PLANTLOVER', 'Professor. Zek calls him Robbie.', '#5fbf4a', { dist: 1.85, side: .3 });
@@ -139,7 +167,7 @@ export async function callScene() {
   await say('zek', 'Claude.', { char: z }); await say('claude', 'Hey Zek. What do you need?'); await say('zek', 'Make Doc pregnant.', { char: z }); await say('claude', 'On it.'); dc.setFace('worry'); dc.pose('phone', true); sfx.whoosh(); D([119.2, 1.55, 3.1], [120, 1.35, .2], 42); await say('doc', 'Zek? Zek? Did you hang up, Zek?', { char: dc });
   dc.pose('stand'); dc.setFace('shock'); sfx.magic(); const bp = V(120, 1.15, .5); let glit = 1; onUpdate((dt, t) => { if (glit > .02) for (let i = 0; i < 2; i++) { const a = t * 6 + i * Math.PI, y = .5 + ((t * .8 + i * .5) % 1) * 1.5; FX.emit(V(120 + Math.cos(a) * .55, y, .2 + Math.sin(a) * .55), { n: 1, color: [0xffd98a, 0xe08a5f, 0xffffff], speed: .15, life: .8, size: .13 * glit, spread: .02 }); } }); camTo([119.35, 1.45, 2.5], [120, 1.25, .2], 38, 2.6, ease.soft); await wait(.8); const tk = ui('<div class="big">Month 0</div>', 'topbox'); let mo = 0; sfx.inflate();
   dc.headX = .3; await tween(2.1, k => { dc.pregnant(k); const n = Math.min(9, Math.floor(k * 9.99)); if (n !== mo) { mo = n; tk.querySelector('.big').textContent = 'Month ' + n; sfx.tick(); } }, ease.inOut); tween(.5, k => { dc.pregnant(1 + Math.sin(k * Math.PI * 3) * .08 * (1 - k)); }); glit = 0; sfx.fanfare(); shake(.06); FX.emit(bp, { n: 60, color: [0xffd98a, 0xffffff, 0x9fe3ff, 0xff9fc0], speed: 2.8, life: 1.4, size: .13, g: 1.5 }); pop('9 MONTHS', '#ffd98a');
-  dc.reach.L = { p: V(), w: 0 }; dc.reach.R = { p: V(), w: 0 }; let hold = 1; onUpdate((dt, t) => { for (const [k, x] of [['L', .13], ['R', -.13]]) { const r = dc.reach[k]; if (!r) continue; dc.root.updateWorldMatrix(true, true); r.p.copy(dc.bellyAt(x, .06 + Math.sin(t * 2.4 + x * 9) * .035)); r.w = Math.min(hold, r.w + dt * 2.5); } }); await wait(1.1); tk.remove(); await say('claude', 'Done. Nine months. Congratulations, Doc.');
+  dc.reach.L = { p: V(), w: 0 }; dc.reach.R = { p: V(), w: 0 }; let hold = 1; onUpdate((dt, t) => { if (active !== 2) return; for (const [k, x] of [['L', .13], ['R', -.13]]) { const r = dc.reach[k]; if (!r) continue; dc.root.updateWorldMatrix(true, true); r.p.copy(dc.bellyAt(x, .06 + Math.sin(t * 2.4 + x * 9) * .035)); r.w = Math.min(hold, r.w + dt * 2.5); } }); await wait(1.1); tk.remove(); await say('claude', 'Done. Nine months. Congratulations, Doc.');
   shot([120.75, 1.85, 1.7], [120, 1.62, .2], 36); dc.headX = 0; dc.setFace('shock'); await say('doc', 'Zek.', { char: dc }); shot([119.6, 1.5, 2.1], [120, 1.45, .2], 42, .05); tween(.25, k => { dc.pregnant(1 + Math.sin(k * Math.PI) * .09); }); sfx.drum(); await say('doc', 'IT KICKED, ZEK. IT KICKED!', { char: dc, shout: true }); P([60.5, 1.9, 2.6]); pl.setFace('happy'); pl.pose('cheer'); await say('plan', "I'll bring a fern!", { char: pl });
   Z([.7, 1.75, 2.7]); await say('zek', "I'm calling Ben to come over for a cold one.", { char: z }); sfx.ring(); await wait(1); await say('zek', 'Ben. Come over for a cold one.', { char: z }); await say('ben', "I'm in your driveway."); z.setFace('happy'); await wait(.9); await fade(1, .5, '#000');
 }

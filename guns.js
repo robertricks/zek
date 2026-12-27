@@ -10,7 +10,12 @@ export function shot(sr) {
     const t = i / sr, w = nz(); if (i % 9 === 0) hold = nz(); lp += (w - lp) * (.5 * exp(-t / .02) + .06); ph += W2 * (56 + 190 * exp(-t / .012)) * f0 / sr;
     let x = (w - p) * exp(-t / .0032) * 1.3 + lp * exp(-t / .034) * 3 + sin(ph) * exp(-t / .055) * 2 + sin(ph * 2) * exp(-t / .03) * .5 + hold * exp(-t / .04) * .9; p = w;
     if (t > td) { const u = t - td; x += (sin(W2 * R[0] * u) + sin(W2 * R[1] * u) * .8 + sin(W2 * R[2] * u) * .6 + sin(W2 * R[3] * u) * .4) * exp(-u / .008) * .32 + w * exp(-u / .003) * .4; }
-    x = (tanh(x * 2.8 + .18) - .178) * .84 + (hold * .18 + (w - p2) * .1) * exp(-t / .034); p2 = w; a[i] = x * min(1, t / .0004) * exp(-max(0, t - .06) / .05) * .92;
+    // Keep the mechanical snap outside the heavy saturation. With 58 ms
+    // between rounds the previous shot should be clearing its low end by then.
+    x = tanh(x * 2.36) * .84 + (hold * .18 + (w - p2) * .1) * exp(-t / .034);
+    if (t > td) x += (w - p2) * .19 * exp(-(t - td) / .0035);
+    p2 = w;
+    a[i] = x * min(1, t / .0004) * exp(-max(0, t - .036) / .028) * .92;
   }
   return fade(a, sr, 20);
 }
@@ -27,7 +32,7 @@ export function ping(sr, skip) {
   const a = new Float32Array(sr * (skip ? .5 : .34) | 0), f = rr(310, 640), Q = [1, 1.58, 2.24, 2.92, 4.07, 5.43].map(k => [k * f * rr(.97, 1.03), rr(.05, .085) / k ** .55, .5 / k ** .5, rr(0, W2)]), F = svf(.75), H = svf(1.1), fc = rr(900, 1700), bits = [...Array(9)].map(() => [rr(.012, .15), rr(2600, 6200), rr(.004, .013), rr(.1, .34)]); let ph = 0, pw = 0, lp = 0;
   for (let i = 0; i < a.length; i++) {
     const t = i / sr, w = nz(); lp += (w - lp) * .3; ph += W2 * (62 + 190 * exp(-t / .014)) / sr;
-    let x = (w - lp) * exp(-t / .0014) * 1.9 + sin(ph) * exp(-t / .042) * 1.7 + F(w, cf(fc * (1 + exp(-t / .01)), sr))[1] * exp(-t / .026) * 2.4 + H(w, cf(420, sr))[0] * exp(-t / .05) * 1.5;
+    let x = (w - lp) * exp(-t / .0014) * 1.9 + sin(ph) * exp(-t / .031) * 1.1 + F(w, cf(fc * (1 + exp(-t / .01)), sr))[1] * exp(-t / .026) * 2.4 + H(w, cf(420, sr))[0] * exp(-t / .05) * 1.5;
     for (const [q, d, v, o] of Q) x += sin(W2 * q * t + o) * exp(-t / d) * v * .62; for (const [at, q, d, v] of bits) if (t > at) { const u = t - at; if (u < d * 6) x += (sin(W2 * q * u) * .6 + w * .5) * exp(-u / d) * v; }
     if (skip) { pw += W2 * (760 + 2300 * exp(-t / .16)) / sr; x += sin(pw + sin(pw * .011) * 2.4) * exp(-t / .13) * min(1, t / .025) * .42; } a[i] = tanh(x * 1.25);
   }

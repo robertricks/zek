@@ -81,7 +81,16 @@ export const shake = a => { C.shake = Math.max(C.shake, a); };
 class Scope {
   constructor() { this.late = []; this.ups = []; this.offs = []; this.doms = []; this.tweens = []; this.dead = false; }
   update(f) { this.ups.push(f); return () => { this.ups = this.ups.filter(x => x !== f); }; }
-  listen(t, type, f, o) { t.addEventListener(type, f, o); this.offs.push(() => t.removeEventListener(type, f, o)); }
+  listen(t, type, f, o) {
+    // Keep presses on the mixer or scene picker out of the game. Always
+    // deliver release events so a drag cannot leave a trigger held.
+    const press = type === 'keydown' || type === 'pointerdown' || type === 'click';
+    const listener = press ? e => {
+      if (!G.pause && !e.target?.closest?.('#tools, #menu')) f(e);
+    } : f;
+    t.addEventListener(type, listener, o);
+    this.offs.push(() => t.removeEventListener(type, listener, o));
+  }
   ui(html, cls = '') {
     const d = document.createElement('div'); d.className = cls; d.innerHTML = html;
     $('#ui').appendChild(d); this.doms.push(d); return d;
@@ -103,6 +112,7 @@ export function tween(dur, fn, e = ease.inOut, real = false) {
 export const wait = (s, real = false) => tween(s, () => { }, ease.lin, real);
 
 export function newScene({ bg = 0x0b0d12, fog = null, amb = .5, env = .35, sun = 2.2, sunPos = [6, 10, 6], sunColor = 0xffffff, area = 9, near = .05 } = {}) {
+  slow = frames = sum = before = 0; cappedScene = null;
   if (G.scene) disposeScene(G.scene); cam.near = near; // big outdoor sets need a larger near plane or flat layers flicker
   const s = new THREE.Scene();
   s.background = bg === null ? null : (bg.isTexture ? bg : new THREE.Color(bg));
@@ -119,17 +129,30 @@ export function newScene({ bg = 0x0b0d12, fog = null, amb = .5, env = .35, sun =
 }
 function disposeScene(s) {
   FX.detach(s);
+  const released = new Set();
+  function release(resource) {
+    if (!resource || released.has(resource)) return;
+    released.add(resource);
+    resource.dispose();
+  }
+  function material(m) {
+    if (released.has(m)) return;
+    for (const key of ['map', 'emissiveMap', 'bumpMap', 'normalMap', 'roughnessMap', 'alphaMap']) release(m[key]);
+    release(m);
+  }
   s.traverse(o => {
-    if (o.geometry) o.geometry.dispose();
-    if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { for (const k of ['map', 'emissiveMap']) if (m[k]) m[k].dispose(); m.dispose(); });
-    if (o.shadow && o.shadow.map) o.shadow.map.dispose();
+    if (o.isInstancedMesh) release(o);
+    release(o.geometry);
+    if (Array.isArray(o.material)) o.material.forEach(material);
+    else if (o.material) material(o.material);
+    release(o.shadow?.map);
   });
 }
 
 // ---------- particles ----------
 class Particles {
   constructor(max, additive) {
-    this.max = max; this.p = []; const g = new THREE.BufferGeometry();
+    this.max = max; this.p = []; this.replace = 0; const g = new THREE.BufferGeometry();
     this.a = { pos: new Float32Array(max * 3), col: new Float32Array(max * 4), size: new Float32Array(max) };
     g.setAttribute('position', new THREE.BufferAttribute(this.a.pos, 3));
     g.setAttribute('aCol', new THREE.BufferAttribute(this.a.col, 4));
@@ -144,11 +167,20 @@ class Particles {
     });
     this.mesh = new THREE.Points(g, this.m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; g.setDrawRange(0, 0);
   }
-  add(o) { if (this.p.length >= this.max) this.p.shift(); this.p.push(o); }
+  add(o) {
+    if (this.p.length === this.max) {
+      this.p[this.replace] = o;
+      this.replace = (this.replace + 1) % this.max;
+    } else this.p.push(o);
+  }
   tick(dt) {
     let n = 0; const { pos, col, size } = this.a;
-    this.p = this.p.filter(q => (q.t += dt) < q.life);
+    if (!this.p.length && !this.mesh.geometry.drawRange.count) return;
+    // Compact in place to preserve transparent draw order without allocating
+    // a fresh array for both particle systems every frame.
     for (const q of this.p) {
+      if ((q.t += dt) >= q.life) continue;
+      this.p[n] = q;
       q.vy -= q.g * dt; const dr = Math.exp(-q.drag * dt); q.vx *= dr; q.vy *= dr; q.vz *= dr;
       q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
       if (q.floor !== undefined && q.y < q.floor) { q.y = q.floor; q.vy *= -.4; }
@@ -157,8 +189,15 @@ class Particles {
       col[n * 4] = q.r; col[n * 4 + 1] = q.gr; col[n * 4 + 2] = q.b; col[n * 4 + 3] = q.al * (k < .12 ? k / .12 : 1 - (k - .12) / .88);
       size[n] = q.s * lerp(1, q.grow, k); n++;
     }
+    this.p.length = n;
     const g = this.mesh.geometry; g.setDrawRange(0, n);
-    g.attributes.position.needsUpdate = g.attributes.aCol.needsUpdate = g.attributes.aSize.needsUpdate = true;
+    if (!n) return;
+    for (const key in g.attributes) {
+      const attr = g.attributes[key];
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, n * attr.itemSize);
+      attr.needsUpdate = true;
+    }
     this.m.uniforms.k.value = renderer.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360));
   }
 }
@@ -225,7 +264,7 @@ export function say(who, text, { char, shout = false, face, auto = 0 } = {}) {
   const c = CAST[who], el = $('#dialog'), line = $('#line');
   el.style.setProperty('--c', c.c); $('#who').textContent = c.n; line.textContent = ''; line.classList.toggle('shout', shout);
   el.classList.add('on'); el.classList.remove('done');
-  if (char) { char.talking = true; if (face) char.setFace(face); }
+  if (char) { char.syllable = 0; char.talking = true; if (face) char.setFace(face); }
   return new Promise(res => {
     dlg = { text, i: 0, t: 0, hold: 0, auto: auto || 1.7 + text.length * .035, c, char, line, el, res, done: false };
   });
@@ -234,11 +273,20 @@ function dlgTick(dt) {
   if (!dlg) return; const d = dlg;
   if (!d.done) {
     d.t += dt * 42; const n = Math.min(d.text.length, Math.floor(d.t));
-    if (n > d.i) { if (n % 3 === 0 && /\w/.test(d.text[n - 1])) blip(d.c.p); d.i = n; d.line.textContent = d.text.slice(0, n); }
+    if (d.char) d.char.syllable -= dt;
+    if (n > d.i) {
+      const syllable = n - n % 3;
+      if (dt && syllable > d.i && /\w/.test(d.text[syllable - 1])) {
+        blip(d.c.p);
+        if (d.char) d.char.syllable = .048;
+      }
+      d.i = n;
+      d.line.textContent = d.text.slice(0, n);
+    }
     if (n >= d.text.length) { d.done = true; d.el.classList.add('done'); if (d.char) d.char.talking = false; }
   } else if ((d.hold += dt) > d.auto) endDlg();
 }
-function endDlg() { const d = dlg; dlg = null; if (d.char) d.char.talking = false; d.el.classList.remove('on'); d.res(); }
+function endDlg() { const d = dlg; dlg = null; if (d.char) { d.char.talking = false; d.char.syllable = null; } d.el.classList.remove('on'); d.res(); }
 export function advance() {
   if (!dlg) return false;
   if (!dlg.done) { dlg.t = 1e6; dlgTick(0); } else { sfx.tick(); endDlg(); }
@@ -310,7 +358,7 @@ addEventListener('pointerdown', e => { unlock(); track(e); if (G.pause) return; 
 addEventListener('pointerup', () => { unlock(); G.mouse.down = false; }); // phones only allow sound from the finger lifting
 addEventListener('pointercancel', () => { G.mouse.down = false; });
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('keydown', e => { unlock(); if (G.pause) return; G.keys.add(e.code); if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat && !e.target.closest?.('button') && advance()) { e.preventDefault(); e.stopImmediatePropagation(); } });
+addEventListener('keydown', e => { unlock(); if (G.pause || e.target.closest?.('#tools, #menu')) return; G.keys.add(e.code); if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat && !e.target.closest?.('button') && advance()) { e.preventDefault(); e.stopImmediatePropagation(); } });
 addEventListener('keyup', e => G.keys.delete(e.code));
 addEventListener('blur', () => { G.keys.clear(); G.mouse.down = false; });
 let muted = false;
@@ -350,25 +398,45 @@ export function step(rdt) {
   if (C.fn) C.fn(dt, G.time);
   C.shake *= Math.exp(-5 * rdt);
   const t = G.real, sh = C.shake, hd = C.hand * (G.ts || .3);
-  cam.position.copy(C.pos).add(V(Math.sin(t * 1.1) * hd + rand(-sh, sh), Math.sin(t * .8 + 1) * hd + rand(-sh, sh), Math.cos(t * .7) * hd));
+  // Continuous kick and recoil, independent of the monitor refresh rate.
+  cam.position.copy(C.pos);
+  cam.position.x += Math.sin(t * 1.1) * hd + sh * (.52 * Math.sin(t * 55) + .26 * Math.sin(t * 81));
+  cam.position.y += Math.sin(t * .8 + 1) * hd + sh * (.64 * Math.cos(t * 69) + .22 * Math.sin(t * 43));
+  cam.position.z += Math.cos(t * .7) * hd + sh * .45 * Math.cos(t * 47);
   cam.lookAt(C.look); if (C.roll) cam.rotateZ(C.roll);
   const as = W / H; cam.fov = clamp(2 * Math.atan(Math.tan(C.fov * Math.PI / 360) * Math.max(1, 1.2 / as)) * 180 / Math.PI, 5, 105);
   cam.updateProjectionMatrix(); cam.updateMatrixWorld();
 }
 // First frame of a scene (the screen is still black): prepare everything in it, hidden parts included, so nothing freezes when it first shows up.
 let warmed = null; function warm(s) { warmed = s; renderer.setRenderTarget(post.main); renderer.compile(s, cam); renderer.setRenderTarget(null); const seen = new Set(); s.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) for (const k of ['map', 'emissiveMap', 'bumpMap', 'normalMap', 'roughnessMap']) { const t = m[k]; if (t && t.image && !seen.has(t)) { seen.add(t); renderer.initTexture(t); } } }); }
-export function draw() { if (!G.scene || G.scene.userData.covered) return; if (warmed !== G.scene) warm(G.scene); post.useBloom = G.bloom; post.render(G.scene); }
-let last = 0, slow = 0, frames = 0, sum = 0, before = 0, capped = false;
+export function draw() { if (!G.scene) return; if (warmed !== G.scene) warm(G.scene); post.useBloom = G.bloom; post.render(G.scene); }
+let last = 0, slow = 0, frames = 0, sum = 0, before = 0, cappedScene = null;
 function loop(now) {
   requestAnimationFrame(loop);
-  const raw = (now - last) / 1000; last = now; if (G.manual) return; if (G.pause) { audioTick(); return; }
+  const raw = (now - last) / 1000;
+  last = now;
+  if (G.manual || G.pause || document.hidden) return;
   step(clamp(raw, .001, .05)); draw();
-  // Drop quality automatically on slower machines.
-  if (raw < .4 && !document.hidden && !capped) {
-    frames++; sum += raw; if (raw > .03) slow++;
-    if (frames >= 150) { const avg = sum / frames; if (slow > 75 && before && avg > before * .92 && avg < .037) { capped = true; G.quality = 1; G.bloom = true; resize(); } // steady 30 fps cap: lower quality does not help
-      else if (slow > 75 && gloss.enabled) { glossOff = true; setGloss(null); } else if (slow > 75) { before = avg; if (G.quality > .75) { G.quality = .7; resize(); } else if (G.bloom) G.bloom = false; else if (G.quality > .55) { G.quality = .5; resize(); } } frames = slow = sum = 0; }
-  }
+  // A single scene build or a frozen reveal should not lower the whole game.
+  if (raw >= .4 || !G.ts || cappedScene === G.scene) return;
+  frames++; sum += raw;
+  if (raw > .03) slow++;
+  if (frames < 75 && (sum < 1.8 || frames < 20)) return;
+  const avg = sum / frames;
+  if (slow > frames * .6) {
+    if (before && avg > before * .92 && avg < .037) {
+      // A steady frame cap didn't respond to reducing resolution.
+      cappedScene = G.scene; G.quality = 1; G.bloom = true; resize();
+    } else if (gloss.enabled) {
+      glossOff = true; setGloss(null);
+    } else {
+      before = avg;
+      if (G.quality > .75) { G.quality = .74; resize(); }
+      else if (G.bloom) G.bloom = false;
+      else if (G.quality > .55) { G.quality = .54; resize(); }
+    }
+  } else before = 0;
+  slow = frames = sum = 0;
 }
 export function start() { resize(); requestAnimationFrame(loop); }
 

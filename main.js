@@ -26,7 +26,9 @@ function picker() {
     `<label>${key === 'music' ? 'Music' : 'Effects'}<input type="range" min="0" max="100" data-mix="${key}" value="${level}"><output>${level}%</output></label>`
   ).join('');
   menu.innerHTML = `<div class="sheet"><h3>Pick a scene</h3><div class="chapters">${CH.map((c, i) => `<button data-i="${i}"${i === at ? ' class="now"' : ''}>${ICONS[i]}${i + 1}. ${c[0]}</button>`).join('')}</div><div class="mixer">${mix}</div><div class="row"><button class="btn alt" data-x="1">${at < 0 ? 'Back' : 'Keep playing'}</button>${at < 0 ? '' : '<button class="btn alt" data-t="1">Title screen</button>'}</div></div>`;
-  menu.hidden = false; if (at >= 0) { G.pause = true; pauseAudio(true); G.keys.clear(); G.mouse.down = false; }
+  menu.hidden = false;
+  menu.querySelector('.now')?.scrollIntoView({ block: 'nearest' });
+  if (at >= 0) { G.pause = true; pauseAudio(true); G.keys.clear(); G.mouse.down = false; }
 }
 menu.oninput = e => {
   const slider = e.target;
@@ -36,7 +38,7 @@ menu.oninput = e => {
 };
 menu.onclick = e => { const b = e.target.closest('button'); if (!b) { if (e.target === menu) closeMenu(); return; } sfx.tick(); closeMenu(); if (b.dataset.x) return; jump(b.dataset.t ? -1 : +b.dataset.i); };
 $('#btnMenu').onclick = e => { e.currentTarget.blur(); sfx.tick(); picker(); };
-addEventListener('keydown', e => { if (e.code === 'Escape' && !$('#btnMenu').hidden) { e.preventDefault(); picker(); } });
+addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat && (!menu.hidden || !$('#btnMenu').hidden)) { e.preventDefault(); picker(); } });
 
 async function play(from) {
   for (let i = from; i >= 0 && i < CH.length;) {

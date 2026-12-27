@@ -9,7 +9,7 @@ export const glow = (color, i = 2) => new THREE.MeshStandardMaterial({ color: 0x
 export const chrome = () => mat(0xdfe4ea, { metalness: 1, roughness: .16 });
 export const M = (geo, m, x = 0, y = 0, z = 0, parent) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; if (parent) parent.add(o); return o; };
 export const box = (w, h, d, m, x, y, z, p) => M(new THREE.BoxGeometry(w, h, d), m, x, y, z, p);
-export const rbox = (w, h, d, r, m, x, y, z, p) => M(new RoundedBoxGeometry(w, h, d, 4, r), m, x, y, z, p);
+export const rbox = (w, h, d, r, m, x, y, z, p) => M(new RoundedBoxGeometry(w, h, d, r < .04 ? 2 : r < .11 ? 3 : 4, r), m, x, y, z, p);
 export const cyl = (r0, r1, h, m, x, y, z, p, seg = 24) => M(new THREE.CylinderGeometry(r0, r1, h, seg), m, x, y, z, p);
 export const sph = (r, m, x, y, z, p, sx = 1, sy = 1, sz = 1) => { const o = M(new THREE.SphereGeometry(r, 28, 20), m, x, y, z, p); o.scale.set(sx, sy, sz); return o; };
 export const cap = (r, l, m, x, y, z, p) => M(new THREE.CapsuleGeometry(r, l, 6, 16), m, x, y, z, p);
@@ -160,11 +160,16 @@ function rig(o) {
   c.setFace = e => { c.expr = e; };
   const pose = { ...structuredClone(POSES.stand) };
   c.pose = (n, snap) => { c.poseName = n; if (snap) { const p = structuredClone(POSES[n]); Object.assign(pose, p); } };
+  let speech = 0, stride = c.t, lift = 0;
   c.update = dt => {
-    c.t += dt; const P = POSES[c.poseName], k = 1 - Math.exp(-c.speed * dt), J = c.joints, w = c.walk ? Math.sin(c.t * 10 * c.walk) * .6 : 0;
+    // Keep the stride phase continuous when the actor changes speed.
+    stride += dt * 10 * c.walk;
+    lift = damp(lift, c.walk ? 1 : 0, 18, dt);
+    speech = damp(speech, c.talking ? 1 : 0, c.talking ? 18 : 10, dt);
+    c.t += dt; const P = POSES[c.poseName], k = 1 - Math.exp(-c.speed * dt), J = c.joints, w = Math.sin(stride) * .6 * lift;
     for (const s of ['aL', 'aR']) for (let i = 0; i < 3; i++) pose[s][i] = lerp(pose[s][i], P[s][i], k);
     for (const s of ['eL', 'eR', 'lL', 'lR', 'kL', 'kR']) pose[s] = lerp(pose[s], P[s], k);
-    const tk = c.talking ? Math.sin(c.t * 13) * .07 : 0;
+    const tk = speech * (.043 * Math.sin(c.t * 8.7) + .021 * Math.sin(c.t * 13));
     J.aL.rotation.set(pose.aL[0] - w + tk, pose.aL[1], pose.aL[2]); J.aR.rotation.set(pose.aR[0] + w - tk, pose.aR[1], pose.aR[2]);
     J.eL.rotation.x = pose.eL; J.eR.rotation.x = pose.eR; J.lL.rotation.x = pose.lL + w; J.lR.rotation.x = pose.lR - w;
     J.kL.rotation.x = pose.kL + Math.max(0, -w) * .9; J.kR.rotation.x = pose.kR + Math.max(0, w) * .9;
@@ -181,11 +186,17 @@ function rig(o) {
       c.pelvis.position.y = hip;
       c.footL.rotation.x = c.footR.rotation.x = 0;
     }
-    c.torso.scale.y = 1 + Math.sin(c.t * 2.2) * .012; c.body.position.y = c.walk ? Math.abs(Math.cos(c.t * 10 * c.walk)) * .04 : 0;
+    c.torso.scale.y = 1 + Math.sin(c.t * 2.2) * .012; c.body.position.y = c.walk ? Math.cos(stride) ** 2 * .04 * lift : 0;
     if (c.rides) { c.rides.updateWorldMatrix(true, false); tv.setFromMatrixPosition(c.rides.matrixWorld); c.root.updateWorldMatrix(true, false); th.setFromMatrixPosition(c.root.matrixWorld); const on = Math.hypot(tv.x - th.x, tv.z - th.z) < .12 && Math.abs(tv.y - th.y) < .4; for (const s of ['L', 'R']) { const q = c.hands[s], to = on && (c.poseName === 'ride' || (s === 'L' && /phone/i.test(c.poseName))) ? 1 : 0; q.w = dt > 0 && !q.fresh ? lerp(q.w, to, 1 - Math.exp(-14 * dt)) : to; q.fresh = false; if (q.w > .01) { c.rides.grips[s].getWorldPosition(q.p); solveArm(s, q); } else J['a' + s].scale.setScalar(1); } } // hands on the Segway
     for (const s of ['L', 'R']) if (c.reach[s] && c.reach[s].w > 0) solveArm(s, c.reach[s]); else if (c.rides) continue; else c.joints['a' + s].scale.setScalar(1);
-    c.head.rotation.x = (c.headX || 0) + (c.talking ? Math.sin(c.t * 9) * .05 : Math.sin(c.t * 1.3) * .015); c.head.rotation.z = (c.headZ || 0) + (c.talking ? Math.sin(c.t * 5.3) * .045 : 0); c.head.rotation.y = c.headY || 0;
-    const e = c.expr + (c.talking && Math.sin(c.t * 22) > 0 ? '+' : ''), b = (c.t % 3.7) < .11, id = e + b;
+    const nod = Math.sin(c.t * 8.6) * .038 + Math.sin(c.t * 5.15) * .022;
+    c.head.rotation.x = (c.headX || 0) + lerp(Math.sin(c.t * 1.3) * .015, nod, speech);
+    c.head.rotation.z = (c.headZ || 0) + speech * Math.sin(c.t * 4.3) * .039;
+    c.head.rotation.y = c.headY || 0;
+    // Dialogue supplies the actual syllable timing. Scripted background
+    // conversations can still animate without an active dialogue box.
+    const speaking = c.talking && (c.syllable == null ? Math.sin(c.t * 22) > 0 : c.syllable > 0);
+    const e = c.expr + (speaking ? '+' : ''), b = (c.t % 3.7) < .11, id = e + b;
     if (id !== shown) { shown = id; drawFace(fg, e, o.face, b); ft.needsUpdate = true; }
   };
   c.facePatch = (rx, ry, rz, z) => { const f = M(new THREE.SphereGeometry(1, 40, 40, Math.PI / 2 - .98, 1.96, Math.PI / 2 - .92, 1.9), c.faceMat, 0, 0, z, c.head); f.scale.set(rx, ry, rz); f.castShadow = false; f.renderOrder = 2; return f; };
@@ -759,7 +770,21 @@ export function makeJet({ env = 'high', shine = 1, lit = .02, boarding = false }
     foil([sec(0, 3.42, -7.55, 1.5, .11), sec(s * 1.4, 3.46, -8.05, 1.1, .08), sec(s * 2.7, 3.5, -8.55, .62, .05)], tail); sph(.05, glow(s > 0 ? 0xff2020 : 0x20ff50, 4), s * 6.5, .1, -4.45, g);
   }
   foil([sec(0, .55, -4.7, 3.6, .2, V(1, 0, 0)), sec(0, 1.1, -5.6, 2.8, .17, V(1, 0, 0)), sec(0, 3.45, -7.4, 1.65, .13, V(1, 0, 0))], tail); sph(.13, gr, 0, 3.45, -7.5, g, 1, .8, 2.2); for (const s of [-1, 1]) { const zt = sign('Z', { w: 1.1, h: 1.1, fg: '#ffd35a', size: 760 }); zt.position.set(s * .14, 2.1, -7.35); zt.rotation.y = s * Math.PI / 2; g.add(zt); } g.beacon = [sph(.055, glow(0xff2020, 6), 0, 1.15, 1, g), sph(.055, glow(0xff2020, 6), 0, -1.2, -.6, g)]; for (const [z, h] of [[2.6, .2], [-1.4, .24]]) { const S2 = new THREE.Shape(); S2.moveTo(0, 0); S2.lineTo(-.26, 0); S2.lineTo(-.2, h); S2.lineTo(-.11, h); S2.closePath(); const b = M(new THREE.ExtrudeGeometry(S2, { depth: .014, bevelEnabled: false }), wh, .007, 1.1, z, g); b.rotation.y = -Math.PI / 2; }
-  g.scale.z = 1.16; g.gear = grp(0, 0, 0, g); g.gear.scale.z = 1 / 1.16; for (const [x, z, n] of [[0, 5.8, 1], [-1.25, -3.36, 2], [1.25, -3.36, 2]]) { cyl(.055, .055, 1.1, chrome(), x, -1.3, z, g.gear); const b = cyl(.03, .03, .8, al, x, -1.25, z + .22, g.gear); b.rotation.x = .5; for (let i = 0; i < 2; i++) { const X = x + (i ? 1 : -1) * .13, w = M(new THREE.LatheGeometry([[.13, -.07], [.17, -.082], [.225, -.075], [.25, -.045], [.253, -.03], [.249, -.027], [.253, -.024], [.253, .024], [.249, .027], [.253, .03], [.25, .045], [.225, .075], [.17, .082], [.13, .07]].map(q => new THREE.Vector2(...q)), 40), mat(0x101012, { roughness: .85 }), X, -1.865, z, g.gear); w.rotation.z = Math.PI / 2; const h = cyl(.13, .13, .11, al, X, -1.865, z, g.gear, 28); h.rotation.z = Math.PI / 2; for (let q = 0; q < 6; q++) { const a = q / 6 * TAU, b = cyl(.022, .022, .13, mat(0x2a2d33), X, -1.865 + Math.cos(a) * .078, z + Math.sin(a) * .078, g.gear, 8); b.rotation.z = Math.PI / 2; } } const ax = cyl(.032, .032, .3, al, x, -1.865, z, g.gear); ax.rotation.z = Math.PI / 2; cyl(.075, .075, .55, wh, x, -1.12, z, g.gear); for (const [y, rr] of [[-1.5, .5], [-1.68, -.5]]) { const t = box(.05, .24, .02, al, x, y, z - .1, g.gear); t.rotation.x = rr; } for (const k of n > 1 ? [Math.sign(x)] : [-1, 1]) { const d = rbox(.02, .46, n > 1 ? .8 : .95, .008, n > 1 ? wh : gr, x + k * (n > 1 ? .2 : .24), -1.24, z, g.gear); d.rotation.z = k * .16; } if (n < 2) for (const k of [-1, 1]) { const q = sph(.065, glow(0xfff6dc, lit > .3 ? 9 : 1.5), k * .1, -1.33, z + .1, g.gear); q.castShadow = false; } }
+  const struts = [];
+  g.scale.z = 1.16; g.gear = grp(0, 0, 0, g); g.gear.scale.z = 1 / 1.16; for (const [x, z, n] of [[0, 5.8, 1], [-1.25, -3.36, 2], [1.25, -3.36, 2]]) {
+    const pivot = grp(x, -.83, z, g.gear);
+    const leg = grp(-x, .83, -z, pivot);
+    struts.push(pivot);
+    cyl(.055, .055, 1.1, chrome(), x, -1.3, z, leg); const b = cyl(.03, .03, .8, al, x, -1.25, z + .22, leg); b.rotation.x = .5; for (let i = 0; i < 2; i++) { const X = x + (i ? 1 : -1) * .13, w = M(new THREE.LatheGeometry([[.13, -.07], [.17, -.082], [.225, -.075], [.25, -.045], [.253, -.03], [.249, -.027], [.253, -.024], [.253, .024], [.249, .027], [.253, .03], [.25, .045], [.225, .075], [.17, .082], [.13, .07]].map(q => new THREE.Vector2(...q)), 40), mat(0x101012, { roughness: .85 }), X, -1.865, z, leg); w.rotation.z = Math.PI / 2; const h = cyl(.13, .13, .11, al, X, -1.865, z, leg, 28); h.rotation.z = Math.PI / 2; for (let q = 0; q < 6; q++) { const a = q / 6 * TAU, b = cyl(.022, .022, .13, mat(0x2a2d33), X, -1.865 + Math.cos(a) * .078, z + Math.sin(a) * .078, leg, 8); b.rotation.z = Math.PI / 2; } } const ax = cyl(.032, .032, .3, al, x, -1.865, z, leg); ax.rotation.z = Math.PI / 2; cyl(.075, .075, .55, wh, x, -1.12, z, leg); for (const [y, rr] of [[-1.5, .5], [-1.68, -.5]]) { const t = box(.05, .24, .02, al, x, y, z - .1, leg); t.rotation.x = rr; } for (const k of n > 1 ? [Math.sign(x)] : [-1, 1]) { const d = rbox(.02, .46, n > 1 ? .8 : .95, .008, n > 1 ? wh : gr, x + k * (n > 1 ? .2 : .24), -1.24, z, leg); d.rotation.z = k * .16; } if (n < 2) for (const k of [-1, 1]) { const q = sph(.065, glow(0xfff6dc, lit > .3 ? 9 : 1.5), k * .1, -1.33, z + .1, leg); q.castShadow = false; }
+    fuse(leg);
+  }
+  g.retract = fraction => {
+    const angle = clamp(fraction, 0, 1) * Math.PI * .5;
+    struts[0].rotation.x = angle;
+    struts[1].rotation.z = angle;
+    struts[2].rotation.z = -angle;
+    g.gear.visible = fraction < 1;
+  };
   let bt = 0; g.update = dt => { bt += dt; g.fans.forEach(f => { f.rotation.z += dt * 9; }); const f = bt % 1.2, on = f < .06 || (f > .16 && f < .22); g.strobe.forEach(o => { o.scale.setScalar(on ? 1.5 : .001); }); const b = .3 + Math.max(0, Math.sin(bt * 5)) ** 6 * 8; g.beacon.forEach(o => { o.material.emissiveIntensity = b; }); }; return g;
 }
 

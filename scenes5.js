@@ -3,7 +3,7 @@ import { THREE, V, G, C, FX, TAU, ease, rand, pick, clamp, lerp, damp, newScene,
 import * as K from './models.js';
 import { skyTex } from './scenes1.js';
 import { hedgeSuit, makeRuin } from './tank.js';
-const { mat, glow, box, rbox, cyl, sph, plane, tex, grp, sign, lamp } = K;
+const { mat, glow, box, rbox, cyl, sph, plane, tex, grp, lamp } = K;
 
 // Zek's calls are good. Every option works, and the board can see it.
 const AG = [
@@ -16,6 +16,49 @@ const AG = [
 const PR = [140, 214.6, 307.2, 416.5, 538.9, 658];
 const usd = v => '$' + (v >= 1000 ? Math.round(v).toLocaleString('en-US') : v.toFixed(2));
 
+// The same outlines drive the dimensional wall letters and the stock display.
+// Coordinates use a 100-unit cap height with the baseline at y = 0.
+function boardLogo(scene) {
+  const polygon = points => new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
+  const a = polygon([[0,0],[42,100],[71,100],[117,0],[89,0],[80,20],[36,20],[28,0]]);
+  a.holes.push(polygon([[44,38],[72,38],[57,76]]));
+  const m = polygon([[125,0],[125,100],[147,100],[181,63],[215,100],[237,100],
+    [237,0],[212,0],[212,62],[183,30],[179,30],[150,62],[150,0]]);
+  const d = new THREE.Shape();
+  d.moveTo(254,0); d.lineTo(254,100); d.lineTo(298,100);
+  d.bezierCurveTo(375,100,375,0,298,0); d.closePath();
+  const hole = new THREE.Path();
+  hole.moveTo(279,19); hole.lineTo(296,19);
+  hole.bezierCurveTo(341,19,341,81,296,81); hole.lineTo(279,81); hole.closePath();
+  d.holes.push(hole);
+  const arrow = polygon([[369,110],[485,110],[485,-6],[453,26],[453,78],[401,78]]);
+  const corner = polygon([[368,-7],[368,32],[400,64],[400,25],[439,25],[407,-7]]);
+  const shapes = [a, m, d, arrow, corner];
+  const metal = mat(0x78828d, { metalness: .78, roughness: .29 });
+  const face = mat(0xf7f9fc, { roughness: .33, emissive: 0xddeaff, emissiveIntensity: .38 });
+  const geometry = new THREE.ExtrudeGeometry(shapes, {
+    depth: 8, bevelThickness: .85, bevelSize: .72, bevelSegments: 2, curveSegments: 16
+  });
+  geometry.translate(-242.5, -51.5, 0);
+  const letters = K.M(geometry, [face, metal], 0, 3.29, 5.942, scene);
+  letters.name = 'AMD wall letters';
+  letters.rotation.y = Math.PI;
+  letters.scale.setScalar(.00645);
+  const logo = new Path2D();
+  for (const shape of shapes) {
+    for (const path of [shape, ...shape.holes]) {
+      const pts = path.getPoints(20);
+      logo.moveTo(pts[0].x, pts[0].y);
+      for (const pt of pts.slice(1)) logo.lineTo(pt.x, pt.y);
+      logo.closePath();
+    }
+  }
+  return ctx => {
+    ctx.save(); ctx.translate(30, 62); ctx.scale(.37, -.37);
+    ctx.fillStyle = '#f7f9fc'; ctx.fill(logo, 'evenodd'); ctx.restore();
+  };
+}
+
 let hideP = false;
 export async function boardScene() {
   hideP = false;
@@ -23,7 +66,8 @@ export async function boardScene() {
   const HX = 0, HZ = 3.75, RIM = [...Array(15)].map((_, i) => { const a = i / 15 * TAU, r = i % 2 ? .82 : 1.22; return [HX + Math.cos(a) * r * rand(.9, 1.1), HZ + Math.sin(a) * r * rand(.9, 1.1)]; }), path = o => { RIM.forEach(([x, y], i) => i ? o.lineTo(x, y) : o.moveTo(x, y)); o.closePath(); return o; }, cs = new THREE.Shape(); cs.moveTo(-8, -6); cs.lineTo(8, -6); cs.lineTo(8, 6); cs.lineTo(-8, 6); cs.closePath(); cs.holes.push(path(new THREE.Path())); const cm = mat(0xe9ebee, { side: 2 }), top = g => { const o = K.M(g, cm, 0, 4.4, 0, s); o.rotation.x = Math.PI / 2; o.castShadow = false; return o; }; top(new THREE.ShapeGeometry(cs)); const plug = top(new THREE.ShapeGeometry(path(new THREE.Shape()))), torn = grp(0, 0, 0, s), rb = mat(0x4a4f57, { metalness: .8, roughness: .5 }); RIM.forEach(([x, y], i) => { const a = Math.atan2(y - HZ, x - HX), b = box(rand(.25, .5), .1, rand(.14, .3), i % 2 ? mat(0xcfd3d8) : mat(0x8b929b, { roughness: 1 }), x, 4.36 - rand(.1), y, torn); b.rotation.set(rand(-.5, .5), -a, rand(-.7, .1)); if (i % 3 === 0) { const w = K.tube([[x, 4.4, y], [x - Math.cos(a) * .12, 4.1, y - Math.sin(a) * .12], [x - Math.cos(a) * .05, rand(3.5, 3.9), y]], .014, rb, torn, false, 10); w.castShadow = false; } }); const ray = K.M(new THREE.CylinderGeometry(.95, 1.5, 4.4, 28, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff0cc, transparent: true, opacity: .05, blending: THREE.AdditiveBlending, depthWrite: false, side: 2 }), HX, 2.2, HZ, torn); ray.castShadow = false; torn.visible = false; const ruin = makeRuin(s); const wl = mat(0x2b2f38, { roughness: .9 }); box(16, 4.4, .1, wl, 0, 2.2, 6, s).castShadow = false; box(.1, 4.4, 12, wl, 8, 2.2, 0, s).castShadow = false;
   for (let i = 0; i < 9; i++) { box(.1, 4.4, .14, mat(0x15171b), -8 + i * 2, 2.2, -6, s); if (i < 7) box(.14, 4.4, .1, mat(0x15171b), -8, 2.2, -6 + i * 2, s); } for (let i = 0; i < 40; i++) { const h = rand(4, 20), a = i / 40 * Math.PI * 1.1 - 2.9; box(rand(5, 9), h, rand(5, 9), mat(pick([0x9fb4c4, 0xc4ccd2, 0x7f94a8]), { roughness: .4 }), Math.cos(a) * rand(45, 100), h / 2 - 19, Math.sin(a) * rand(45, 100), s).castShadow = false; }
   const wd = mat(0xffffff, { map: K.woodTex([64, 38, 26]), roughness: .18 }); rbox(3, .12, 7, .05, wd, 0, .98, .2, s); rbox(1, .9, 5, .04, mat(0x15171b), 0, .47, .2, s); const og = box(3.02, .03, 7.02, glow(0xff5a10, 1.6), 0, .905, .2, s); og.castShadow = false;
-  let price = PR[0], hist = [131, 135, 133, 138, 136, 140]; const T = tex(1024, 480, () => { }), drawT = () => { const c = T.g, W = 1024, H = 480; c.fillStyle = '#0a0c12'; c.fillRect(0, 0, W, H); c.fillStyle = '#ff6a1a'; c.font = '46px Bungee'; c.textAlign = 'left'; c.fillText('AMD', 30, 62); const u = price >= 139, D = hist.slice(-70), top = Math.max(...D) * 1.12 || 1; c.fillStyle = u ? '#3dff8b' : '#ff4b4b'; if (!hideP) c.fillText(usd(price), 180, 62); c.lineWidth = 9; c.strokeStyle = c.fillStyle; c.beginPath(); D.forEach((v, i) => c.lineTo(30 + i / Math.max(24, D.length - 1) * (W - 60), H - 24 - v / top * (H - 120))); c.stroke(); T.needsUpdate = true; }; drawT(); const scr = K.makeMonitor(4.6, 2.15, T); scr.position.set(7.8, 2.6, .2); scr.rotation.y = -Math.PI / 2; scr.children.slice(-2).forEach(o => { o.visible = false; }); s.add(scr); const am = sign('AMD', { w: 2.4, h: .8, fg: '#ffffff', size: 420, em: .7 }); am.position.set(0, 3.3, 5.93); am.rotation.y = Math.PI; s.add(am);
+  const drawLogo = boardLogo(s);
+  let price = PR[0], hist = [131, 135, 133, 138, 136, 140]; const T = tex(1024, 480, () => { }), drawT = () => { const c = T.g, W = 1024, H = 480; c.fillStyle = '#0a0c12'; c.fillRect(0, 0, W, H); drawLogo(c); c.font = 'bold 46px Arial'; c.textAlign = 'left'; const u = price >= 139, D = hist.slice(-70), top = Math.max(...D) * 1.12 || 1; c.fillStyle = u ? '#3dff8b' : '#ff4b4b'; if (!hideP) c.fillText(usd(price), 244, 62); c.lineWidth = 9; c.strokeStyle = c.fillStyle; c.beginPath(); D.forEach((v, i) => c.lineTo(30 + i / Math.max(24, D.length - 1) * (W - 60), H - 24 - v / top * (H - 120))); c.stroke(); T.needsUpdate = true; }; T.generateMipmaps = false; T.minFilter = THREE.LinearFilter; drawT(); const scr = K.makeMonitor(4.6, 2.15, T); scr.position.set(7.8, 2.6, .2); scr.rotation.y = -Math.PI / 2; scr.children.slice(-2).forEach(o => { o.visible = false; }); s.add(scr);
   const z = K.makeZek('exec'), li = K.makePerson('lisa'), je = K.makePerson('jensen'), suit = hedgeSuit(z), bd = [], tb = []; const dr = grp(-5.6, 0, 5.9, s); box(1.7, 3, .08, mat(0x15171b), 0, 1.5, 0, dr); box(1.45, 2.75, .06, glow(0xe8f2ff, 1.1), 0, 1.38, -.03, dr); const lf = grp(-.72, 0, -.08, dr); rbox(1.44, 2.74, .06, .02, mat(0x5a3a26, { roughness: .4 }), .72, 1.37, 0, lf); je.root.position.set(-5.6, 0, 5.3); je.root.rotation.y = Math.PI; je.root.visible = false; s.add(je.root); z.root.position.set(0, .46, 3.95); z.root.rotation.y = Math.PI; rbox(1, .46, .8, .03, mat(0x15171b, { roughness: .4 }), 0, .23, 4.12, s); box(1.01, .03, .81, glow(0xff5a10, 1.4), 0, .4, 4.12, s).castShadow = false; li.root.position.set(0, 0, -4); s.add(z.root, li.root); for (let i = 0; i < 6; i++) { const k = i % 2 ? 1 : -1, p = K.makePerson('suit'); p.pose('sit', true); p.root.position.set(k * 1.95, -.18, -2 + Math.floor(i / 2) * 2.1); p.root.rotation.y = -k * Math.PI / 2; s.add(p.root); const c = grp(k * 2.05, 0, p.root.position.z, s); c.rotation.y = -k * Math.PI / 2; rbox(.6, .1, .55, .04, mat(0x15171b), 0, .55, 0, c); rbox(.6, .8, .1, .04, mat(0x15171b), 0, 1, -.3, c); cyl(.04, .04, .5, K.chrome(), 0, .28, 0, c); cyl(.28, .3, .04, K.chrome(), 0, .02, 0, c); bd.push(p); tb.push(box(.26, .01, .36, mat(0xffffff), k * 1.1, 1.048, p.root.position.z, s), cyl(.04, .035, .11, new THREE.MeshPhysicalMaterial({ color: 0xcfe8ff, transparent: true, opacity: .5, roughness: .05 }), k * 1.2, 1.1, p.root.position.z + .4, s)); } tb.forEach(o => { o.y0 = o.position.y; o.vy = 0; o.vr = 0; });
   lamp(s, 0xfff4e4, 14, 0, 4, 1.5, 11); lamp(s, 0xfff4e4, 10, 0, 4, -3, 10); const al = lamp(s, 0xff2010, 0, 0, 3.6, 0, 16); let chaos = 0; const fires = [V(-1, 1.05, 1.6), V(.9, 1.05, -.9), V(5, 0, -3), V(-5, 0, 3), V(-4.6, 0, -3.2), V(4.4, 0, 4)]; z.root.visible = false; onUpdate((dt, t) => { z.update(dt); suit.update(dt); ruin.step(dt); li.update(dt); je.update(dt); bd.forEach(p => p.update(dt)); for (const o of tb) if (o.vy || o.position.y > o.y0) { o.vy -= 9.8 * dt; o.position.y += o.vy * dt; o.rotation.y += o.vr * dt; if (o.position.y <= o.y0) { o.position.y = o.y0; o.vy = o.vy < -.5 ? -o.vy * .3 : 0; } } if (chaos) { al.intensity = (Math.sin(t * 9) + 1) * 26 * chaos; fires.slice(0, Math.ceil(chaos * 6)).forEach(f => FX.fire(f, .7 + chaos * .7)); if (Math.random() < .02) shake(.07); } });
   music('exec'); cine(true); shot([-5.6, 2.8, 5.2], [0, 1.2, -1], 52); fade(0, .7, null); hint('AMD headquarters'); await camTo([-3.4, 2.1, 1.5], [0, 1.4, -4], 46, 3, ease.soft); hint(''); await reveal(li, 'LISA OF AMD', 'CEO. Legend.', '#ff6a1a', { dist: 1.85, side: .28 }); shot([1.2, 1.8, -1.4], [0, 1.65, -4], 38); await say('lisa', "AMD's stock price is at $140. And Zek is late.", { char: li });
@@ -67,9 +111,20 @@ export async function finaleScene() {
   const lb = grp(0, 1.4, 5.8, FL[8]); box(14.6, 3.7, .12, mat(0x0b0c0f, { roughness: .35, metalness: .4 }), 0, 0, 0, lb); for (const y of [-.75, .75]) box(13.6, .1, .22, mat(0x2a2d33, { metalness: .8, roughness: .4 }), 0, y, .14, lb); const steel = new THREE.MeshBasicMaterial({ vertexColors: true }); // sides carry their own shading, so the fire cannot bleach the depth out
   [LA, LM, LD, AR].forEach((h, i) => { const fc = new THREE.MeshBasicMaterial({ color: 0xd9d9d9 }), m = new THREE.Mesh(new THREE.ExtrudeGeometry(h, { depth: 1.7, curveSegments: 20, bevelEnabled: true, bevelThickness: .07, bevelSize: .035, bevelOffset: -.035, bevelSegments: 3 }), [fc, steel]); { const G2 = m.geometry, N = G2.attributes.normal, K2 = []; for (let q = 0; q < N.count; q++) { const v = .2 + .13 * N.getY(q) - .09 * N.getX(q); K2.push(v * 1.12, v * .98, v * .92); } G2.setAttribute('color', new THREE.Float32BufferAttribute(K2, 3)); } m.scale.setScalar(.558); m.position.z = .26; m.castShadow = true; lb.add(m); onUpdate((dt, t) => { fc.color.setScalar(fall && Math.sin(t * (29 + i * 5) + i * 2) + Math.sin(t * (41 + i * 7)) > .8 ? .16 : .74); }); }); for (let i = 0; i < 14; i++) { const h = rand(6, 18), k = i % 2 ? 1 : -1; box(9, h, 9, mat(0x2a2422, { roughness: 1 }), k * rand(20, 52), h / 2, -18 - rand(0, 40), s); } for (const k of [-1, 1]) for (let i = 0; i < 5; i++) K.tree(k * 5.4, -9 + i * 4.6, 1.1, s, 0x4a5a2a);
   const z = K.makeZek('exec'); z.shades.visible = true; z.root.position.set(0, 0, -5); z.walk = .62; z.setFace('smug'); s.add(z.root); const li = K.makePerson('lisa'); li.root.position.set(4.1, 0, 1.4); li.root.rotation.y = -2.5; li.setFace('shock'); li.pose('rage', true); s.add(li.root); for (let i = 0; i < 3; i++) { const p = K.makePerson('suit'); p.root.position.set(-4 - i * .8, 0, .5 - i); p.root.rotation.y = 2.6; p.setFace('shock'); p.pose('rage', true); s.add(p.root); onUpdate(dt => p.update(dt)); }
-  let fall = 0, burn = .5, bt = 0; const fp = lamp(s, 0xff6a1a, 260, 0, 9, -14, 60); onUpdate((dt, t) => { z.update(dt); li.update(dt); fp.intensity = 200 + Math.sin(t * 13) * 60 + Math.sin(t * 31) * 40; for (let i = 0; i < 4 * burn + 1; i++) { const p = V(rand(-7, 7), rand(1, FL[14].position.y + 1), -18 + rand(-1, .5)); if (Math.abs(p.y - FL[8].position.y - 1.4) < 2.9) p.x = (p.x < 0 ? -1 : 1) * rand(7.4, 8.2); FX.fire(p, 2.6 * burn + .6); } if (fall) { FX.smoke(V(rand(-14, 14), rand(0, 2), -15 + rand(-4, 5)), 5, 0x3a302a); FL.forEach((f, i) => { if (fall > (14 - i) * .13) { f.v.y -= 9 * dt; f.position.addScaledVector(f.v, dt); f.rotation.x += f.w.x * dt; f.rotation.z += f.w.z * dt; const m = .5 + i * .24; if (f.position.y < m) { f.position.y = m; if (f.v.y < -3) { shake(.08); } f.v.multiplyScalar(-.12); f.w.multiplyScalar(.5); } } }); fall += dt; if ((bt -= dt) < 0 && fall < 4) { bt = .4; FX.boom(V(rand(-8, 8), rand(2, 16), -17), 3); sfx.boom(); } } });
+  let fall = 0, burn = .5, bt = 0, flames = 0, embers = 0, smoke = 0; const fp = lamp(s, 0xff6a1a, 260, 0, 9, -14, 60); onUpdate((dt, t) => { z.update(dt); li.update(dt); fp.intensity = 200 + Math.sin(t * 13) * 60 + Math.sin(t * 31) * 40; flames += dt * 60 * (4 * burn + 1);
+    while (flames >= 1) { flames--; const p = V(rand(-7, 7), rand(1, FL[14].position.y + 1), -18 + rand(-1, .5)); if (Math.abs(p.y - FL[8].position.y - 1.4) < 2.9) p.x = (p.x < 0 ? -1 : 1) * rand(7.4, 8.2); FX.fire(p, 2.6 * burn + .6); } if (fall) {
+      smoke += dt * 48;
+      while (smoke >= 1) { smoke--; FX.smoke(V(rand(-14, 14), rand(0, 2), -15 + rand(-4, 5)), 5, 0x3a302a); }
+      FL.forEach((f, i) => { if (fall > (14 - i) * .13) { f.v.y -= 9 * dt; f.position.addScaledVector(f.v, dt); f.rotation.x += f.w.x * dt; f.rotation.z += f.w.z * dt; const m = .5 + i * .24; if (f.position.y < m) { f.position.y = m; if (f.v.y < -3) { shake(.08); } f.v.multiplyScalar(-.12); f.w.multiplyScalar(.5); } } }); fall += dt; if ((bt -= dt) < 0 && fall < 4) { bt = .4; FX.boom(V(rand(-8, 8), rand(2, 16), -17), 3); sfx.boom(); } } });
   music('outro'); cine(true); shot([0, 1, 6], [0, 1.6, -5], 40); fade(0, .8, null); tween(9, k => { z.root.position.z = -5 + k * 7.6; }, ease.lin); await wait(1.4); FX.boom(V(3, 9, -17), 4); sfx.boom(); shake(.2); await wait(1); FX.boom(V(-4, 14, -17), 4); sfx.boom(); shake(.2); await camTo([1.6, .7, 6.4], [0, 2.6, -8], 46, 1.4); fall = .01; burn = 1; FL.forEach(f => { f.v.set(rand(-1.4, 1.4), 0, rand(-.6, 1.4)); f.w.set(rand(-.12, .2), 0, rand(-.24, .24)); }); shot([-14, 6.5, -5], [.6, 14.6, -18], 42); camTo([-12, 5.6, -5.4], [.4, 11.6, -18], 42, 2.3, ease.soft); shake(.35); sfx.boom(); await wait(.75); G.ts = .5; sfx.boom(); await wait(.95); shot([1.6, .7, 6.4], [0, 2.6, -8], 46); shake(.3); sfx.boom(); await wait(.8); G.ts = 1; await say('lisa', 'ZEEEEEK!', { char: li, shout: true }); shot([.5, 1.35, z.root.position.z + 2.2], [0, 1.45, z.root.position.z], 36); z.walk = 0; await say('zek', 'Hehe.', { char: z }); await reveal(z, 'THE ORACLE', 'of Little Rock', '#ffcf4a', { dist: 2.4, side: .15 });
-  burn = 1; onUpdate(() => { for (let i = 0; i < 3; i++) FX.fire(V(rand(-3.4, 3.4), -.2, z.root.position.z + rand(-1.4, -.6)), 1.3); }); await camTo([0, 2.2, z.root.position.z + 6], [0, 2.3, z.root.position.z - 4], 48, 1.4); cine(false); document.body.classList.add('nohud'); const S = G.stats, rows = [['Sleep', '0 hours'], ['Path of Exile', S.arpg], ['0DTE', S.trade], ['Tuna', S.tuna], ['Ben', S.ben], ['Dinner', S.cook], ['Game dev', S.dev], ['Commute', S.drive], ['Darts', S.darts], ['Flight', S.jet], ['Vietnam', S.tank], ['Board meeting', S.board]].filter(r => r[1]);
+  burn = 1;
+  onUpdate(dt => {
+    embers += dt * 155;
+    while (embers >= 1) {
+      embers--;
+      FX.fire(V(rand(-3.4, 3.4), -.2, z.root.position.z + rand(-1.4, -.6)), 1.3);
+    }
+  }); await camTo([0, 2.2, z.root.position.z + 6], [0, 2.3, z.root.position.z - 4], 48, 1.4); cine(false); document.body.classList.add('nohud'); const S = G.stats, rows = [['Sleep', '0 hours'], ['Path of Exile', S.arpg], ['0DTE', S.trade], ['Tuna', S.tuna], ['Ben', S.ben], ['Dinner', S.cook], ['Game dev', S.dev], ['Commute', S.drive], ['Darts', S.darts], ['Flight', S.jet], ['Vietnam', S.tank], ['Board meeting', S.board]].filter(r => r[1]);
   const o = ui(`<img src="outro.gif" alt="Rats dancing in a pantry"><div class="stats"><h3>A regular day for Zek</h3><dl>${rows.map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}<dt>Net worth</dt><dd>$10,000,000,000,000</dd><dt>AMD</dt><dd style="color:#ff7272">$0</dd></dl><div class="row"><button class="btn green" id="ag">Live another day</button><button class="btn alt" id="cp">Copy link</button></div><small>Parody made for friends. Everyone got out fine. Not affiliated with anyone named here. Not financial advice.</small></div>`, 'outro');
   o.querySelector('#cp').onclick = async e => { const b = e.currentTarget, u = location.origin + location.pathname; try { await navigator.clipboard.writeText(u); b.textContent = 'Copied'; } catch { b.textContent = u; b.style.fontSize = '13px'; } }; await new Promise(r => { o.querySelector('#ag').onclick = () => { sfx.go(); r(); }; }); await fade(1, .5, '#000');
 }

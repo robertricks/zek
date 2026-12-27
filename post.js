@@ -31,7 +31,9 @@ void main(){vec3 c=clean(texture2D(tDiffuse,vUv).rgb)+texture2D(tBloom,vUv).rgb*
     });
     this.quad = new FullScreenQuad(this.out); this.useBloom = true;
   }
-  setSize(w, h) { w = Math.max(1, Math.floor(w)); h = Math.max(1, Math.floor(h)); this.main.setSize(w, h); this.flat.setSize(w, h); this.ldr.setSize(w, h); this.gloss.setSize(w, h); this.smaa.setSize(w, h); this.bloom.setSize(w, h); }
+  setSize(w, h) { w = Math.max(1, Math.floor(w)); h = Math.max(1, Math.floor(h)); this.main.setSize(w, h); this.flat.setSize(w, h); this.ldr.setSize(w, h); this.gloss.setSize(w, h); this.smaa.setSize(w, h); // Bound the blur pyramid on high-DPI desktops while retaining full-res geometry.
+    const k = Math.min(1, 1600 / w, 1000 / h);
+    this.bloom.setSize(Math.round(w * k), Math.round(h * k)); }
   pass(m, target) { this.quad.material = m; this.r.setRenderTarget(target); this.quad.render(this.r); }
   glow(src) {
     const b = this.bloom, U = b.highPassUniforms; U.tDiffuse.value = src; U.luminosityThreshold.value = b.threshold; this.pass(b.materialHighPassFilter, b.renderTargetBright); let from = b.renderTargetBright;

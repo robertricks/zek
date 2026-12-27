@@ -1,9 +1,9 @@
 // The kitchen: absurd haute cuisine, then graph-grammar game dev with pirates on TV
-import { THREE, V, G, C, FX, TAU, ease, rand, pick, clamp, lerp, damp, newScene, shot, camTo, orbit, onUpdate, onEnd, ui, tween, wait, fade, cine, hint, say, reveal, minigame, panel, pop, shake, music, sfx, setBloom } from './core.js';
+import { THREE, V, G, C, cam, FX, TAU, ease, rand, pick, clamp, lerp, damp, newScene, shot, camTo, orbit, onUpdate, ui, tween, wait, fade, cine, hint, say, reveal, minigame, panel, pop, shake, music, sfx, setBloom } from './core.js';
 import * as K from './models.js';
 import { rideIn } from './scenes2.js';
 import { rooftop, drawHand, angler } from './art2d.js';
-import { pirateTV, EPISODE, EPISODE_FPS, FALL } from './anime.js';
+import { pirateTV, EPISODE, EPISODE_FPS } from './anime.js';
 const { mat, glow, box, rbox, cyl, sph, plane, tex, grp, sign, lamp } = K;
 
 // Brewed on a Tuesday. Nobody will say which one.
@@ -15,40 +15,77 @@ function oldCoffee(s, x, y, z) {
   for (const [a, b, r] of [[.27, .16, .07], [-.3, .1, .06]]) { const st = K.M(new THREE.RingGeometry(r - .012, r, 30), mat(0x4a2a12, { transparent: true, opacity: .55, roughness: 1 }), a, .003, b, g); st.rotation.x = -Math.PI / 2; } const fl = [0, 1, 2].map(() => { const f = grp(0, 0, 0, g); sph(.008, mat(0x08080a), 0, 0, 0, f, 1, 1, 1.5); for (const k of [-1, 1]) sph(.008, mat(0xcfd8e0, { transparent: true, opacity: .6 }), k * .008, .006, 0, f, 1, .2, .6); return f; }); onUpdate((dt, t) => { fl.forEach((f, i) => { const q = t * (2.6 + i * .7) + i * 2.1; f.position.set(Math.sin(q) * (.2 + i * .03), .42 + Math.sin(q * 1.7 + i) * .13, .1 + Math.cos(q * 1.2) * .15); f.rotation.y = q; }); if (Math.random() < .03) FX.emit(g.localToWorld(V(0, .3, .05)), { n: 1, color: 0x9ac06a, speed: .04, up: .16, life: 2, size: .1, grow: 2, glow: false, alpha: .22, spread: .03 }); }); return g;
 }
 
-function kitchen(s, feature = false) {
+// Each set sits on two splayed feet on a supported shelf. The wall is local z = 0.
+function shelfTV(s, screen, x, y, z, yaw, width) {
+  const h = width * 9 / 16, unit = grp(x, y, z, s);
+  unit.rotation.y = yaw;
+  const graphite = mat(0x171a20, { metalness: .43, roughness: .36 });
+  const trim = mat(0x454c57, { metalness: .72, roughness: .28 });
+  const oak = mat(0x915835, { roughness: .51 });
+  rbox(width + .32, .069, .49, .012, oak, 0, -.0345, .245, unit);
+  box(width + .29, .012, .008, mat(0xc39958), 0, -.049, .491, unit);
+  for (const side of [-1, 1]) {
+    const a = side * width * .34;
+    box(.043, .29, .035, graphite, a, -.212, .02, unit);
+    box(.043, .03, .386, graphite, a, -.086, .193, unit);
+    box(.031, .388, .026, graphite, a, -.211, .18, unit).rotation.x = .88;
+    for (const end of [-1, 1]) {
+      const leg = box(.035, .032, .218, trim, a + side * .028, .063, .236 + end * .087, unit);
+      leg.rotation.order = 'YXZ';
+      leg.rotation.y = end * side * .31;
+      leg.rotation.x = end * .50;
+    }
+  }
+  const panel = grp(0, h / 2 + .141, .267, unit);
+  panel.name = 'Kitchen TV';
+  rbox(width + .055, h + .066, .057, .014, graphite, 0, -.006, -.03, panel);
+  box(width * .7, h * .63, .046, graphite, 0, -.065, -.078, panel);
+  box(width + .03, .018, .01, trim, 0, -h / 2 - .025, -.002, panel);
+  box(.023, .005, .005, glow(0x73ffe2, 1.4), width * .44, -h / 2 - .025, .005, panel);
+  const glass = mat(0x07090c, { emissive: 0xffffff, emissiveMap: screen, emissiveIntensity: .97, roughness: .22, envMapIntensity: .17 });
+  plane(width, h, glass, 0, 0, .001, panel).castShadow = false;
+  K.fuse(unit, [panel]);
+  K.fuse(panel);
+  return panel;
+}
+
+let broadcast = 0;
+function kitchen(s) {
   K.room(s, 13, 4.8, 10, { wall: 0xe9e4d8, floor: mat(0xffffff, { map: K.marbleTex([3, 2.4]), roughness: .14 }), ceil: 0xf4f0e6 }); const mb = mat(0xffffff, { map: K.marbleTex([1, 1], false), roughness: .12 }), cb = mat(0x1f4d3a, { roughness: .5 }), br = mat(0xd0a045, { metalness: 1, roughness: .25 }), st = mat(0xc8ccd0, { metalness: 1, roughness: .28 });
-  rbox(4.4, .1, 1.5, .03, mb, 0, .98, 0, s); rbox(4.1, .94, 1.2, .02, cb, 0, .48, 0, s); rbox(9.5, .08, .9, .02, mb, -.8, 1, -4.5, s); rbox(9.4, .96, .85, .02, cb, -.8, .48, -4.52, s); for (let i = 0; i < 9; i++) { box(.96, .02, .02, br, -5 + i * 1.05, .8, -4.08, s); if (i < 3 || i > 5) { rbox(1, 1.15, .5, .02, cb, -5 + i * 1.05, 3.4, -4.7, s); box(.02, .3, .03, br, -4.6 + i * 1.05, 3.1, -4.43, s); } }
+  rbox(4.4, .1, 1.5, .03, mb, 0, .98, 0, s); rbox(4.1, .94, 1.2, .02, cb, 0, .48, 0, s); rbox(9.5, .08, .9, .02, mb, -.8, 1, -4.5, s); rbox(9.4, .96, .85, .02, cb, -.8, .48, -4.52, s); for (let i = 0; i < 9; i++) { box(.96, .02, .02, br, -5 + i * 1.05, .8, -4.08, s); if (i < 3) { rbox(1, 1.15, .5, .02, cb, -5 + i * 1.05, 3.4, -4.7, s); box(.02, .3, .03, br, -4.6 + i * 1.05, 3.1, -4.43, s); } }
   rbox(1.7, .95, .95, .03, st, -.8, .5, -4.42, s); for (let i = 0; i < 6; i++) { const r = K.M(new THREE.TorusGeometry(.13, .018, 8, 24), mat(0x111111), -1.35 + (i % 3) * .55, 1.07, -4.7 + Math.floor(i / 3) * .42, s); r.rotation.x = Math.PI / 2; sph(.045, br, -1.45 + i * .26, .85, -3.93, s); } const hd = K.M(new THREE.CylinderGeometry(.35, .95, .8, 4), st, -.8, 3, -4.5, s); hd.rotation.y = Math.PI / 4; box(.6, 1.6, .5, st, -.8, 4.1, -4.6, s);
   for (const [i, x] of [-1.4, -.8, -.25].entries()) { cyl(.2, .19, .26, [st, mat(0xb8582e, { metalness: 1, roughness: .3 }), st][i], x, 1.22, -4.45, s); } rbox(1.5, 3, .95, .04, st, 4.7, 1.5, -4.45, s); box(.02, 2.7, .02, mat(0x333333), 4.7, 1.5, -3.96, s); for (const k of [-1, 1]) cyl(.02, .02, 1.3, br, 4.7 + k * .1, 1.7, -3.92, s); for (const x of [-1.3, 0, 1.3]) { cyl(.012, .012, 1.2, mat(0x222222), x, 4.2, .1, s, 6); const l = K.M(new THREE.ConeGeometry(.24, .26, 28, 1, true), mat(0x1f4d3a, { side: 2 }), x, 3.55, .1, s); sph(.08, glow(0xffe2a8, 4), x, 3.46, .1, s); }
-  const resolution = feature ? clamp(Math.ceil(innerWidth * devicePixelRatio / 16), 96, 160) : 64;
-  const T = tex(16 * resolution, 9 * resolution, () => {}), tv = K.makeMonitor(2.3, 1.294, T);
-  const ep = { start: G.time, playing: false, canvas: T.image };
-  const cues = [
-    [.38, 'bell'], [FALL.brag + .9, 'good'], [FALL.gust, 'whoosh'], [FALL.fall, 'fall'],
-    [FALL.hit, 'boom'], [FALL.hit + 1.4, 'bonk'], [17.4, 'charge'],
-    [18.4, 'dash'], [19.12, 'whoosh'], [19.7, 'slam'], [21.1, 'star'],
-    [22.2, 'cheer'], [25.8, 'thunk'], [28.55, 'chop'], [30.1, 'bell']
-  ];
-  let frame = -1, cue = 0;
-  const hang = (m, x, y, z, r) => { m.position.set(x, y, z); m.rotation.y = r; m.children.slice(-2).forEach(o => { o.visible = false; }); s.add(m); }; hang(tv, -5.9, 2.75, -1.3, 1.15); hang(K.makeMonitor(2.3, 1.294, T), 5.9, 2.75, -1.3, -1.15); hang(K.makeMonitor(3.9, 2.194, T), -.75, 2.62, -3.55, .06); for (const k of [-1, 1]) cyl(.03, .03, 1.2, st, -.75 + k * 1.3, 4.25, -3.62, s, 10); oldCoffee(s, -.78, 1.03, -.52); lamp(s, 0x9fd4ff, 3, 4.9, 2.6, -.8, 6);
+  // Share one broadcast and one texture upload. Preserve its position across
+  // the cut to Zek's laptop, without restarting it or covering the game.
+  const T = tex(960, 540, () => {});
   T.generateMipmaps = false;
   T.minFilter = THREE.LinearFilter;
-  onUpdate((dt, t) => {
-    // Hold the last cel during the pullback. Only the background TVs loop.
-    const elapsed = t - ep.start;
-    const time = ep.playing ? Math.min(elapsed, EPISODE - .001) : (ep.hold ?? elapsed % EPISODE);
-    while (ep.playing && cue < cues.length && time >= cues[cue][0]) sfx[cues[cue++][1]]();
-    const next = Math.floor(time * EPISODE_FPS);
+  T.anisotropy = 1;
+  const sets = [
+    shelfTV(s, T, 2.38, 1.83, -5, 0, 2.69),
+    shelfTV(s, T, -6.5, 1.83, -1.3, Math.PI / 2, 2.25),
+    shelfTV(s, T, 6.5, 1.83, -1.3, -Math.PI / 2, 2.25)
+  ];
+  oldCoffee(s, -.78, 1.03, -.52);
+  lamp(s, 0x9fd4ff, 3, 4.9, 2.6, -.8, 6);
+  let frame = -1;
+  const frustum = new THREE.Frustum(), matrix = new THREE.Matrix4();
+  const bounds = sets.map(set => new THREE.Box3().setFromObject(set));
+  onUpdate(dt => {
+    broadcast = (broadcast + dt) % EPISODE;
+    const next = Math.floor(broadcast * EPISODE_FPS);
     if (next === frame) return;
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    if (frame >= 0 && !bounds.some(b => frustum.intersectsBox(b))) return;
     frame = next;
     pirateTV(T.g, T.image.width, T.image.height, (frame + .5) / EPISODE_FPS);
-    if (!ep.canvas.isConnected) T.needsUpdate = true;
+    T.needsUpdate = true;
   });
-  lamp(s, 0xffe0b0, 6, 0, 3.3, .8, 11); lamp(s, 0xffe0b0, 9, -.8, 2.6, -3.3, 8); lamp(s, 0x9fd4ff, 4, -4.9, 2.6, -.8, 6); return { tv, ep };
+  lamp(s, 0xffe0b0, 6, 0, 3.3, .8, 11); lamp(s, 0xffe0b0, 9, -.8, 2.6, -3.3, 8); lamp(s, 0x9fd4ff, 4, -4.9, 2.6, -.8, 6);
 }
 
 export async function kitchenScene() {
-  const s = newScene({ bg: 0xd8d0c0, amb: .5, env: .32, sun: .95, sunPos: [4, 8, 5], area: 7 }); const Kt = kitchen(s); setBloom(.25, 1); const z = K.makeZek(), sg = K.makeSegway(), R = rideIn(s, z, sg, [6, 0, 2.6], [2.9, 0, 1.1], 1.5); const ch = K.makeZek('chef'); ch.root.position.set(0, 0, -1.05); ch.root.visible = false; s.add(ch.root); onUpdate(dt => { z.update(dt); ch.update(dt); });
+  const s = newScene({ bg: 0xd8d0c0, amb: .5, env: .32, sun: .95, sunPos: [4, 8, 5], area: 7 }); kitchen(s); setBloom(.25, 1); const z = K.makeZek(), sg = K.makeSegway(), R = rideIn(s, z, sg, [6, 0, 2.6], [2.9, 0, 1.1], 1.5); const ch = K.makeZek('chef'); ch.root.position.set(0, 0, -1.05); ch.root.visible = false; s.add(ch.root); onUpdate(dt => { z.update(dt); ch.update(dt); });
   music('chill'); cine(true); shot([-3.6, 2.1, 4.2], [1.4, 1.1, 0], 48); fade(0, .5); sfx.dash(); await R.go(); await say('zek', 'Finally. The kitchen.', { char: z }); await say('zek', "I'll make something simple.", { char: z }); await fade(1, .18, '#fff'); R.r.visible = false; ch.root.visible = true; music('cook'); const foods = ['&#129385;']; const kn = grp(); box(.035, .42, .12, K.chrome(), 0, -.28, .02, kn); rbox(.05, .2, .06, .02, mat(0x20140c), 0, .02, 0, kn); kn.rotation.x = 1.2; ch.hold(kn);
   const stuff = [[0xb3202a, .16], [0xff6a1a, .13], [0x6a2a7a, .12], [0x2f7a3a, .15], [0x20120a, .09], [0xf0c030, .12]]; const props = stuff.map(([c, r], i) => sph(r, mat(c, { roughness: .5 }), -1.7 + i * .29, 1.03 + r * .8, .25 + (i % 2) * .22, s, 1.2, .85, 1)); const fl = cyl(.12, .2, .36, new THREE.MeshPhysicalMaterial({ color: 0x7ff0ff, transparent: true, opacity: .55, roughness: .05 }), 1.4, 1.21, .25, s); const iso = sph(.09, glow(0x7dff3a, 3), 1.8, 1.13, .3, s);
   onUpdate(() => { if (Math.random() < .25) FX.emit(V(1.4, 1.42, .25), { n: 1, color: 0xe6fbff, speed: .15, up: -.2, life: 1.3, size: .22, grow: 3, glow: false, alpha: .4 }); });
@@ -67,7 +104,7 @@ function cookGame(mg, done) {
   // 1. slice flying ingredients
   const slice = { T: 13, name: 'SLICE', pic() { const k = (inter * 1.2) % 1; em('🍄', 250, 270, 120); em('🥩', 400, 270, 120); em('🦆', 580, 270, 110); tx('✕', 580, 270, 150, '#ff4b4b'); g.strokeStyle = '#fff'; g.lineWidth = 9; g.lineCap = 'round'; g.beginPath(); g.moveTo(170, 340); g.lineTo(lerp(480, 170, k), lerp(200, 340, k)); g.stroke(); drawHand(g, lerp(480, 170, k), lerp(240, 380, k), 1.6); }, init() { this.o = []; this.n = 0; this.sp = 0; this.trail = []; }, run(dt) { rr(0, 0, W, H, 0, '#243b2f'); for (let k = 0; k < 9; k++) { g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(0, k * 58, W, 3); } if ((this.sp -= dt) < 0) { this.sp = .42; const d = Math.random() < .31; if (d) sfx.quack(); this.o.push({ e: d ? '🦆' : pick(['🥩', '🦞', '🍄', '🧄', '🍋', '🌶️', '🐙', '🫐']), d, x: rand(120, W - 120), y: H + 40, vx: rand(-90, 90), vy: rand(-690, -560), r: rand(6), c: 0, a: 0 }); } this.trail.push([p.x, p.y]); if (this.trail.length > 9) this.trail.shift(); const v = Math.hypot(p.x - p.px, p.y - p.py); for (const o of this.o) { o.vy += 620 * dt; o.x += o.vx * dt; o.y += o.vy * dt; o.r += dt * 3; const near = Math.hypot(o.x - p.x, o.y - p.y) < 50 || Math.hypot(o.x - (p.x + p.px) / 2, o.y - (p.y + p.py) / 2) < 50; if (!o.c && near && (v > 5 || p.hit)) { o.c = 1; if (o.d) { this.n = Math.max(0, this.n - 3); sfx.bad(); note = 'NOT THE DUCK'; spark(o.x, o.y, '#ffd23a'); } else { this.n++; sfx.chop(); spark(o.x, o.y, '#ff6a5a'); } } if (o.c) { o.c += dt * 160; em(o.e, o.x - o.c * .4, o.y, 56, o.r); em(o.e, o.x + o.c * .4, o.y, 56, -o.r); } else { em(o.e, o.x, o.y, o.d ? 104 : 72, o.d ? Math.sin(o.r) * .3 : o.r); if (o.d) { o.a += dt; const z = 46 * (1 + Math.max(0, .25 - o.a) * 5); g.lineCap = 'round'; for (const [w, k] of [[17, '#3a0508'], [10, '#ff2a2a']]) { g.lineWidth = w; g.strokeStyle = k; g.beginPath(); g.moveTo(o.x - z * .72, o.y - z * .72); g.lineTo(o.x + z * .72, o.y + z * .72); g.moveTo(o.x + z * .72, o.y - z * .72); g.lineTo(o.x - z * .72, o.y + z * .72); g.stroke(); } } } } this.o = this.o.filter(o => o.y < H + 90 && o.c < 130); g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 6; g.lineCap = 'round'; g.beginPath(); this.trail.forEach(q => g.lineTo(...q)); g.stroke(); tx(`${this.n}/14`, W - 70, H - 34, 30); return this.n >= 14; }, score() { return clamp(this.n / 14, 0, 1); } };
   // 2. flambe heat balance
-  const flame = { T: 11, name: 'HOLD THE HEAT', pic() { const y = 290 + Math.sin(inter * 5) * 60; em('🔥', 250, 280, 150); rr(420, 170, 60, 250, 14, '#0a0c12'); rr(420, 250, 60, 90, 8, '#2fbf6b'); rr(404, y, 92, 14, 6, '#fff'); drawHand(g, 600, 320, 2); g.strokeStyle = '#ffcf4a'; g.lineWidth = 7; g.beginPath(); g.arc(602, 246, 16 + (1 - inter % 1) * 26, 0, TAU); g.stroke(); }, init() { this.h = .4; this.v = 0; this.ok = 0; }, run(dt) { rr(0, 0, W, H, 0, '#1c1412'); this.v += ((p.down || p.key) ? 1.9 : -1.6) * dt; this.v *= Math.exp(-1.6 * dt); this.h = clamp(this.h + this.v * dt, 0, 1); if (this.h <= 0 || this.h >= 1) this.v = 0; const c = .5 + Math.sin(t * 1.1) * .22 + Math.sin(t * 2.3) * .08, w = .15, inn = Math.abs(this.h - c) < w; if (inn) this.ok += dt; const F = this.h; for (let k = 0; k < 26; k++) { const a = t * 8 + k * 1.7, x = 330 + Math.sin(a) * 135 * (k / 26 + .3), h = 60 + F * 250 * Math.abs(Math.sin(a * 1.3)); const q = g.createLinearGradient(0, 330, 0, 330 - h); q.addColorStop(0, 'rgba(80,140,255,.5)'); q.addColorStop(.35, 'rgba(255,150,30,.5)'); q.addColorStop(1, 'rgba(255,60,10,0)'); g.fillStyle = q; g.beginPath(); g.moveTo(x - 24, 330); g.quadraticCurveTo(x, 330 - h * 1.3, x + 24, 330); g.fill(); } g.fillStyle = '#33363c'; g.beginPath(); g.ellipse(330, 340, 190, 46, 0, 0, TAU); g.fill(); rr(505, 328, 190, 24, 12, '#4a2c18'); em('🥩', 280, 326, 74); em('🦞', 380, 326, 70); if (Math.random() < .3) sfx.sizzle(); rr(720, 60, 40, 380, 12, '#0a0c12'); rr(720, 440 - (c + w) * 380, 40, w * 760, 6, inn ? '#3dff8b' : '#2a8a52'); rr(706, 435 - this.h * 380, 68, 11, 5, '#fff'); tx(F > .85 ? 'TOO HOT' : inn ? 'PERFECT' : 'TOO COLD', 330, 440, 28, inn ? '#7dffa9' : '#ff8a5a'); tx(`${Math.min(100, this.ok / 5 * 100) | 0}%`, 80, 450, 30); return this.ok >= 5; }, score() { return clamp(this.ok / 5, 0, 1); } };
+  const flame = { T: 11, name: 'HOLD THE HEAT', pic() { const y = 290 + Math.sin(inter * 5) * 60; em('🔥', 250, 280, 150); rr(420, 170, 60, 250, 14, '#0a0c12'); rr(420, 250, 60, 90, 8, '#2fbf6b'); rr(404, y, 92, 14, 6, '#fff'); drawHand(g, 600, 320, 2); g.strokeStyle = '#ffcf4a'; g.lineWidth = 7; g.beginPath(); g.arc(602, 246, 16 + (1 - inter % 1) * 26, 0, TAU); g.stroke(); }, init() { this.h = .4; this.v = 0; this.ok = this.sizzle = 0; }, run(dt) { rr(0, 0, W, H, 0, '#1c1412'); this.v += ((p.down || p.key) ? 1.9 : -1.6) * dt; this.v *= Math.exp(-1.6 * dt); this.h = clamp(this.h + this.v * dt, 0, 1); if (this.h <= 0 || this.h >= 1) this.v = 0; const c = .5 + Math.sin(t * 1.1) * .22 + Math.sin(t * 2.3) * .08, w = .15, inn = Math.abs(this.h - c) < w; if (inn) this.ok += dt; const F = this.h; for (let k = 0; k < 26; k++) { const a = t * 8 + k * 1.7, x = 330 + Math.sin(a) * 135 * (k / 26 + .3), h = 60 + F * 250 * Math.abs(Math.sin(a * 1.3)); const q = g.createLinearGradient(0, 330, 0, 330 - h); q.addColorStop(0, 'rgba(80,140,255,.5)'); q.addColorStop(.35, 'rgba(255,150,30,.5)'); q.addColorStop(1, 'rgba(255,60,10,0)'); g.fillStyle = q; g.beginPath(); g.moveTo(x - 24, 330); g.quadraticCurveTo(x, 330 - h * 1.3, x + 24, 330); g.fill(); } g.fillStyle = '#33363c'; g.beginPath(); g.ellipse(330, 340, 190, 46, 0, 0, TAU); g.fill(); rr(505, 328, 190, 24, 12, '#4a2c18'); em('🥩', 280, 326, 74); em('🦞', 380, 326, 70); if ((this.sizzle -= dt) <= 0) { sfx.sizzle(); this.sizzle = Math.max(0, this.sizzle + .038 + Math.random() * .04); } rr(720, 60, 40, 380, 12, '#0a0c12'); rr(720, 440 - (c + w) * 380, 40, w * 760, 6, inn ? '#3dff8b' : '#2a8a52'); rr(706, 435 - this.h * 380, 68, 11, 5, '#fff'); tx(F > .85 ? 'TOO HOT' : inn ? 'PERFECT' : 'TOO COLD', 330, 440, 28, inn ? '#7dffa9' : '#ff8a5a'); tx(`${Math.min(100, this.ok / 5 * 100) | 0}%`, 80, 450, 30); return this.ok >= 5; }, score() { return clamp(this.ok / 5, 0, 1); } };
   // 3. centrifuge
   const spin = { T: 10, name: 'SPIN IT', pic() { const a = -inter * 7; g.strokeStyle = '#c8d6e0'; g.lineWidth = 12; g.beginPath(); g.arc(400, 290, 80, 0, TAU); g.stroke(); em('🥚', 400, 290, 80, a); g.strokeStyle = '#ffcf4a'; g.lineWidth = 10; g.beginPath(); g.arc(400, 290, 120, a, a + 4.6); g.stroke(); drawHand(g, 400 + Math.cos(a + 4.6) * 120, 325 + Math.sin(a + 4.6) * 120, 1.6); }, init() { this.a = 0; this.w = 0; this.m = 0; this.l = null; }, run(dt) { rr(0, 0, W, H, 0, '#0f2433'); const a = Math.atan2(p.y - 260, p.x - 400); if (this.l !== null) { let d = a - this.l; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; if (Math.hypot(p.x - 400, p.y - 260) > 26) this.w += Math.abs(d) * .034; } this.l = a; if (p.key) { this.w += .02; } this.w = clamp(this.w - dt * .26, 0, 1); this.m = Math.max(this.m, this.w); this.a += this.w * 26 * dt + dt; for (let k = 0; k < 16; k++) { g.fillStyle = `rgba(210,245,255,${.05 + this.w * .06})`; g.beginPath(); g.arc(400 + Math.cos(k * 2.4 + t) * (170 + k * 9), 260 + Math.sin(k * 2.4 + t * .8) * (110 + k * 7), 50, 0, TAU); g.fill(); } g.strokeStyle = '#c8d6e0'; g.lineWidth = 13; g.beginPath(); g.arc(400, 260, 150, 0, TAU); g.stroke(); g.fillStyle = '#17384c'; g.fill(); ['🍄', '🌶️', '🥚', '🧀', '🫐', '🍋'].forEach((e, k) => { const q = this.a + k / 6 * TAU, r = 60 + this.w * 58; em(e, 400 + Math.cos(q) * r, 260 + Math.sin(q) * r, 46, q); }); tx(`${Math.round(this.w * 9000).toLocaleString()} RPM`, 400, 262, 28); return this.w >= 1; }, score() { return this.m; } };
   // 4. simon says
@@ -86,48 +123,11 @@ function cookGame(mg, done) {
 }
 
 export async function laptopScene() {
-  const s = newScene({ bg: 0xd8d0c0, amb: .42, env: .28, sun: .9, sunPos: [4, 8, 5], area: 7 }); const Kt = kitchen(s, true); setBloom(.3, 1); const z = K.makeZek(); z.root.position.set(.2, .32, -1.05); z.pose('sit', true); s.add(z.root); cyl(.22, .22, .06, mat(0x6b3320), .2, .68, -1.05, s); cyl(.035, .035, .66, K.chrome(), .2, .34, -1.05, s); cyl(.25, .27, .03, K.chrome(), .2, .02, -1.05, s);
+  const s = newScene({ bg: 0xd8d0c0, amb: .42, env: .28, sun: .9, sunPos: [4, 8, 5], area: 7 }); kitchen(s); setBloom(.3, 1); const z = K.makeZek(); z.root.position.set(.2, .32, -1.05); z.pose('sit', true); s.add(z.root); cyl(.22, .22, .06, mat(0x6b3320), .2, .68, -1.05, s); cyl(.035, .035, .66, K.chrome(), .2, .34, -1.05, s); cyl(.25, .27, .03, K.chrome(), .2, .02, -1.05, s);
   const lap = grp(.2, 1.03, -.32, s); rbox(.72, .025, .48, .01, mat(0x9aa0a8, { metalness: .9, roughness: .3 }), 0, .012, 0, lap); const ld = grp(0, .02, .24, lap); ld.rotation.x = .32; rbox(.72, .46, .02, .008, mat(0x9aa0a8, { metalness: .9, roughness: .3 }), 0, .23, 0, ld); const lg = sign('Z', { w: .2, h: .2, size: 800, em: 1.6 }); lg.position.set(0, .24, .014); ld.add(lg); lamp(s, 0x8fd0ff, 1.2, .2, 1.35, -.45, 2); for (let i = 0; i < 4; i++) sph(.07, mat(0xd08a34, { roughness: 1 }), -.7 + i * .13, 1.08, -.1 + (i % 2) * .1, s, 1.2, .6, 1); cyl(.3, .24, .03, mat(0xffffff), -.5, 1.045, -.05, s);
   onUpdate((dt, t) => { z.update(dt); z.joints.eR.rotation.z = Math.sin(t * 23) * .08; z.joints.eL.rotation.z = Math.sin(t * 19) * .08; }); music('code'); cine(true);
-  const { tv, ep } = Kt, normal = V(0, 0, 1).applyQuaternion(tv.quaternion);
-  const seat = d => tv.position.clone().addScaledVector(normal, d);
-  ep.start = G.time;
-  ep.playing = true;
-  shot(seat(2.9), tv.position, 40);
+  shot([1.85, 1.9, 2.65], [.25, 1.53, -.9], 44);
   fade(0, .45);
-  await camTo(seat(1.8), tv.position, 39.5, 1.35, ease.soft);
-  // Present the same canvas directly, independent of 3D render quality and camera aspect.
-  const show = ui('<button type="button">Skip episode ▸</button>', 'episode pass');
-  show.prepend(ep.canvas);
-  let lastMove = G.time;
-  function wake() {
-    lastMove = G.time;
-    show.classList.remove('idle');
-  }
-  window.addEventListener('pointermove', wake);
-  const cleanup = () => window.removeEventListener('pointermove', wake);
-  onEnd(cleanup);
-  await new Promise(resolve => {
-    const stop = onUpdate((dt, t) => {
-      // Once the screen has faded in, skip drawing the kitchen behind it.
-      s.userData.covered = t - ep.start > 1.65;
-      if (t - lastMove > 2.5) show.classList.add('idle');
-      if (t - ep.start >= EPISODE) finish();
-    });
-    function finish() {
-      s.userData.covered = false;
-      ep.playing = false;
-      ep.hold = Math.min(G.time - ep.start, EPISODE - .001);
-      tv.screen.material.emissiveMap.needsUpdate = true;
-      stop();
-      cleanup();
-      show.remove();
-      resolve();
-    }
-    show.querySelector('button').onclick = finish;
-  });
-  await camTo(seat(2.65), tv.position, 40, .65, ease.soft);
-  ep.hold = null;
   await camTo([-1.2, 1.56, .95], [-1.06, 1.31, -.5], 38, 1.5);
   sfx.buzz(); await say('zek', 'Coffee is still good.'); await camTo([1.5, 1.8, 1.6], [.1, 1.45, -.9], 40, 1.2); await say('zek', 'Now I ship my fishing game.', { char: z }); z.setFace('happy'); camTo([.75, 1.65, 1.1], [.2, 1.62, -1], 36, 4, ease.lin); await say('zek', 'Every level grows from a graph grammar.', { char: z }); z.setFace('w'); shot([.2, 2.1, -2.2], [.2, 1.3, .2], 40); await camTo([.2, 1.75, -1.0], [.2, 1.22, .2], 34, .9, ease.in);
   const r = await minigame({ title: 'GRAPH GRAMMAR', how: 'Grow the level. Then fish it.', art: 'graph', fallback: { fish: 0, val: 0, n: 0 } }, grammarGame);
