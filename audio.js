@@ -1,6 +1,6 @@
 // All sound is synthesised at runtime: no audio files.
 import * as Guns from './guns.js';
-let last = null; export const probe = () => ({ ac, node: last, LV }); // for sound checks
+let last = null; export const probe = () => ({ ac, node: last, LV, mix, low: kit && kit.low }); // for sound checks
 let ac = null, master, mix, duckBus, musicBus, sfxBus, noiseBuf, verb, echo, muted = false, volume = .8, lvl = 1;
 const loud = () => muted ? 0 : (volume / .8) ** 1.7 * .8;
 export function unlock() {
@@ -11,8 +11,8 @@ export function unlock() {
 // Everything meets in `mix`, is evened out by a gentle equaliser, held together by a compressor, caught by a limiter, and only then turned up or down.
 function build() {
   mix = ac.createGain(); master = ac.createGain(); master.gain.value = loud(); const eq = (type, f, gain, q = .8) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.gain.value = gain; b.Q.value = q; return b; };
-  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = .004; comp.release.value = .18; const lim = ac.createDynamicsCompressor(); lim.threshold.value = -5; lim.ratio.value = 20; lim.knee.value = 3; lim.attack.value = .001; lim.release.value = .09;
-  [mix, eq('highpass', 30, 0, .7), eq('lowshelf', 95, 1.5), eq('peaking', 330, -2.5), eq('peaking', 2600, 1), eq('highshelf', 7000, -2.5), comp, lim, master, ac.destination].reduce((a, b) => (a.connect(b), b)); last = master;
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = .012; comp.release.value = .26; const lim = ac.createDynamicsCompressor(); lim.threshold.value = -5; lim.ratio.value = 20; lim.knee.value = 3; lim.attack.value = .003; lim.release.value = .24; /* slow enough not to follow the bass wave by wave, which is what makes it crackle */ const soft = ac.createWaveShaper(), cv = new Float32Array(4097); for (let i = 0; i < 4097; i++) { const x = (i / 2048 - 1) * 2, a = Math.abs(x), k = .72; cv[i] = Math.sign(x) * (a < k ? a : k + (.97 - k) * Math.tanh((a - k) / (.97 - k))); } soft.curve = cv; soft.oversample = '4x'; const half = ac.createGain(); half.gain.value = .5;
+  [mix, eq('highpass', 30, 0, .7), eq('lowshelf', 95, 1.5), eq('peaking', 330, -2.5), eq('peaking', 2600, 1), eq('highshelf', 7000, -2.5), comp, lim, half, soft, master, ac.destination].reduce((a, b) => (a.connect(b), b)); last = master;
   noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   musicBus = ac.createGain(); musicBus.gain.value = .3; duckBus = ac.createGain(); musicBus.connect(duckBus); duckBus.connect(mix);
   sfxBus = ac.createGain(); sfxBus.gain.value = .55; sfxBus.connect(mix);
@@ -57,11 +57,13 @@ const warmGuns = () => { const go = () => { if (makeTake()) setTimeout(next, 220
 export function loadGuns() {
   if (kit || !ac) return kit; while (makeTake());
   const lim = ac.createDynamicsCompressor(), out = ac.createGain(), inp = ac.createGain(); lim.threshold.value = -9; lim.ratio.value = 14; lim.knee.value = 4; lim.attack.value = .001; lim.release.value = .07; out.gain.value = .8; inp.connect(lim); lim.connect(out); out.connect(mix);
-  const low = ac.createGain(); low.connect(mix); return kit = { inp, low, ...takes };
+  // The low end has its own path: rumble no speaker can play is cut, then a slow leveller keeps a pile-up of explosions as deep as one.
+  const low = ac.createGain(), hp = ac.createBiquadFilter(), lev = ac.createDynamicsCompressor(), lp = ac.createBiquadFilter(), lo = ac.createGain(); hp.type = 'highpass'; hp.frequency.value = 36; hp.Q.value = .8; lp.type = 'lowpass'; lp.frequency.value = 1400; lev.threshold.value = -14; lev.knee.value = 8; lev.ratio.value = 10; lev.attack.value = .012; lev.release.value = .32; lo.gain.value = .62; [low, hp, lev, lp, lo, mix].reduce((a, b) => (a.connect(b), b)); return kit = { inp, low, ...takes };
 }
+let deep = []; // the long rumbles still sounding: a new one takes over from the old
 function clip(name, vol = 1, { rate = 1, vary = .06, pan = 0, at = 0, cut = 0, wet = 0, low = false } = {}) {
   if (!ac || !loadGuns()) return; const L = kit[name], s = ac.createBufferSource(), g = ac.createGain(), t = clk() + at; s.buffer = L[Math.floor(Math.random() * L.length)]; s.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * vary); g.gain.value = vol * lvl; let n = s;
-  if (cut) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; n.connect(f); n = f; } if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); n.connect(p); n = p; } n.connect(g); g.connect(low ? kit.low : kit.inp); if (wet) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); w.connect(verb); } s.start(t);
+  if (cut) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; n.connect(f); n = f; } if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); n.connect(p); n = p; } n.connect(g); g.connect(low ? kit.low : kit.inp); if (wet) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); w.connect(verb); } s.start(t); if (name === 'quake') { deep = deep.filter(q => q.ac === ac); for (const q of deep) q.g.gain.setTargetAtTime(q.v * .12, t, .05); deep = [...deep.slice(-3), { g, v: vol * lvl, ac }]; }
 }
 // The electric motor behind the barrels: a snarl that climbs with their speed. set(speed 0..1, firing)
 export function gunMotor() {
@@ -72,7 +74,6 @@ export function gunMotor() {
 export const blip = p => tone(p * (1 + Math.random() * .16), .055, 'triangle', .22);
 export const sfx = {
   tick: () => tone(900, .04, 'square', .12),
-  clack: (v = 1, pan = 0) => { noise(.035, .5 * v, 1500 + Math.random() * 2600, { type: 'bandpass', q: 1.6, atk: .001 }); tone(170 + Math.random() * 190, .045, 'triangle', .3 * v, { atk: .001 }); }, // plastic on plastic
   go: () => { tone(440, .1); tone(660, .1, 'square', .3, { at: .09 }); tone(880, .22, 'square', .3, { at: .18 }); },
   whoosh: () => noise(.35, .4, 400, { type: 'bandpass', to: 3500, atk: .1 }),
   slam: () => { tone(120, .5, 'sawtooth', .5, { to: 35 }); noise(.35, .5, 1800, { to: 100 }); tone(220, .6, 'sawtooth', .18); tone(277, .6, 'sawtooth', .18); tone(330, .6, 'sawtooth', .18); },
@@ -156,6 +157,9 @@ export const sfx = {
   buzz: () => { for (let i = 0; i < 40; i++) noise(.03, .05, 260 + (i % 3) * 40, { type: 'bandpass', q: 9, at: i * .05 }); },
   fall: () => tone(1500, 1.15, 'sine', .22, { to: 190 }),
   bonk: () => { tone(520, .1, 'triangle', .5, { to: 180 }); noise(.05, .4, 900); },
+  // a round into a padded flight suit, and a sleeve coming away
+  thwack: (pan = 0) => { if (ac && loadGuns()) clip('thud', .75, { rate: 1.5, vary: .22, pan }); tone(150 + Math.random() * 40, .11, 'sine', .55, { to: 52 }); noise(.05, .5, 1500 + Math.random() * 900, { to: 260, atk: .001 }); },
+  tear: (pan = 0) => { if (ac && loadGuns()) clip('thud', 1, { rate: .85, pan }); noise(.16, .5, 2600, { type: 'bandpass', q: 1.4, to: 700, atk: .002 }); noise(.1, .4, 800, { to: 160, at: .05 }); tone(95, .22, 'sine', .6, { to: 38 }); },
   drum: () => { for (let i = 0; i < 2; i++) { tone(92, .4, 'sine', .8, { to: 46, at: i * .17 }); noise(.05, .3, 400, { at: i * .17 }); } },
   fanfare: () => { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => { tone(f, .3, 'square', .2, { at: i * .12 }); tone(f / 2, .3, 'sawtooth', .13, { at: i * .12 }); }); },
   choir: () => { [261, 329, 392, 523, 659].forEach(f => { tone(f, 2.8, 'sawtooth', .05, { atk: .6 }); tone(f * 1.005, 2.8, 'triangle', .11, { atk: .6 }); }); },

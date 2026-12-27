@@ -7,7 +7,7 @@ import { pool, stream, drink, pitcher, mug, crown } from './fluid.js';
 const { mat, glow, box, rbox, cyl, sph, plane, tex, grp, sign, lamp, tube, cap } = K;
 
 export function rideIn(s, z, sg, from, to, dur = 1.6) { // Segway arrival
-  z.root.position.set(0, .31, -.02); z.pose('ride', true); const r = grp(...from, s); r.add(sg, z.root); const d = V(to[0] - from[0], 0, to[2] - from[2]); r.rotation.y = Math.atan2(d.x, d.z);
+  z.root.position.set(0, .31, -.02); z.pose('ride', true); z.rides = sg; const r = grp(...from, s); r.add(sg, z.root); const d = V(to[0] - from[0], 0, to[2] - from[2]); r.rotation.y = Math.atan2(d.x, d.z);
   let last = 0; return { r, go: () => tween(dur, k => { r.position.set(lerp(from[0], to[0], k), 0, lerp(from[2], to[2], k)); sg.roll((k - last) * d.length()); last = k; r.rotation.x = .1 * (1 - k); }, ease.out) };
 }
 async function hopOff(s, z, r, to, ry = 0) { const p = z.root.getWorldPosition(V()); s.add(z.root); z.root.position.copy(p); const y0 = r.rotation.y; z.pose('jump'); sfx.dash(); await tween(.5, k => { z.root.position.lerpVectors(p, V(...to), k); z.root.position.y += Math.sin(k * Math.PI) * .7; z.root.rotation.y = lerp(y0, ry, k); }, ease.lin); z.pose('stand'); }
@@ -112,9 +112,9 @@ function pods(s, x) { // Doc's vision: people as double-A batteries
 }
 export async function callScene() {
   const s = newScene({ bg: 0x0d0a0c, amb: .5, env: .25, sun: .9, sunPos: [2, 8, 6], area: 5 }); setBloom(.35, 1); const H = hallway(s); H.seg.children.forEach(() => { });
-  const z = K.makeZek(), sg = K.makeSegway(); sg.position.set(0, 0, 0); s.add(sg); z.root.position.set(0, .31, 0); z.pose('ride', true); s.add(z.root); const ph = K.phoneProp(); ph.visible = false; z.hold(ph);
+  const z = K.makeZek(), sg = K.makeSegway(); sg.position.set(0, 0, 0); s.add(sg); z.root.position.set(0, .31, 0); z.pose('ride', true); z.rides = sg; s.add(z.root); const ph = K.phoneProp(); ph.visible = false; z.hold(ph);
   const st = study(s, 60), bk = office(s, 120), pp = pods(s, 180), pl = K.makePerson('plan'), dc = K.makePerson('doc'); pl.root.position.set(60, 0, 0); dc.root.position.set(120, 0, .2); s.add(pl.root, dc.root); pl.hold(K.phoneProp()); dc.hold(K.phoneProp()); pl.pose('phone', true); dc.pose('phone', true); dc.setFace('worry'); pl.setFace('happy'); { const c = dc.joints.kL, w = mat(0xf4f6f6, { roughness: 1 }); cyl(.125, .118, .3, w, 0, -.2, 0, c, 28); rbox(.21, .17, .33, .07, w, 0, -.335, .06, c); const t = sign('GET WELL\nDOC', { w: .15, h: .09, fg: '#d3262f', size: 200, px: 512 }); t.position.set(0, -.2, .127); c.add(t); } // the foot really is broken
-  let sp = 5, doom = 0; onUpdate((dt, t) => { z.update(dt); pl.update(dt); dc.update(dt); pp.forEach(p => p.update(dt)); bk.tick(dt, t); H.roll(sp * dt); sg.roll(sp * dt); bk.red.intensity = 5 + Math.sin(t * 5) * 4 + doom * 12; }); const sun = s.userData.sun, at = x => { sun.position.set(x + 2, 8, 6); sun.target.position.set(x, 0, 0); };
+  let sp = 3.4, doom = 0; onUpdate((dt, t) => { z.update(dt); pl.update(dt); dc.update(dt); pp.forEach(p => p.update(dt)); bk.tick(dt, t); H.roll(sp * dt); sg.roll(sp * dt); bk.red.intensity = 5 + Math.sin(t * 5) * 4 + doom * 12; }); const sun = s.userData.sun, at = x => { sun.position.set(x + 2, 8, 6); sun.target.position.set(x, 0, 0); };
   const Z = (p = [.7, 1.75, 2.7], l = [0, 1.55, 0], f = 38) => { at(0); shot(p, l, f); }, P = (p = [60.5, 1.9, 2.6], l = [60, 1.62, 0], f = 38) => { at(60); shot(p, l, f); }, D = (p = [119.4, 1.85, 2.5], l = [120, 1.62, .2], f = 38) => { at(120); shot(p, l, f); };
   music('chill'); cine(true); Z([-1.6, 1.3, 4], [0, 1.2, 0], 44); fade(0, .5); await camTo([.9, 1.5, 3.2], [0, 1.4, 0], 40, 1.6, ease.soft); sfx.ring(); await wait(.7); z.setFace('shock'); await wait(.8); sfx.ring(); sp = 0; z.pose('phone'); ph.visible = true; z.headY = -.12; z.setFace('w'); await say('zek', 'Yo, Robbie.', { char: z });
   const tag = ui('<div class="tag">Robbie, Doc, Zek</div>', 'call'); sfx.whoosh(); P([60.7, 1.9, 3.3], [60, 1.6, 0], 42); await reveal(pl, 'PLANTLOVER', 'Professor. Zek calls him Robbie.', '#5fbf4a', { dist: 1.85, side: .3 });

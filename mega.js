@@ -1,5 +1,5 @@
 // The mega computer in Zek's room. It runs Claude day and night, and finished video games blast out of it like water from a fire hose.
-import { THREE, V, G, TAU, rand, pick, clamp, lerp, onUpdate, sfx } from './core.js';
+import { THREE, V, G, TAU, rand, pick, clamp, lerp, onUpdate } from './core.js';
 import * as K from './models.js';
 import { makeFlood } from './flood.js';
 const { mat, glow, box, rbox, cyl, plane, tex, grp, sign, tube, M, fuse, lamp } = K;
@@ -56,17 +56,17 @@ export function megaComputer(s, { fill = 0, x = -.25, z = 4.28, ry = Math.PI } =
   const mound = (a, b) => .5 * Math.max(0, 1 - Math.hypot((a - x) / 1.7, (b - 2.9) / 1.2)); fl.block(0, .02, .56, 2.15); fl.fill((a, b) => fill ? fill + Math.sin(a * 1.7 + 1) * Math.cos(b * 1.9) * .07 + mound(a, b) * .7 : mound(a, b));
 
   // ---------- running ----------
-  const D = 2.6; let n = 9400, gi = 0, gt = 0, last = -1, lt = 0; const lines = [...Array(9)].map(() => pick(CODE)), api = { g, root: g, head: grp(0, 2.5, 0, g), loud: false, flood: fl, seat: fl.obs[0], get n() { return n; } };
+  const D = 2.6; let n = 9400, gi = 0, gt = 0, last = -1, lt = 0; const lines = [...Array(9)].map(() => pick(CODE)), api = { g, root: g, head: grp(0, 2.5, 0, g), aim: null, flood: fl, seat: fl.obs[0], get n() { return n; } };
   const screen = t => { const c = T.g, W = 768, H = 432, q = GAMES[gi], k = gt / D; c.textAlign = 'left';
     if (k < .4) { R(c, '#120c0a', 0, 0, W, H); R(c, OR, 0, 0, W, 50); c.fillStyle = '#17181d'; c.font = '30px Bungee'; c.fillText('CLAUDE IS WRITING', 20, 36); const m = Math.floor(k / .4 * 9.99); c.font = '700 27px monospace'; for (let i = 0; i <= Math.min(8, m); i++) { c.fillStyle = '#6a4a3a'; c.fillText(String(i + 1), 20, 92 + i * 36); c.fillStyle = [OR, '#ffe2c8', '#7dffb0', '#8fd0ff'][(i * 3 + gi) % 4]; const L = lines[i]; c.fillText(i === m ? L.slice(0, Math.ceil(L.length * (k / .4 * 9.99 % 1))) : L, 62, 92 + i * 36); } }
     else { play(c, W, H, q, gt + gi); title(c, q[0], W / 2, 84, W - 60, 70); if (k > .72) { c.save(); c.translate(W / 2, H * .62); c.rotate(-.12); const z2 = 1 + Math.max(0, .8 - k) * 9; c.scale(z2, z2); c.strokeStyle = '#ff3b2a'; c.lineWidth = 12; c.strokeRect(-190, -58, 380, 104); c.font = '78px Bungee'; c.textAlign = 'center'; c.strokeStyle = '#fff'; c.lineWidth = 14; c.strokeText('SHIPPED', 0, 22); c.fillStyle = '#ff3b2a'; c.fillText('SHIPPED', 0, 22); c.restore(); } } T.needsUpdate = true; };
   const count = () => { const c = N.g; R(c, '#0d0705', 0, 0, 768, 112); c.font = '40px Bungee'; c.textAlign = 'left'; c.fillStyle = '#b5623a'; c.fillText('GAMES TODAY', 22, 72); c.textAlign = 'right'; c.font = '72px Bungee'; c.fillStyle = '#ffb487'; c.fillText(n.toLocaleString('en-US'), 746, 82); N.needsUpdate = true; };
-  let jet = 0, clk2 = 0, dirtyN = false, hose = 0; const tip = V(), dirn = V(); count(); onUpdate((dt, t) => {
+  let jet = 0, dirtyN = false, hose = 0; const tip = V(), dirn = V(); count(); onUpdate((dt, t) => {
     gt += dt; if (gt > D) { gt = 0; gi = (gi + 1) % GAMES.length; for (let i = 0; i < 9; i++) lines[i] = pick(CODE); } if (t - last > .07 || t < last) { last = t; screen(t); if (dirtyN) { dirtyN = false; count(); } }
     // the hose sweeps the room, bucking as it goes; it eases off once the room is full
-    hose += dt; const full = clamp((.8 - fl.mean) / .2, 0, 1), kick = Math.sin(t * 61) * .012, yaw = Math.sin(hose * .62) * .92 + Math.sin(hose * 1.9) * .2, pit = .42 + Math.sin(hose * 1.13) * .16; noz.rotation.set(-pit + kick, yaw, 0); noz.position.z = .1 + Math.sin(t * 47) * .012; g.rotation.z = Math.sin(t * 53) * .0011;
+    hose += dt; const full = clamp((.8 - fl.mean) / .2, 0, 1), kick = Math.sin(t * 61) * .012, yaw = api.aim === null ? Math.sin(hose * .62) * .92 + Math.sin(hose * 1.9) * .2 : api.aim * .85 + Math.sin(hose * 1.9) * .15, pit = .42 + Math.sin(hose * 1.13) * .16; noz.rotation.set(-pit + kick, yaw, 0); noz.position.z = .1 + Math.sin(t * 47) * .012; g.rotation.z = Math.sin(t * 53) * .0011;
     noz.updateWorldMatrix(true, false); jet = Math.min(jet + dt * lerp(14, 62, full), 8); while (jet >= 1) { jet--; const a = rand(TAU), r = rand(.13); tip.set(Math.cos(a) * r, Math.sin(a) * r, rand(.62, .85)); noz.localToWorld(tip); dirn.set(rand(-.07, .07), rand(-.07, .07), 1).transformDirection(noz.matrixWorld); const v = (4.7 + Math.abs(yaw) * 2.1) * rand(.88, 1.12); if (fl.spawn(tip.x, tip.y, tip.z, dirn.x * v, dirn.y * v, dirn.z * v)) { n++; dirtyN = true; } } fl.step(dt);
-    clk2 -= dt; if (fl.hits && clk2 <= 0) { clk2 = api.loud ? .045 : .075; sfx.clack(api.loud ? 1 : .4, clamp(-yaw, -.8, .8)); fl.clearHits(); }
+    
     for (const [r, w] of spin) r.rotation.z -= w * dt;
     gF.rotation.z = -1.35 + Math.sin(t * 11) * .07; gB.rotation.z = Math.sin(t * 1.7) * .9 + Math.sin(t * 5) * .2;
     if ((lt -= dt) <= 0) { lt = .09; for (let i = 0; i < 46; i++) { const j = Math.floor(rand(LN)); led.setColorAt(j, Math.random() < .3 ? lc.setRGB(.03, .03, .035) : lc.copy(LC[(Math.floor(j / 14) + (j % 5 ? 0 : 1)) % 4]).multiplyScalar(rand(.7, 1.9))); } led.instanceColor.needsUpdate = true; }

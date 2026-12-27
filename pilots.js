@@ -61,29 +61,44 @@ export function person(ace) {
 // Points: 0 pelvis 1 neck 2 head | 3 4 5 left shoulder elbow wrist | 6 7 8 right | 9 10 11 left hip knee ankle | 12 13 14 right
 const RP = [[0, 0, 0], [0, .47, 0], [0, .68, .01], [-.19, .4, 0], [-.21, .12, 0], [-.21, -.13, 0], [.19, .4, 0], [.21, .12, 0], [.21, -.13, 0], [-.095, -.07, 0], [-.1, -.475, .015], [-.1, -.88, 0], [.095, -.07, 0], [.1, -.475, .015], [.1, -.88, 0]];
 const STIFF = [[0, 1], [3, 6], [1, 3], [1, 6], [0, 3], [0, 6], [9, 12], [0, 9], [0, 12], [3, 9], [6, 12], [3, 12], [6, 9], [1, 9], [1, 12], [1, 2], [3, 4], [4, 5], [6, 7], [7, 8], [9, 10], [10, 11], [12, 13], [13, 14]], APART = [[2, 3, .27], [2, 6, .27], [2, 0, .56], [3, 5, .2], [6, 8, .2], [9, 11, .34], [12, 14, .34], [1, 10, .5], [1, 13, .5], [10, 13, .13], [11, 14, .1], [5, 0, .19], [8, 0, .19], [4, 0, .2], [7, 0, .2]], MASS = [.5, .55, 1, .8, 1.5, 2, .8, 1.5, 2, .8, 1, 1.5, .8, 1, 1.5]; // inverse masses
-const NAMES = ['torso', 'head', 'uaL', 'faL', 'uaR', 'faR', 'thL', 'shL', 'thR', 'shR'], BONE = [[2, 3, 4], [3, 4, 5], [4, 6, 7], [5, 7, 8], [6, 9, 10], [7, 10, 11], [8, 12, 13], [9, 13, 14]], BEND = [[9, 10, 11, 1], [12, 13, 14, 1], [3, 4, 5, -1], [6, 7, 8, -1]], bx = V(), by = V(), bz = V(), fw = V(), q1 = V(), up = V(), dv = V(), dn = V(), m4 = new THREE.Matrix4();
+const NAMES = ['torso', 'head', 'uaL', 'faL', 'uaR', 'faR', 'thL', 'shL', 'thR', 'shR'], BONE = [[2, 3, 4], [3, 4, 5], [4, 6, 7], [5, 7, 8], [6, 9, 10], [7, 10, 11], [8, 12, 13], [9, 13, 14]], BEND = [[9, 10, 11, 1], [12, 13, 14, 1], [3, 4, 5, -1], [6, 7, 8, -1]], bx = V(), by = V(), bz = V(), fw = V(), q1 = V(), up = V(), dv = V(), dn = V(), m4 = new THREE.Matrix4(), qt = new THREE.Quaternion();
+// What a round can take off. key: the joint it hits; gone: joints that leave; parts: pieces that fly; [part, x, y, z, radius, up]: where the torn ends show
+const CUTS = { 2: { gone: [2], parts: [1], ends: [[0, 0, .565, 0, .06, 1], [1, 0, -.045, 0, .055, -1]] } };
+for (const [s, h, u, f, a, b, c, l] of [[-1, 5, 2, 3, 4, 11, 10, 6], [1, 8, 4, 5, 7, 14, 13, 8]]) { CUTS[h] = { gone: [h], parts: [f], ends: [[u, 0, -.295, 0, .056, -1], [f, 0, .004, 0, .055, 1]] }; CUTS[a] = { gone: [a, h], parts: [u, f], ends: [[0, s * .215, .395, 0, .074, s * 2], [u, 0, .024, 0, .07, 1]] }; CUTS[b] = { gone: [b], parts: [l + 1], ends: [[l, 0, -.43, 0, .072, -1], [l + 1, 0, .004, 0, .07, 1]] }; CUTS[c] = { gone: [c, b], parts: [l, l + 1], ends: [[0, s * .095, -.1, 0, .1, -1], [l, 0, .034, 0, .097, 1]] }; }
+let TORN = null; const torn = () => TORN || (() => { const L = [], add = (g, hex) => L.push(tint(g.index ? g.toNonIndexed() : g, hex)); add(at3(new THREE.SphereGeometry(1, 16, 10), 0, 0, 0, 0, 0, 0, .98, .34, .98), 0x7a0d10); for (let i = 0; i < 11; i++) { const a = i / 11 * TAU + rand(.3); add(at3(new THREE.ConeGeometry(.2, rand(.5, 1), 5), Math.cos(a) * .86, rand(.1, .3), Math.sin(a) * .86, Math.sin(a) * .5, 0, -Math.cos(a) * .5), i % 3 ? 0x3c4232 : 0x9a1518); } add(at3(new THREE.CylinderGeometry(.26, .3, .8, 10), 0, .4, 0), 0xe9dfc8); for (const q of [-1, 1]) add(at3(new THREE.SphereGeometry(.24, 10, 8), q * .17, .82, 0), 0xf1e8d4); return TORN = mergeGeometries(L); })();
 export function ragdoll(man, size = 1) {
+  torn(); // made ahead of time, not in the middle of a fight
   const X = RP.map(p => V(...p)), O = RP.map(p => V(...p)), W = RP.map(() => V()), nz = RP.map(() => rand(99)), part = NAMES.map(n => man.children.find(o => o.name === n)), len = STIFF.map(([a, b]) => V(...RP[a]).distanceTo(V(...RP[b])) * size), pins = new Map(); part.forEach(o => { o.scale.setScalar(size); });
   const frame = (o, at, y, f) => { by.copy(y).normalize(); bx.crossVectors(by, f); if (bx.lengthSq() < 1e-6) bx.set(1, 0, 0); bx.normalize(); bz.crossVectors(bx, by); o.quaternion.setFromRotationMatrix(m4.makeBasis(bx, by, bz)); o.position.copy(at); };
-  const pull = (a, b, want, half) => { const wa = pins.has(a) ? 0 : MASS[a], wb = pins.has(b) ? 0 : MASS[b]; if (!(wa + wb)) return; q1.subVectors(X[b], X[a]); const d = q1.length() || 1e-4; if (half && d >= want) return; const e = (d - want) / d / (wa + wb); X[a].addScaledVector(q1, e * wa); X[b].addScaledVector(q1, -e * wb); };
+  const pull = (a, b, want, half) => { if (gone.size && (gone.has(a) || gone.has(b))) return; const wa = pins.has(a) ? 0 : MASS[a], wb = pins.has(b) ? 0 : MASS[b]; if (!(wa + wb)) return; q1.subVectors(X[b], X[a]); const d = q1.length() || 1e-4; if (half && d >= want) return; const e = (d - want) / d / (wa + wb); X[a].addScaledVector(q1, e * wa); X[b].addScaledVector(q1, -e * wb); };
+  const gone = new Set(), off = new Set(), caps = [], bits = [];
+  const mend = () => { gone.clear(); off.clear(); caps.forEach(o => o.removeFromParent()); caps.length = bits.length = 0; };
   const R = {
-    X, V: W, pins, limp: false, t: 0,
-    reset(pos, vel) { R.limp = false; pins.clear(); R.t = 0; X.forEach((x, i) => { x.set(...RP[i]).multiplyScalar(size).add(pos); vel ? W[i].copy(vel) : W[i].set(0, 0, 0); }); R.draw(); },
+    X, V: W, pins, bits, gone, limp: false, t: 0,
+    // takes a limb (or the helmet) off at joint j and sends it flying; returns where it tore, or null
+    sever(j, dir, power) {
+      if (gone.has(j) || !CUTS[j]) return null; const c = CUTS[j], list = c.parts.filter(p => !off.has(p)); if (!list.length) return null; const root = part[list[0]], at = root.position.clone(), inv = root.quaternion.clone().invert();
+      for (const [p, x, y, z, r, u] of c.ends) { if (off.has(p) && !list.includes(p)) continue; const o = new THREE.Mesh(torn(), kit().cloth); o.position.set(x, y, z); o.scale.setScalar(r); o.rotation.z = Math.abs(u) === 2 ? -u / 2 * Math.PI / 2 : u < 0 ? Math.PI : 0; part[p].add(o); caps.push(o); }
+      for (const p of list) off.add(p); for (const i of c.gone) { gone.add(i); pins.delete(i); }
+      const v = W[c.gone[0]].clone().multiplyScalar(.5).addScaledVector(dir, power).add(V(rand(-7, 7), rand(3, 10), rand(-7, 7))); bits.push({ p: at.clone(), q: root.quaternion.clone(), v, w: V(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(), s: rand(9, 18), t: 0, set: list.map(p => ({ o: part[p], d: part[p].position.clone().sub(at).applyQuaternion(inv), r: inv.clone().multiply(part[p].quaternion) })) }); return at;
+    },
+    reset(pos, vel) { mend(); R.limp = false; pins.clear(); R.t = 0; X.forEach((x, i) => { x.set(...RP[i]).multiplyScalar(size).add(pos); vel ? W[i].copy(vel) : W[i].set(0, 0, 0); }); R.draw(); },
     set(P) { X.forEach((x, i) => x.set(...P[i]).multiplyScalar(size)); R.draw(); },
-    // a bullet: shoves the nearest joint hard and the ones around it a little
-    hit(at, dir, power) { let b = 0, d = 1e9; X.forEach((x, i) => { const e = x.distanceToSquared(at) * rand(.6, 1.6); if (e < d) { d = e; b = i; } }); X.forEach((x, i) => { W[i].addScaledVector(dir, power * (i === b ? 1 : .32 * Math.exp(-x.distanceTo(X[b]) / (size * .4)))); }); },
+    // a bullet: throws the joint it hits, drags the ones around it and sets the whole body turning. Returns the joint.
+    hit(at, dir, power, spin = 0) { let b = 0, d = 1e9; X.forEach((x, i) => { if (gone.has(i)) return; const e = x.distanceToSquared(at) * rand(.7, 1.4); if (e < d) { d = e; b = i; } }); const a = q1.subVectors(X[b], X[0]).cross(dir).add(dv.set(rand(-.3, .3), rand(-.3, .3), rand(-.3, .3))).normalize().multiplyScalar(spin).clone(); X.forEach((x, i) => { W[i].addScaledVector(dir, power * (i === b ? 1 : .15 + .4 * Math.exp(-x.distanceTo(X[b]) / (size * .4)))); if (spin) W[i].add(dv.copy(a).cross(q1.subVectors(x, X[0]))); }); return b; },
     free(spin = 6) { R.limp = true; pins.clear(); const a = V(rand(-1, 1), rand(-.4, .4), rand(-1, 1)).normalize().multiplyScalar(spin); X.forEach((x, i) => W[i].add(q1.subVectors(x, X[0]).cross(a))); },
     step(dt, { g = 14, wind = null, drag = .5, gust = 0 } = {}) {
       if (dt <= 0) return; R.t += dt; const n = Math.ceil(dt / .0125), h = dt / n;
       for (let s = 0; s < n; s++) {
         X.forEach((x, i) => { const v = W[i]; O[i].copy(x); v.y -= g * h; if (wind) v.addScaledVector(q1.subVectors(wind, v), Math.min(1, drag * h * (i % 3 === 2 ? 1.5 : 1))); if (gust) { const t = R.t * 5 + nz[i]; v.x += Math.sin(t * 1.7) * gust * h; v.y += Math.sin(t * 2.3 + 1) * gust * h; v.z += Math.cos(t * 1.9) * gust * h; } x.addScaledVector(v, h); }); for (const [i, p] of pins) X[i].copy(p);
         for (let k = 0; k < 5; k++) { STIFF.forEach(([a, b], i) => pull(a, b, len[i])); for (const [a, b, m] of APART) pull(a, b, m * size, true);
-          R.front(fw); for (const [a, b, c, w] of BEND) { q1.addVectors(X[a], X[c]).multiplyScalar(.5).sub(X[b]); const d = -q1.dot(fw) * w; if (d < 0) { X[b].addScaledVector(fw, -d * w * .5); if (!pins.has(c)) X[c].addScaledVector(fw, d * w * .25); } } } // knees bend forward, elbows bend back
+          R.front(fw); for (const [a, b, c, w] of BEND) { if (gone.has(c)) continue; q1.addVectors(X[a], X[c]).multiplyScalar(.5).sub(X[b]); const d = -q1.dot(fw) * w; if (d < 0) { X[b].addScaledVector(fw, -d * w * .5); if (!pins.has(c)) X[c].addScaledVector(fw, d * w * .25); } } } // knees bend forward, elbows bend back
         X.forEach((x, i) => { W[i].subVectors(x, O[i]).divideScalar(h); const l = W[i].length(); if (l > 90) W[i].multiplyScalar(90 / l); });
-      } R.draw();
+      }
+      for (const b of bits) { b.t += dt; b.v.y -= g * 1.15 * dt; if (wind) b.v.addScaledVector(q1.subVectors(wind, b.v), Math.min(1, .35 * dt)); b.p.addScaledVector(b.v, dt); b.q.premultiply(qt.setFromAxisAngle(b.w, b.s * dt)); } R.draw();
     },
     front(o) { bx.subVectors(X[6], X[3]); by.subVectors(X[1], X[0]); return o.crossVectors(bx, by).normalize(); },
-    draw() { R.front(fw); up.subVectors(X[1], X[0]).normalize(); frame(part[0], X[0], up, fw); frame(part[1], dn.copy(X[1]).addScaledVector(up, .04 * size), dv.subVectors(X[2], X[1]), fw); for (const [p, a, b] of BONE) { dv.subVectors(X[a], X[b]).normalize(); frame(part[p], X[a], dv, Math.abs(dv.dot(fw)) > .97 ? up : fw); } },
+    draw() { for (const b of bits) for (const e of b.set) { e.o.position.copy(e.d).applyQuaternion(b.q).add(b.p); e.o.quaternion.copy(b.q).multiply(e.r); } R.front(fw); up.subVectors(X[1], X[0]).normalize(); frame(part[0], X[0], up, fw); if (!off.has(1)) frame(part[1], dn.copy(X[1]).addScaledVector(up, .04 * size), dv.subVectors(X[2], X[1]), fw); for (const [p, a, b] of BONE) { if (off.has(p)) continue; dv.subVectors(X[a], X[b]).normalize(); frame(part[p], X[a], dv, Math.abs(dv.dot(fw)) > .97 ? up : fw); } },
   }; return R;
 }
 // strapped into a cockpit, hands on the throttle and the stick
