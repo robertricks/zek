@@ -48,17 +48,31 @@ export function makeCarl({ env = 'studio', shine = 1 } = {}) {
 
 export const seatCarl = (carl, car) => { carl.root.scale.setScalar(1.1); carl.root.position.set(-.36, 1.012, -.2); car.add(carl.root); };
 const squeak = (n = 2) => { for (let i = 0; i < n; i++) sfx.squeak(i * .11); };
-// Zek, Carl and the cabin light are built with the garage and wait out of sight, so the cut to the inside does not freeze.
+// Place each palm in world space after steering, including during the garage departure.
+export function drivePose(z, car) {
+  z.pose('drive', 1);
+  for (const side of ['L', 'R']) {
+    z.reach[side] = z.hands[side];
+    z.reach[side].w = 1;
+  }
+  return dt => {
+    car.grips.L.getWorldPosition(z.reach.L.p);
+    car.grips.R.getWorldPosition(z.reach.R.p);
+    z.update(dt);
+  };
+}
+
 export function hovCast(v) {
   const z = makeZek(); z.root.scale.setScalar(.58); z.root.position.set(.36, .645, -.215); z.pose('drive', 1); z.setFace('w'); v.add(z.root); const carl = makeCarl(); seatCarl(carl, v); z.root.visible = carl.root.visible = false;
-  const dome = new THREE.PointLight(0xffe6c4, 0, 2.6, 1.2); dome.position.set(0, 1.62, .75); v.add(dome); return { z, carl, dome };
+  const dome = new THREE.PointLight(0xffe6c4, 0, 2.6, 1.2); dome.position.set(0, 1.62, .75); v.add(dome); return { z, carl, dome, drive: drivePose(z, v) };
 }
 // The bit itself. Everything happens inside the parked car `v`.
-export async function hovLane(v, { z, carl, dome }) {
-  z.root.visible = carl.root.visible = true; dome.intensity = .16;
+export async function hovLane(v, { z, carl, dome, drive }) {
+  z.root.visible = carl.root.visible = true; dome.intensity = .1;
   // film it like a car commercial: the windshield and the dash screen come out while the camera sits on the hood
-  const out = [], bx = new THREE.Box3(), bc = V(), bs = V(); v.updateMatrixWorld(true); v.traverse(o => { if (!o.isMesh || !o.visible) return; for (let q = o; q; q = q.parent) if (q === z.root || q === carl.root) return; bx.setFromObject(o); bx.getCenter(bc); bx.getSize(bs); v.worldToLocal(bc); if (bc.z > .3 && bc.z < 1.05 && bc.y > 1.26 && bs.z < 1 && Math.abs(bc.x) < .8) out.push(o); }); out.forEach(o => { o.visible = false; }); const hoseM = new THREE.MeshPhysicalMaterial({ color: 0xdff3ff, transparent: true, opacity: .6, roughness: .12, clearcoat: 1 }); let hose = null, on = 0;
-  onUpdate(dt => { z.update(dt); carl.update(dt); if (hose) { hose.geometry.dispose(); v.remove(hose); hose = null; } if (on) { v.updateMatrixWorld(true); const a = v.worldToLocal(z.head.localToWorld(V(0, -.17, .5))), b = v.worldToLocal(carl.valve.localToWorld(V(0, .022, 0))), m = a.clone().lerp(b, .5); m.y -= .05; m.z += .05; hose = M(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a, m, b]), 18, .0065, 8), hoseM, 0, 0, 0, v); hose.castShadow = false; } });
+  const out = [...v.sightline, ...v.windshield]; out.forEach(o => { o.visible = false; });
+  const hoseM = new THREE.MeshPhysicalMaterial({ color: 0xdff3ff, transparent: true, opacity: .6, roughness: .12, clearcoat: 1 }); let hose = null, on = 0;
+  onUpdate(dt => { drive(dt); carl.update(dt); if (hose) { hose.geometry.dispose(); v.remove(hose); hose = null; } if (on) { v.updateMatrixWorld(true); const a = v.worldToLocal(z.head.localToWorld(V(0, -.17, .5))), b = v.worldToLocal(carl.valve.localToWorld(V(0, .022, 0))), m = a.clone().lerp(b, .5); m.y -= .05; m.z += .05; hose = M(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a, m, b]), 18, .0065, 8), hoseM, 0, 0, 0, v); hose.castShadow = false; } });
   const turn = (y, d = .3) => { const a = z.headY || 0; return tween(d, k => { z.headY = lerp(a, y, k); }, ease.soft); };
   const two = () => shot([0, 1.63, 1], [0, 1.29, -.16], 54); two(); await wait(.5); await say('zek', 'Time to use the HOV lane.', { char: z, face: 'smug' });
   turn(-.75); sfx.thunk(); shot([-.12, 1.52, .4], [-.36, 1.04, -.08], 50); squeak(1); await camTo([-.22, 1.46, .34], [-.36, 1.04, -.08], 46, 1.1, ease.soft);

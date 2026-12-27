@@ -1,5 +1,6 @@
 // Procedural models. Characters face +Z, feet at y=0.
 import { THREE, renderer, V, rand, TAU, damp, clamp, lerp, pick, tween, wait, ease, sfx, shake, hitstop } from './core.js';
+import { cockpit } from './xc90.js';
 import { paintMap } from './gloss.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -570,7 +571,7 @@ const rearWiper = (p, GT) => {
   const by = new Map(); for (const o of w.children) { o.updateMatrix(); const q = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrix); by.has(o.material) ? by.get(o.material).push(q) : by.set(o.material, [q]); o.geometry.dispose(); }
   w.clear(); for (const [m, L] of by) M(mergeGeometries(L), m, 0, 0, 0, w); return w;
 };
-export function makeVolvo(color = 0x35465f, { env = 'day', shine = 1 } = {}) { // big three-row Swedish SUV
+export function makeVolvo(color = 0x35465f, { env = 'day', shine = 1, interior = false } = {}) { // big three-row Swedish SUV
   const g = grp(), envMap = shineEnv(env), paint = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(color).multiplyScalar(.6), metalness: .62, roughness: .3, clearcoat: 1, clearcoatRoughness: .012, envMap, envMapIntensity: 1.2 * shine, side: 2 }), glass = new THREE.MeshPhysicalMaterial({ color: 0x05080c, metalness: 0, roughness: .03, clearcoat: 1, clearcoatRoughness: .01, envMap, envMapIntensity: 1.1 * shine, side: 2 }), bk = mat(0x08090b, { roughness: .42, side: 2 }), cr = mat(0xc4cad1, { metalness: 1, roughness: .2, envMap, envMapIntensity: .85 * shine, side: 2 }); const line = mat(0x04060a, { roughness: .8, side: 2 });
   // Wheel arches and panel gaps are cut in the body's shader from its own shape, so they stay perfectly crisp and flush at any distance.
   const bodyPaint = paint.clone(); bodyPaint.onBeforeCompile = sh => {
@@ -611,22 +612,31 @@ if(vO.z>-1.985&&vO.z<.83&&vO.y>mix(YB[wi],YB[wi+1],wf)+.006&&vO.y<mix(YT[wi],YT[
 if(vO.z>.3&&vO.z<.945&&abs(vO.x)<mix(.6,.695,(vO.z-.285)/.67))discard;
 if(vO.z<-2.142&&vO.z>-2.327&&vO.y>1.2&&abs(vO.x)<mix(.622,.565,(vO.z+2.335)/.2))discard;`); };
   const shell = paint.clone(), lining = mat(0x24262a, { roughness: 1, side: 1 }); shell.onBeforeCompile = holes; lining.onBeforeCompile = holes;
-  { // inside: a real cabin. Low floor, footwells, door panels, console, three rows of cognac leather
-    const le = mat(0x6b4529, { roughness: .6 }), pf = mat(0x5a3820, { roughness: .75 }), dkp = mat(0x15171a, { roughness: .8 }), rug = mat(0x0c0d0f, { roughness: 1 }), oak = mat(0x6e4f30, { roughness: .5 }), I = grp(0, 0, 0, g), FL = .64, RF = .87;
+  { // inside: a real cabin. Low floor, footwells, door panels, console, three rows of light leather
+    const le = mat(0xd4bb96, { roughness: .6 }), pf = mat(0xbba284, { roughness: .75 }), dkp = mat(0x15171a, { roughness: .8 }), rug = mat(0x0c0d0f, { roughness: 1 }), oak = mat(0x6e4f30, { roughness: .5 }), I = grp(0, 0, 0, g), FL = .64, RF = .87;
     box(1.42, .02, 1.52, rug, 0, FL, -.27, I); box(1.42, .02, 1.12, rug, 0, RF, -1.57, I); box(1.42, RF - FL, .02, rug, 0, (FL + RF) / 2, -1.02, I); box(1.42, .3, .02, rug, 0, 1.02, -2.12, I); box(1.42, .54, .02, rug, 0, .9, .49, I); box(1.42, .02, .5, dkp, 0, 1.162, .64, I); // floor, step up over the rear axle, tail wall, firewall, cowl
-    for (const s of [-1, 1]) { box(.02, .54, 2.62, dkp, s * .705, .9, -.81, I); box(.12, .018, 2.36, dkp, s * .752, 1.164, -.74, I); for (const [z, l] of [[-.1, .72], [-.98, .6]]) { rbox(.07, .06, l, .025, le, s * .675, 1.03, z, I); rbox(.03, .022, l * 1.1, .008, oak, s * .692, 1.105, z, I); rbox(.05, .1, l * .8, .02, dkp, s * .682, .78, z, I); } }
+    for (const s of [-1, 1]) { box(.02, .54, 2.62, dkp, s * .705, .9, -.81, I); box(.12, .018, 2.36, dkp, s * .752, 1.164, -.74, I); for (const [z, l] of [[-.1, .72], [-.98, .6]]) { rbox(.07, .06, l, .025, le, s * .675, 1.03, z, I); if (!interior || z < -.5) rbox(.03, .022, l * 1.1, .008, oak, s * .692, 1.105, z, I); rbox(.05, .1, l * .8, .02, dkp, s * .682, .78, z, I); } }
     const seat = (x, z, w, top, sit, r, fl, len = .44) => { const q = grp(x, sit - .05, z, I), h = top - sit + .05; q.rotation.x = r; rbox(w, h, .13, .05, le, 0, h / 2, 0, q); rbox(w * .56, h * .8, .03, .012, pf, 0, h / 2, .062, q); for (const k of [-1, 1]) { cyl(.007, .007, .12, cr, k * .05, h + .03, 0, q, 6); rbox(.055, h * .72, .07, .025, le, k * (w / 2 - .035), h * .46, .07, q); } rbox(w * .56, .14, .09, .035, le, 0, h + .12, .01, q);
       const cz = z + len / 2 + .02; rbox(w, .13, len, .05, le, x, sit - .065, cz, I); rbox(w * .58, .02, len * .84, .008, pf, x, sit + .002, cz, I); for (const k of [-1, 1]) rbox(.06, .06, len * .9, .025, le, x + k * (w / 2 - .035), sit + .008, cz, I); rbox(w * .8, sit - .13 - fl, len * .72, .02, dkp, x, (sit - .13 + fl) / 2, cz, I); };
     seat(.36, -.42, .46, 1.49, .87, -.16, FL); seat(-.36, -.42, .46, 1.49, 1, -.16, FL); for (const x of [-.47, 0, .47]) seat(x, -1.04, .42, 1.45, .98, -.18, FL, .4); for (const x of [-.34, .34]) seat(x, -1.68, .4, 1.41, 1.02, -.16, RF, .36);
-    rbox(.21, .32, .86, .04, dkp, 0, .8, -.02, I); rbox(.19, .05, .36, .022, le, 0, .975, -.26, I); rbox(.17, .012, .4, .005, oak, 0, .962, .14, I); for (const z of [.02, .11]) cyl(.034, .034, .012, rug, 0, .966, z, I, 24); cyl(.012, .015, .05, cr, 0, .985, .23, I, 14); rbox(.034, .036, .05, .012, mat(0xcfe0ea, { roughness: .08 }), 0, 1.02, .23, I); // console, cups, crystal shifter
-    rbox(1.42, .13, .34, .05, dkp, 0, 1.19, .56, I); rbox(1.4, .3, .2, .05, dkp, 0, 1.0, .6, I); rbox(1.3, .02, .27, .01, le, 0, 1.252, .565, I); rbox(1.2, .006, .025, .002, rug, 0, 1.263, .66, I); rbox(1.36, .02, .02, .006, oak, 0, 1.215, .39, I); rbox(.34, .05, .1, .02, dkp, .36, 1.268, .46, I); cyl(.022, .026, .26, dkp, .36, 1.2, .38, I, 14).rotation.x = 1.15;
-    for (const [x, w] of [[.29, .07], [.43, .07]]) rbox(w, .1, .012, .005, cr, x, .8, .44, I).rotation.x = -.5; // pedals
-    // seventy-odd parts become one mesh per material
-    I.updateMatrixWorld(true); const by = new Map(), inv = I.matrixWorld.clone().invert(); I.traverse(o => { if (!o.isMesh) return; const q = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(inv.clone().multiply(o.matrixWorld)); by.has(o.material) ? by.get(o.material).push(q) : by.set(o.material, [q]); o.geometry.dispose(); }); I.clear(); for (const [m, L] of by) M(mergeGeometries(L), m, 0, 0, 0, I).castShadow = false;
-    const sw = grp(.36, 1.27, .27, g); sw.rotation.x = -.42; M(new THREE.TorusGeometry(.165, .015, 10, 40), dkp, 0, 0, 0, sw); rbox(.13, .09, .03, .012, dkp, 0, 0, .005, sw); box(.3, .025, .012, dkp, 0, 0, 0, sw); fuse(sw); g.steer = a => { for (const k of g.knuckles) k.rotation.y = a; sw.rotation.z = a * 3.2; }; g.wheelIn = sw; const sc = rbox(.17, .24, .014, .006, mat(0x05070a, { roughness: .1, emissive: 0x24507a, emissiveIntensity: .22 }), 0, 1.31, .4, g); sc.rotation.x = -.2; }
+    rbox(.21, .32, .86, .04, dkp, 0, .8, -.02, I); rbox(.19, .05, .36, .022, le, 0, .975, -.26, I);
+    if (interior) {
+      const keep = cockpit(g, I, { dark: dkp, hide: le, rug, metal: cr }, { M, grp, box, cyl, plane, tex, mat, fuse, tube });
+      I.traverse(o => { o.castShadow = o.receiveShadow = false; });
+      fuse(I, keep);
+      g.cabin = I;
+    } else {
+      rbox(.17, .012, .4, .005, oak, 0, .962, .14, I); for (const z of [.02, .11]) cyl(.034, .034, .012, rug, 0, .966, z, I, 24); cyl(.012, .015, .05, cr, 0, .985, .23, I, 14); rbox(.034, .036, .05, .012, mat(0xcfe0ea, { roughness: .08 }), 0, 1.02, .23, I); // console, cups, crystal shifter
+      rbox(1.42, .13, .34, .05, dkp, 0, 1.19, .56, I); rbox(1.4, .3, .2, .05, dkp, 0, 1.0, .6, I); rbox(1.3, .02, .27, .01, le, 0, 1.252, .565, I); rbox(1.2, .006, .025, .002, rug, 0, 1.263, .66, I); rbox(1.36, .02, .02, .006, oak, 0, 1.215, .39, I); rbox(.34, .05, .1, .02, dkp, .36, 1.268, .46, I); cyl(.022, .026, .26, dkp, .36, 1.2, .38, I, 14).rotation.x = 1.15;
+      for (const [x, w] of [[.29, .07], [.43, .07]]) rbox(w, .1, .012, .005, cr, x, .8, .44, I).rotation.x = -.5; // pedals
+      // seventy-odd parts become one mesh per material
+      I.updateMatrixWorld(true); const by = new Map(), inv = I.matrixWorld.clone().invert(); I.traverse(o => { if (!o.isMesh) return; const q = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(inv.clone().multiply(o.matrixWorld)); by.has(o.material) ? by.get(o.material).push(q) : by.set(o.material, [q]); o.geometry.dispose(); }); I.clear(); for (const [m, L] of by) M(mergeGeometries(L), m, 0, 0, 0, I).castShadow = false;
+      const sw = grp(.36, 1.27, .27, g); sw.rotation.x = -.42; M(new THREE.TorusGeometry(.165, .015, 10, 40), dkp, 0, 0, 0, sw); rbox(.13, .09, .03, .012, dkp, 0, 0, .005, sw); box(.3, .025, .012, dkp, 0, 0, 0, sw); fuse(sw); g.steer = a => { for (const k of g.knuckles) k.rotation.y = a; sw.rotation.z = a * 3.2; }; g.wheelIn = sw; const sc = rbox(.17, .24, .014, .006, mat(0x05070a, { roughness: .1, emissive: 0x24507a, emissiveIntensity: .22 }), 0, 1.31, .4, g); sc.rotation.x = -.2;
+    }
+  }
   loft([...range(-2.36, -2, 22), ...range(-1.95, .95, 50), 1.02], z => { const P = []; for (let i = 0; i <= 240; i++) { const q = i / 240 * Math.PI, c = Math.cos(q), y = B0 + (GT(z) - B0) * Math.pow(Math.sin(q), EG); P.push([Math.sign(c) * Math.pow(Math.abs(c), EG) * GW(z) * tap(y), y]); } return P; }, 60, shell);
   { const o = g.children[g.children.length - 1], k = new THREE.Mesh(o.geometry, lining); k.scale.set(.985, 1, 1); k.position.y = -.008; g.add(k); }
-  const pane = (f, nu, nv, m) => { const a = skin(f, nu, nv, m); a.renderOrder = 2; a.receiveShadow = false; const b = new THREE.Mesh(a.geometry, sheen); b.renderOrder = 3; g.add(b); };
+  const pane = (f, nu, nv, m) => { const a = skin(f, nu, nv, m); a.renderOrder = 2; a.receiveShadow = false; const b = new THREE.Mesh(a.geometry, sheen); b.renderOrder = 3; g.add(b); if (m === tintF && g.windshield) g.windshield.push(a, b); };
   const ws = (u0, u1, v0, v1, n, m, k) => skin((u, v) => { const V = lerp(v0, v1, v), z = lerp(.99, .235, V), x = (lerp(u0, u1, u) * 2 - 1) * lerp(.735, .635, V); return [x, gy(z, x) + k, z + k]; }, n, n, m); ws(0, 1, 0, .075, 24, bk, .006); ws(0, 1, .93, 1, 24, bk, .006); ws(0, .035, 0, 1, 24, bk, .006); ws(.965, 1, 0, 1, 24, bk, .006); ws(.43, .57, .84, .94, 8, bk, .005); pane((u, v) => { const z = lerp(.955, .285, v), x = (u * 2 - 1) * lerp(.7, .605, v); return [x, gy(z, x) + .01, z + .01]; }, 24, 24, tintF);
   pane((u, v) => { const z = lerp(-2.335, -2.13, v), x = (u * 2 - 1) * lerp(.63, .57, v); return [x, gy(z, x) + .004, z - .012]; }, 20, 20, tintR); skin((u, v) => { const z = lerp(-1.55, .08, v), x = (u * 2 - 1) * .52; return [x, gy(z, x) + .006, z]; }, 12, 16, glass);
   // curved strips that follow the nose and tail corners: l is the distance from the centre line
@@ -642,7 +652,15 @@ if(vO.z<-2.142&&vO.z>-2.327&&vO.y>1.2&&abs(vO.x)<mix(.622,.565,(vO.z+2.335)/.2))
     // doors, handles, trims
     for (const z of [-.24, -1.1]) { rbox(.02, .06, .19, .009, line, s * (secX(z, .99) - .002), .985, z, g); rbox(.028, .03, .2, .012, paint, s * (secX(z, .99) + .018), .995, z, g); }
     skin((u, v) => { const z = lerp(.66, -.9, u), y = lerp(.436, .482, v) + .02 * (1 - u) * 0; return [s * (secX(z, y) + .006 + .02 * Math.sin(v * Math.PI)), y, z]; }, 20, 6, cr); skin((u, v) => { const z = lerp(1.005, -1.005, u), y = lerp(.285, .385, v); return [s * (secX(z, y) + .006), y, z]; }, 30, 5, bk);
-    const mr = rbox(.222, .132, .12, .05, paint, s * 1.08, 1.222, .66, g); mr.rotation.y = s * .18; rbox(.184, .102, .02, .008, cr, s * 1.07, 1.222, .601, g).rotation.y = s * .18; rbox(.12, .009, .014, .004, mat(0xd98a2a, { roughness: .2, emissive: 0x6a3000, emissiveIntensity: .3 }), s * 1.115, 1.2, .716, g).rotation.y = s * .25; rbox(.2, .05, .11, .02, bk, s * 1.075, 1.166, .657, g).rotation.y = s * .18; const am = box(.17, .035, .06, bk, s * .96, 1.155, .68, g); am.rotation.z = s * .25;
+    const mr = rbox(.222, .132, .12, .05, paint, s * 1.08, 1.222, .66, g); mr.rotation.y = s * .18;
+    if (interior) {
+      // Reuse the corresponding edge of the panoramic rear camera for each door glass.
+      const mirror = plane(.174, .095, g.rearView, s * 1.07, 1.222, .588, g);
+      mirror.rotation.y = Math.PI + s * .18;
+      const uv = mirror.geometry.attributes.uv;
+      for (let j = 0; j < uv.count; j++) uv.setX(j, (s > 0 ? 1 : .38) - uv.getX(j) * .38);
+    }
+    rbox(.184, .102, .02, .008, cr, s * 1.07, 1.222, .601, g).rotation.y = s * .18; rbox(.12, .009, .014, .004, mat(0xd98a2a, { roughness: .2, emissive: 0x6a3000, emissiveIntensity: .3 }), s * 1.115, 1.2, .716, g).rotation.y = s * .25; rbox(.2, .05, .11, .02, bk, s * 1.075, 1.166, .657, g).rotation.y = s * .18; const am = box(.17, .035, .06, bk, s * .96, 1.155, .68, g); am.rotation.z = s * .25;
     // rolled arch lips and dark wells
     for (const w of [WZ, -WZ]) { const LP = [[-.03, -.05], [-.01, -.004], [0, .0045], [.02, .0055], [.04, .003], [.052, -.002]]; skin((u, v) => { const a = lerp(-.1, Math.PI + .1, u), q = v * (LP.length - 1), i = Math.min(LP.length - 2, Math.floor(q)), r = WR + lerp(LP[i][0], LP[i + 1][0], q - i), z = w + Math.cos(a) * r, y = Math.max(.27, WY + Math.sin(a) * r); return [s * (secX(z, y) + lerp(LP[i][1], LP[i + 1][1], q - i)), y, z]; }, 72, 10, paint);
       const dk2 = new THREE.MeshBasicMaterial({ color: 0x030304, side: 2 }), wl = M(new THREE.CylinderGeometry(WR - .008, WR - .008, .37, 48, 1, true, -.2, Math.PI + .4), dk2, s * .75, WY, w, g); wl.rotation.z = Math.PI / 2; const bkp = M(new THREE.CircleGeometry(WR, 40, -.2, Math.PI + .4), dk2, s * .566, WY, w, g); bkp.rotation.y = Math.PI / 2; }
@@ -687,14 +705,22 @@ if(vO.z<-2.142&&vO.z>-2.327&&vO.y>1.2&&abs(vO.x)<mix(.622,.565,(vO.z+2.335)/.2))
   for (const s of [-1, 1]) for (const z of [WZ, -WZ]) { const kn = grp(s * .84, WY, z, g), w = grp(0, 0, 0, kn), T = M(new THREE.LatheGeometry(tp, 64), ty, 0, 0, 0, w); T.rotation.z = Math.PI / 2; const bar = M(new THREE.CylinderGeometry(.297, .297, .22, 56, 1, true), dk, 0, 0, 0, w); bar.rotation.z = Math.PI / 2; const f = grp(0, 0, 0, w); f.rotation.y = s * Math.PI / 2; M(backG, dk, 0, 0, .056, f); M(faceG, cut, 0, 0, .104, f); M(new THREE.TorusGeometry(.293, .0085, 10, 72), cut, 0, 0, .112, f); const hb = cyl(.034, .036, .02, dk, 0, 0, .078, f, 28); hb.rotation.x = Math.PI / 2; M(new THREE.TorusGeometry(.031, .003, 8, 28), cut, 0, 0, .089, f); for (let i = 0; i < 5; i++) { const a = (i + .5) * TAU / 5, n = cyl(.008, .008, .02, cut, Math.cos(a) * .058, Math.sin(a) * .058, .076, f, 6); n.rotation.x = Math.PI / 2; }
     const dc = cyl(.215, .215, .022, rotor, s * .008, 0, 0, kn, 48); dc.rotation.z = Math.PI / 2; const hat = cyl(.09, .09, .03, dk, s * .013, 0, 0, kn, 32); hat.rotation.z = Math.PI / 2; const ca = M(new THREE.TorusGeometry(.18, .034, 10, 20, 1), calM, s * .023, 0, 0, kn); ca.rotation.set(0, Math.PI / 2, 0); g.wheels.push(w); if (z > 0) g.knuckles.push(kn); }
   // wipers, aerial, badges, parking sensors, and the shadow it stands in
-  for (const [x, r] of [[.3, .12], [-.26, .2]]) { const w = grp(x, 0, 0, g), A = [.98, .33].map((z, i) => [0, 0, 0]); const P = []; for (let i = 0; i <= 8; i++) { const k = i / 8, X = x + lerp(-.34, .3, k), z = .93 - .02 * k - r * .2 * k; P.push([X - x, gy(z, X) + .024, z + .018]); } tube(P, .007, bk, w, false, 16); }
-  { const S = new THREE.Shape(); S.moveTo(-.1, 0); S.lineTo(.11, 0); S.quadraticCurveTo(.03, .03, -.05, .062); S.quadraticCurveTo(-.085, .066, -.085, .04); S.closePath(); const f = M(new THREE.ExtrudeGeometry(S, { depth: .012, bevelEnabled: true, bevelSize: .008, bevelThickness: .012, bevelSegments: 4 }), paint, .006, 1.728, -1.78, g); f.rotation.y = -Math.PI / 2; } const bdg = (t, w, x) => { const o = sign(t, { w, h: .055, fg: '#e3e9ef', size: 190 }); o.position.set(x, .83, -2.478); o.rotation.y = Math.PI; g.add(o); }; bdg('XC10T', .2, .62 * .9); bdg('T8 AWD', .22, -.56); for (const [z, y] of [[2.478, .4], [-2.468, .56]]) for (const x of [-.6, .6]) { const o = cyl(.013, .013, .006, line, x, y, z, g, 16); o.rotation.x = Math.PI / 2; }
+  for (const x of [.3, -.26]) {
+    const blade = [];
+    for (let i = 0; i <= 8; i++) {
+      const X = x + lerp(-.34, .3, i / 8), z = .963 - .02 * i / 8;
+      blade.push([X, gy(z, X) + .012, z + .01]);
+    }
+    tube(blade, .006, bk, g, false, 16);
+    tube([[x - .18, 1.16, .99], [x - .12, 1.204, .983], blade[4]], .006, bk, g, false, 8);
+  }
+  { const S = new THREE.Shape(); S.moveTo(-.1, 0); S.lineTo(.11, 0); S.quadraticCurveTo(.03, .03, -.05, .062); S.quadraticCurveTo(-.085, .066, -.085, .04); S.closePath(); const f = M(new THREE.ExtrudeGeometry(S, { depth: .012, bevelEnabled: true, bevelSize: .008, bevelThickness: .012, bevelSegments: 4 }), paint, .006, 1.728, -1.78, g); f.rotation.y = -Math.PI / 2; } const bdg = (t, w, x) => { const o = sign(t, { w, h: .055, fg: '#e3e9ef', size: 190 }); o.position.set(x, .83, -2.478); o.rotation.y = Math.PI; g.add(o); }; bdg('XC90', .2, .62 * .9); bdg('T8 AWD', .22, -.56); for (const [z, y] of [[2.478, .4], [-2.468, .56]]) for (const x of [-.6, .6]) { const o = cyl(.013, .013, .006, line, x, y, z, g, 16); o.rotation.x = Math.PI / 2; }
   const ct = tex(256, 512, (c, W, H) => { c.filter = 'blur(20px)'; c.fillStyle = '#000'; c.beginPath(); c.roundRect(52, 46, W - 104, H - 92, 40); c.fill(); c.filter = 'blur(7px)'; for (const x of [70, W - 70]) for (const y of [H / 2 - 124, H / 2 + 124]) { c.beginPath(); c.ellipse(x, y, 13, 26, 0, 0, TAU); c.fill(); } }), cs = plane(3.05, 6.05, new THREE.MeshBasicMaterial({ map: ct, transparent: true, opacity: .82, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), 0, .012, 0, g); cs.rotation.x = -Math.PI / 2; cs.castShadow = cs.receiveShadow = false; cs.renderOrder = 1;
   g.roll = d => { g.wheels.forEach(w => { w.rotation.x += d / .385; }); cs.rotation.y = -g.rotation.z; }; g.paint = paint; { // brushed metal: highlights stretch along the grain on the trim and wheels
     const done = new Map(); g.traverse(o => { const m = o.material, uv = o.geometry && o.geometry.attributes.uv; if (!m || !uv || Array.isArray(m) || !(m.metalness >= .8) || m === paint || m === bodyPaint || m === cr) return; if (!done.has(m)) { const q = new THREE.MeshPhysicalMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(q, m); q.defines = { STANDARD: '', PHYSICAL: '' }; q.anisotropy = .3; q.roughness = Math.max(.28, q.roughness); q.color.multiplyScalar(.42); done.set(m, q); } o.material = done.get(m); });
   }
   { // four hundred parts down to a few dozen. Whatever the inside camera has to look past (windshield frame, dash screen) stays separate.
-    const keep = [...g.knuckles, g.wheelIn], b = new THREE.Box3(), q = V(), z = V(); g.wheels.forEach(w => { fuse(w); if (!keep.includes(w.parent)) keep.push(w.parent); }); g.updateMatrixWorld(true);
+    const keep = [...g.knuckles, g.cabin || g.wheelIn], b = new THREE.Box3(), q = V(), z = V(); g.wheels.forEach(w => { fuse(w); if (!keep.includes(w.parent)) keep.push(w.parent); }); g.updateMatrixWorld(true);
     g.traverse(o => { if (!o.isMesh) return; b.setFromObject(o).getCenter(q); b.getSize(z); if (q.z > .3 && q.z < 1.05 && q.y > 1.26 && z.z < 1 && Math.abs(q.x) < .8) keep.push(o); }); fuse(g, keep); g.traverse(o => { if (o.material === lining) o.castShadow = false; });
   }
   return g;
