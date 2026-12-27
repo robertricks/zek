@@ -21,16 +21,15 @@ async function test() {
     }
     await start();
     const motion=await page.evaluate(async () => {
-      const { G, step } = await import('./core.js');
-      const { battle:b } = G.scene.userData.dog;
+      const { G, C, step } = await import('./core.js');
+      const { battle:b, RK } = G.scene.userData.dog;
       // Leave the gun idle through four passes, including a damage roll.
       // Check world-space paths separately from camera following and shake.
-      const { C } = await import('./core.js');
       let previous;
       const peak = {};
       function sample(frame) {
         const pose = {
-          boss: [50*Math.sin(b.a), b.y, 50*Math.cos(b.a)],
+          boss: [b.radius*Math.sin(b.a), b.y, b.radius*Math.cos(b.a)],
           plane: [b.lane*8.1], camera: C.pos.toArray(),
           look: C.look.clone().sub(C.pos).normalize().toArray(), roll:[C.roll]
         };
@@ -46,6 +45,7 @@ async function test() {
         if (i<560 && b.gust) G.keys.add(b.gust.side>0?'KeyA':'KeyD');
         step(1/60);
         sample(i);
+        if (i===94 && RK.filter(m=>m.on).length!==3) throw Error('Missing opening salvo');
         if (i%60===0) await new Promise(r=>setTimeout(r,0));
       }
       return {peak,passes:b.seq};
@@ -66,15 +66,19 @@ async function test() {
         lastForm = b.form;
         events.add(b.act);
         if (RK.some(r => r.returning)) returned = true;
+        if (!returned && b.flight>5.7) throw Error('Opening salvo could not be reflected');
         G.keys.clear();
         if (b.gust) {
           G.keys.add(b.gust.side > 0 ? 'KeyA' : 'KeyD');
           if (b.gust.cleared) events.add('bank');
         }
-        if (!b.two && !returned && b.t>2.65) G.keys.add('ShiftLeft');
+        if (!b.two && !returned && RK.some(r=>r.on && r.p.z<21)) G.keys.add('ShiftLeft');
+        if (b.locked) G.keys.add(b.lockLane>=0?'KeyD':'KeyA');
+        if (b.act==='crossfire' && b.fired && Math.abs(b.lane-b.lockLane)>.53 && b.bonus>0) events.add('dodge');
+        if (!targets[4].hp) events.add('disarm');
         if (b.act==='punch' && b.t>2) G.keys.add('ShiftRight');
         if (b.two && b.bonus>0) events.add('counter');
-        const target = targets.find(t => t.st==='fly');
+        const target = targets[4].st==='fly' ? targets[4] : targets.find(t => t.st==='fly');
         // Let the mech show its whole move set before finishing it.
         G.mouse.down = !!target && returned && (!b.two || events.has('salvo') || b.act==='beam');
         if (G.mouse.down) {
@@ -96,7 +100,7 @@ async function test() {
       return { events:[...events], returned, finished:!G.mgDone, transformed:b.form===1, plates:b.broken, gone:b.gone };
     });
     console.log(result);
-    for (const key of ['patrol','bank','transform','punch','counter','beam','salvo','down']) {
+    for (const key of ['patrol','bank','crossfire','disarm','dodge','transform','punch','counter','beam','salvo','down']) {
       assert.ok(result.events.includes(key), key);
     }
     assert.equal(result.plates,4);

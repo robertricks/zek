@@ -183,6 +183,18 @@ export function makeHeadwinds() {
     }
     for (let j=0;j<4;j++) box(.14,.054,.4,gold,s*(.53-j*.067),.43,.37+j*.45,nose).rotation.y=-s*.27;
     box(.09,.11,3.32,blue,s*.37,-.31,1.74,nose).rotation.y=-s*.32;
+    // Armoured chines wrap around a single red tracking slit. The two
+    // halves fold back with the cockpit, exposing the reactor underneath.
+    plate(nose,s,[[-.85,.34],[.06,.88],[1.69,.53],[1.06,-.31],[-.85,-.94]],.56,navy,.51);
+    plate(nose,s,[[-.85,.02],[1.46,.54],[1.21,.04],[-.85,-.67]],.16,graphite,.88);
+    plate(nose,s,[[-.83,-.15],[1.28,.43],[.95,.1],[-.83,-.42]],.09,hot,1);
+    plate(nose,s,[[-.85,-.52],[.96,.01],[.39,-.72],[-.83,-1.09]],.24,red,.88);
+    plate(nose,s,[[.24,.75],[1.74,1.39],[1.33,.6],[.02,.32]],.24,white,.84);
+    for(let i=0;i<3;i++)
+      box(.08,.34,.16,gold,s*(.57+i*.19),-.37+i*.07,1.04,nose).rotation.z=-s*.39;
+    // Long bevels down the prow catch the light when banking.
+    tube([[s*.57,.32,.65],[s*.18,.31,2.6],[-s*.8,.2,5.39]],.078,red,nose,false,10);
+    tube([[s*.77,-.21,.35],[s*.22,-.24,2.41],[-s*.82,-.12,5.36]],.064,blue,nose,false,10);
     fuse(nose);
     const wing=grp(s*1.45,3.14,-1,body);
     const foil=(pts,h,m,y)=>{
@@ -199,7 +211,40 @@ export function makeHeadwinds() {
       box(.43,.064,.32,steel,s*(1.28+.52*j),.22,-2.16-.091*j,wing).rotation.y=.15*s;
       box(.32,.073,.067,graphite,s*(1.28+.52*j),.25,-2.16-.091*j,wing).rotation.y=.15*s;
     }
+    // Swept upper blade, stabiliser and split control surfaces. The
+    // vertical profile carries the markings even in a head-on pass.
+    plate(wing,s,[[1,.19],[5.9,.16],[9.37,1.22],[7.24,-.45],[4.61,-.78],[1,-.41]],.51,navy,-1.79);
+    plate(wing,s,[[3.76,.18],[6.36,.22],[9.56,1.32],[7.7,.28],[5.24,-.29]],.19,red,-1.36);
+    plate(wing,s,[[4.07,-.22],[6.77,-.06],[8.78,.83],[7.13,-.31],[4.42,-.52]],.11,blue,-1.48);
+    plate(wing,s,[[3.24,.56],[4.9,3.68],[5.5,3.85],[5.77,.79],[7.06,0],[3.1,-.23]],.33,graphite,-3.21);
+    plate(wing,s,[[3.5,.61],[4.98,3.54],[5.33,3.63],[5.58,.91],[4.65,.17]],.15,red,-2.98);
+    plate(wing,s,[[4,1.52],[5.42,2.72],[5.43,2.23],[3.82,.97]],.07,white,-2.84);
+    plate(wing,s,[[4.22,.83],[5.34,1.85],[5.24,1.39],[4.36,.58]],.06,gold,-2.84);
+    for(let i=0;i<4;i++){
+      const x=s*(4.39+.37*i);
+      box(.23,.48,.65,steel,x,.03,-1.36,wing).rotation.z=-s*.43;
+      box(.13,.36,.08,graphite,x,.03,-1,wing).rotation.z=-s*.43;
+    }
     fuse(wing);
+    // Independent lower wing with an extending twin-rail accelerator.
+    const rail=grp(s*4.67,3.16,-.16,body);
+    plate(rail,s,[[-.23,.17],[1.41,.38],[3.72,-.37],[6.07,-1.8],[2.11,-1.04],[.04,-.76]],1.47,navy,-.54);
+    plate(rail,s,[[.37,.04],[1.43,.26],[4.86,-1.28],[2.71,-1.13],[.92,-.67]],.34,red,.27);
+    plate(rail,s,[[.94,-.46],[3.24,-1.16],[5.8,-1.76],[3.6,-1.55],[1.03,-.92]],.17,white,.27);
+    plate(rail,s,[[2.42,-.75],[4.62,-1.34],[3.08,-2.42]],.28,navy,.12);
+    plate(rail,s,[[2.81,-1.31],[4.29,-1.44],[3.2,-2.08]],.14,gold,.3);
+    const gun=grp(s*2.02,-.85,.17,rail), coil=glow(0xff3922,1);
+    face(gun,0,0,.08,.78,2.95,navy,8);
+    face(gun,0,0,1.05,.79,.44,steel,8);
+    face(gun,0,0,1.65,.6,.85,graphite,12);
+    ring(gun,.47,.079,coil,2.13);
+    face(gun,0,0,2.1,.26,.1,coil,10);
+    for(const k of [-1,1]){
+      box(.34,.54,2.17,red,k*.65,0,1.5,gun);
+      box(.097,.31,1.6,coil,k*.48,0,1.82,gun);
+      for(let j=0;j<4;j++) box(.49,.095,.18,graphite,k*.67,.26,.43*j+.64,gun);
+    }
+    fuse(gun); fuse(rail,[gun]);
 
     const pod=grp(s*3.21,3.18,0,body), ok=grp(0,0,0,pod), bad=grp(0,0,0,pod);
     face(pod,0,0,-.6,1.25,2.32,navy,12);
@@ -219,6 +264,11 @@ export function makeHeadwinds() {
     face(ok,0,0,1.4,1.21,.18,graphite,36);
     ring(ok,1.15,.088,gold,1.54);
     ring(ok,.99,.04,plasma,1.57);
+    // Segmented intake lip and rotating spinner.
+    for(let j=0;j<16;j++){
+      const phi=j*TAU/16;
+      box(.31,.15,.2,j%4?navy:white,1.26*Math.sin(phi),1.26*Math.cos(phi),1.44,ok).rotation.z=-phi;
+    }
     const fan=grp(0,0,1.55,ok);
     for(let j=0;j<16;j++){
       const a=j*TAU/16;
@@ -227,6 +277,11 @@ export function makeHeadwinds() {
     }
     face(fan,0,0,.08,.35,.3,red);
     face(fan,0,0,.25,.21,.06,plasma);
+    ring(fan,.3,.037,steel,.25);
+    for(let j=0;j<3;j++) {
+      const phi=j*TAU/3;
+      box(.09,.49,.09,white,.64*Math.sin(phi),.64*Math.cos(phi),.16,fan).rotation.z=-phi+.38;
+    }
     fuse(fan); fuse(ok,[fan,shroud]);
     // Damaged nacelles turn over to expose reinforced shoulder caps.
     face(bad,0,0,.78,1.31,.62,red,8);
@@ -292,7 +347,14 @@ export function makeHeadwinds() {
     cyl(.51,.51,.24,steel,0,-1.07,-.14,hand,8);
     cyl(.36,.36,.28,hot,0,-1.11,-.14,hand,8);
     fuse(hand); fuse(elbow,[piston,hand]); fuse(arm,[elbow]);
-    const thigh=grp(s*.82,-.47,0,waist), shin=grp(0,-1.95,0,thigh);
+    // Telescoping leg spar. The knee and the boot retain their own
+    // pivots so the extra reach never stretches the foot or its exhaust.
+    const thigh=grp(s*.84,-1.47,0,waist), shin=grp(0,-2.64,0,thigh);
+    cyl(.51,.48,1.24,graphite,0,-2.04,0,thigh,10);
+    cyl(.54,.52,.24,gold,0,-2.17,0,thigh,10);
+    plate(thigh,s,[[-.57,-.15],[.72,.15],[.72,-1.64],[.13,-2.01],[-.56,-1.41]],.17,white,.76);
+    plate(thigh,s,[[-.52,-.46],[.69,-.11],[.63,-.6],[.02,-.98]],.08,navy,.91);
+    box(.11,1.61,.33,red,s*.66,-.78,.54,thigh);
     rbox(1.25,1.92,1.44,.13,steel,0,-.91,0,thigh);
     box(1.28,.28,1.46,graphite,0,-1.33,0,thigh);
     cyl(.58,.58,1.44,graphite,0,0,0,shin,12).rotation.z=Math.PI/2;
@@ -306,7 +368,10 @@ export function makeHeadwinds() {
     plate(shin,s,[[-.56,-1.38],[.69,-1.65],[.67,-2.16],[-.52,-1.89]],.14,navy,.95);
     box(1.14,.095,.09,gold,0,-1.69,1.04,shin).rotation.z=-s*.21;
     face(thigh,0,-1.74,.74,.4,.15,graphite,12);
-    const boot=grp(0,-2.67,0,shin);
+    cyl(.59,.44,1.44,graphite,0,-2.66,0,shin,10);
+    plate(shin,s,[[-.53,-1.91],[.68,-2.27],[.4,-3.25],[-.38,-3.01]],.17,steel,.65);
+    box(.84,.095,.16,blue,0,-2.73,.76,shin);
+    const boot=grp(0,-3.39,0,shin);
     rbox(1.65,.86,2.33,.14,graphite,0,0,.4,boot);
     rbox(1.59,.46,1,.11,steel,0,.23,1.06,boot);
     box(1.17,.1,.13,blue,0,.17,1.56,boot);
@@ -314,7 +379,7 @@ export function makeHeadwinds() {
     fuse(boot); fuse(shin,[boot]); fuse(thigh,[shin]);
     elbow.scale.set(1.16,1.02,1.15);
     hand.scale.setScalar(1.12);
-    return {s,nose,wing,pod,ok,bad,fan,impeller,exhaust,arm,elbow,piston,hand,thigh,shin,boot,jet,
+    return {s,nose,wing,rail,gun,coil,pod,ok,bad,fan,impeller,exhaust,arm,elbow,piston,hand,thigh,shin,boot,jet,
       shoulder,trim,pauldron,lip,shroud,backup,kick:0,loss:0};
 
   });
@@ -327,7 +392,7 @@ export function makeHeadwinds() {
   beam.geometry.rotateX(Math.PI/2); beam.visible=false;
   const ease=(v,a,b)=>{const k=clamp((v-a)/(b-a),0,1); return k*k*(3-2*k);};
   const rig={
-    root, beam, wind:0, eng:sides, form:0, open:0, charge:0, hurt:0, lean:0, clock:0, strike:0, hand:0,
+    root, beam, railPower:0, volley:0, wind:0, eng:sides, form:0, open:0, charge:0, hurt:0, lean:0, clock:0, strike:0, hand:0,
     loss:0, kick:0, death:0, flinch:0, sway:0, impulse:0,
     hit(part,loss){
       if(part<2){
@@ -338,7 +403,7 @@ export function makeHeadwinds() {
       } else if(part===2) {
         this.loss=loss;
         this.kick=1;
-      } else sides[this.hand].kick=1;
+      } else if(part===3) sides[this.hand].kick=1;
       this.hurt=.45;
     },
     wreck(i){ sides[i].ok.visible=false; sides[i].bad.visible=true; },
@@ -348,6 +413,7 @@ export function makeHeadwinds() {
       return [sides[0].shoulder,sides[1].shoulder,sides[0].pauldron,sides[1].pauldron][stage];
     },
     at(i,v){
+      if(i>=4) return sides[i-4].gun.localToWorld(v.set(0,0,2.2));
       if(i<2) return sides[i].pod.localToWorld(v.set(0,0,1.57));
       if(i===3) return sides[this.hand].hand.localToWorld(v.set(0,-.62,.35));
       return core.getWorldPosition(v);
@@ -365,18 +431,20 @@ export function makeHeadwinds() {
       this.impulse=damp(this.impulse,0,6,dt);
       const lunge=this.strike, drive=this.wind, strain=this.charge, stagger=this.flinch;
       const idle=Math.sin(t*2.3), twist=(this.hand?1:-1)*lunge;
-      body.rotation.set(.16*(1-unfold)+.045*Math.cos(t)+lift*(.085+.14*drive-.15*strain)
+      body.rotation.set((.24+.082*Math.sin(t*1.41))*(1-unfold)+.045*Math.cos(t)+lift*(.085+.14*drive-.15*strain)
         -.27*stagger-.045*this.kick-.16*this.death,
-        .09*Math.sin(t)+this.sway+.24*twist,this.lean+.055*idle*lift+.31*this.sway);
+        .09*Math.sin(t)+this.sway+.24*twist+.72*this.lean*(1-unfold),this.lean+.055*idle*lift+.31*this.sway);
       body.position.y=.29*idle-.48*lock+lift*(strain*.63-.47*lunge-.42*stagger);
       body.position.z=lift*(1.2*lunge-.52*strain-.42*stagger-.095*this.kick);
       hull.position.z=-.14*this.kick;
       cage.rotation.z-=dt*(1.5+strain*5+this.loss*4);
-      head.position.y=2.67+lift*3.05;
+      head.position.y=2.67+lift*3.29;
       head.rotation.y=.13*Math.sin(t*1.5)-.36*twist-this.sway*.6;
       head.rotation.x=.13*(1-strain)+stagger*.23+.15*this.death;
       head.rotation.z=-this.lean*.42;
-      waist.position.y=lerp(3.09,1.4,unfold);
+      waist.position.y=lerp(4.19,.99,unfold);
+      waist.scale.y=1+.12*lift;
+      hull.scale.y=1.07+.14*lift;
       waist.position.z=-1.42*(1-unfold);
       const aperture=split*(.86+.14*this.open);
       shutters.forEach((g,i)=>{
@@ -408,12 +476,22 @@ export function makeHeadwinds() {
           a.pauldron.scale.y=ease(unfold,0,.55);
           a.pauldron.rotation.z=s*(.08+.35*(1-spread)+.13*drive);
         }
-        if(a.wing.parent===body)
-          a.wing.rotation.set(.08+.84*split,s*.06*spread,s*(.065+.69*spread-.42*this.wind*lift),'ZYX');
+        const brace=this.railPower;
+        if(a.wing.parent===body){
+          a.wing.rotation.set(.08+.84*split,s*.06*spread,
+            s*(.17+.47*spread-.42*drive*lift+.18*brace+.035*swing),'ZYX');
+          a.wing.scale.x=1-.24*spread;
+        }
+        if(a.rail.parent===body) {
+          a.rail.position.set(s*(4.63-2.6*split),3.16-.53*split,-.16-1.66*split);
+          a.rail.rotation.set(-.12-1.07*split,s*.24*split,-s*(.14+.84*split+.14*brace),'ZYX');
+          a.gun.position.z=.17+1.38*brace-.91*this.volley;
+          a.coil.emissiveIntensity=1+brace*6+this.volley*8;
+        }
         a.nose.rotation.set(.78*split,s*2.55*aperture,s*.14*split,'YXZ');
         a.nose.position.x=s*(.86+.48*aperture);
         a.nose.position.z=1.64-1.32*split;
-        a.pod.position.set(s*(3.21+.35*spread),3.18+1.12*spread+.16*lift*swing,
+        a.pod.position.set(s*(3.76-.2*spread),3.18+1.12*spread+.16*lift*swing,
           -.12*spread-.19*a.kick+.5*drive);
         a.pod.rotation.y=s*.43*spread*(1-this.wind);
         a.fan.rotation.z+=dt*(4.3+this.wind*13)*(1-a.loss*.81);
@@ -426,13 +504,14 @@ export function makeHeadwinds() {
           -s*.175*punch-.28*twist,
           s*(.2+.26*spread+.34*strain+.33*drive+.15*stagger+.055*swing)*(1-punch),'YXZ');
         a.arm.position.set(s*(3.12+.27*spread),2.49+.88*spread+.13*swing*lift,-.25*a.kick);
+        a.arm.scale.y=1+.15*lift;
         a.hand.rotation.y=s*(.45+.19*swing)*(1-punch);
         a.hand.rotation.x=-.35*strain+.16*drive;
         a.elbow.rotation.x=unfold*(-.44+.09*Math.sin(t*1.8+s)*(1-punch)+.44*punch-.42*this.charge);
         a.piston.scale.y=.36+13.9*punch; a.piston.position.y=-2-.5*a.piston.scale.y;
         a.hand.position.y=-2-a.piston.scale.y;
-        a.thigh.rotation.set(lerp(1.57,-.31+.23*s+.18*swing+.23*drive,unfold),s*.13*unfold,s*(.32+.17*strain)*unfold,'ZXY');
-        a.shin.rotation.x=(.78-.18*s-.17*swing+.23*stagger)*unfold;
+        a.thigh.rotation.set(lerp(1.57,-.27+.24*s+.17*swing+.2*drive,unfold),s*.13*unfold,s*(.32+.17*strain)*unfold,'ZXY');
+        a.shin.rotation.x=(.59-.21*s-.17*swing+.23*stagger)*unfold;
         a.boot.rotation.x=(-.32+.13*swing)*unfold;
         a.jet.scale.y=(1+.23*Math.sin(37*t+s)+lock*.68+drive*.84+strain*.61)*Math.max(0,1-this.death);
       }
