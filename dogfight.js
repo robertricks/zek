@@ -31,41 +31,171 @@ export function turret(J) {
   T.update = dt => { Y.rotation.y = T.yaw; P.rotation.x = -T.pitch + rand(-.009, .009) * T.flash; P.position.z = .66 - T.flash * .11; B.rotation.z += T.spin * dt; T.flash = Math.max(0, T.flash - dt * 16); fl.visible = T.flash > .1; fl.scale.setScalar(.6 + T.flash * rand(.7, 1.35)); fl.material.rotation = rand(TAU); li.intensity = T.flash * 22; if (!Y.visible) return; grips[0].getWorldPosition(z.reach.L.p); grips[1].getWorldPosition(z.reach.R.p); z.headX = -T.pitch * .5; z.update(dt); }; return T;
 }
 
-// Two expanding slipstreams. Reuse one vertex buffer so the gust costs
-// two draws regardless of the number of projectiles in the air.
+// Draw a turbine vortex, fast wisps and its leading pressure ring in one
+// mesh per engine. The vertex shader curls the ribbons down the same axis
+// as the push. The front reaches the unsafe lane on the damage tick.
 function slipstream(parent) {
-  const turns=1.35, strips=5, steps=86, p=[], index=[];
+  const strips=11, steps=76, vertices=[], index=[];
   for(let j=0;j<strips;j++) for(let i=0;i<=steps;i++){
-    const u=i/steps, a=(Math.pow(u,.8)*turns+j/strips)*TAU+.19*Math.sin(12*u+j);
-    const width=Math.sin(Math.PI*u)*(.088+.048*Math.sin(u*17+j));
-    const k=p.length/3;
-    for(const edge of [-1,1]){
-      const r=1.2+u*3.5+.34*Math.sin(j+u*9)+edge*width;
-      p.push(Math.sin(a)*r,Math.cos(a)*r,u);
-    }
+    const k=vertices.length/3;
+    for(const edge of [-1,1]) vertices.push(i/steps,j,edge);
     if(i) index.push(k-2,k-1,k,k,k-1,k+1);
   }
   const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+  g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
   g.setIndex(index);
-  const material=new THREE.MeshBasicMaterial({color:0x90efff,transparent:true,depthWrite:false,side:THREE.DoubleSide});
-  const jets=[0,1].map(()=>{ const o=new THREE.Mesh(g,material); o.visible=false; parent.add(o); return o; });
-  const end=V();
+  const material=new THREE.ShaderMaterial({
+    uniforms:{clock:{value:0},power:{value:0},front:{value:0},fade:{value:0},hit:{value:0}},
+    transparent:true,side:THREE.DoubleSide,depthWrite:false,
+    vertexShader:`
+      uniform float clock,power,front;
+      varying float edge,light,alpha;
+      void main(){
+        float u=position.x, j=position.y;
+        edge=position.z;
+        float z=u;
+        float a=6.283185*(j*.382+u*(1.05+front*.44));
+        float r=2.2+u*(1.7+power*1.6);
+        float wave=.5+.5*sin(19.*u-11.*clock+j*3.);
+        r+=.34*sin(11.*u-clock*3.+j)+.19*wave;
+        float width=.16+.28*wave;
+        alpha=.62*sin(3.141593*u);
+        light=wave;
+        if(j>5.5){
+          // Short streaks travel faster than the main funnel.
+          z=fract(clock*.86+j*.27)*.76+.24*u;
+          a=6.283185*(j*.25+z*.77)-clock*3.;
+          r=2.7+2.3*z;
+          width=.19*sin(3.141593*u);
+          alpha=.95*sin(3.141593*u);
+          light=1.;
+        }
+        if(j>8.5){
+          // A thin white crest and a broad blue band just behind it.
+          z=j>9.5?1.:.97;
+          a=6.283185*u;
+          r=4.3+power*1.35+.18*sin(a*5.-clock*7.);
+          width=j>9.5?.14:.52;
+          light=j>9.5?1.:.08;
+          alpha=j>9.5?.94:.56;
+        }
+        float radius=(r+width*edge)*(.53+.47*power);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(cos(a)*radius,sin(a)*radius,z,1.);
+      }`,
+    fragmentShader:`
+      uniform float fade,hit;
+      varying float edge,light,alpha;
+      void main(){
+        float feather=1.-smoothstep(.45,1.,abs(edge));
+        vec3 color=mix(vec3(.012,.29,.69),vec3(1.28,2.1,2.55),light);
+        color=mix(color,vec3(1.8,.13,.015),hit);
+        gl_FragColor=vec4(color,alpha*feather*fade);
+      }`
+  });
+  material.forceSinglePass=true;
+  const jets=[0,1].map(()=>{
+    const o=new THREE.Mesh(g,material);
+    o.visible=false;
+    o.frustumCulled=false;
+    parent.add(o);
+    return o;
+  });
+  const end=V(), u=material.uniforms;
   let rotation=0;
-  return (dt,targets,direction,power,hit)=>{
-    rotation+=dt*(3+power*6);
-    material.color.set(hit?0xff5638:0xa4f7ff);
-    material.opacity=.2+.36*power;
-    jets.forEach((o,i)=>{
-      o.visible=!!direction && power>.01 && (targets[2].hp>0 || targets[i].hp>0);
-      if(!o.visible) return;
+  return (dt,targets,wind,power)=>{
+    const t=wind?wind.t/wind.duration:0;
+    // Wind up close to the intake, release, then wash past the gunner.
+    const front=clamp((t-.32)/.68,0,1);
+    const wash=wind?clamp((wind.t-wind.duration)/.36,0,1):0;
+    u.clock.value+=dt;
+    rotation+=dt*(2+power*6);
+    u.power.value=power;
+    u.front.value=front;
+    u.fade.value=Math.min(1,t*6)*(1-wash);
+    u.hit.value=wind?.hit && !wind.cleared ? .85 : 0;
+    for(let i=0;i<2;i++){
+      const o=jets[i];
+      o.visible=!!wind && (targets[2].hp>0 || targets[i].hp>0);
+      if(!o.visible) continue;
       o.position.copy(targets[i].p);
-      end.set(-direction*2+(i?1:-1)*1.5,1.6,5);
+      end.set(-wind.side*2.8+(i?1:-1)*1.5,2.8,7);
       const length=o.position.distanceTo(end);
       o.lookAt(end);
       o.rotateZ((i?1:-1)*rotation);
-      o.scale.set(1,1,length*power);
-    });
+      const radius=1+wash*.68;
+      o.scale.set(radius,radius,lerp(3+power*6,length,front)+wash*5);
+    }
+  };
+}
+
+// One expanding fireball behind the fragments. Sample a turbulent shell
+// on the camera-facing hemisphere, then cool the outer folds into soot.
+function reactorBlast(parent){
+  const material=new THREE.ShaderMaterial({
+    uniforms:{age:{value:0}},transparent:true,depthWrite:false,
+    vertexShader:`
+      varying vec2 v;
+      void main(){
+        v=uv*2.-1.;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 v;
+      uniform float age;
+      float hash(vec2 p){
+        vec3 a=fract(p.xyx*vec3(.1031,.103,.0973));
+        a+=dot(a,a.yzx+33.33);
+        return fract((a.x+a.y)*a.z);
+      }
+      float noise(vec2 p){
+        vec2 i=floor(p),f=fract(p);
+        f=f*f*(3.-2.*f);
+        return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),
+                   mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.)),f.x),f.y);
+      }
+      void main(){
+        vec2 p=v*vec2(.96,1.12);
+        float r=length(p);
+        if(r>1.)discard;
+        float z=sqrt(max(0.,1.-r*r));
+        vec2 q=p*(4.6-2.*z)+vec2(.4,-age*1.55);
+        float fire=0.;
+        float amp=.55;
+        for(int i=0;i<4;i++){
+          fire+=amp*noise(q);
+          q=mat2(1.82,1.17,-1.17,1.82)*q+vec2(1.25,age);
+          amp*=.5;
+        }
+        float edge=r+.55*fire;
+        float heat=1.45-edge*.57+.24*sin(fire*16.+age*4.)-.86*age;
+        vec3 color=mix(vec3(.07,.035,.046),vec3(1.,.062,.004),smoothstep(.14,.64,heat));
+        color=mix(color,vec3(2.7,.7,.035),smoothstep(.57,.9,heat));
+        color=mix(color,vec3(3.8,2.7,1.1),smoothstep(.93,1.25,heat));
+        float alpha=(1.-smoothstep(.86,1.08,edge))*(1.-smoothstep(.5,1.23,age));
+        gl_FragColor=vec4(color,alpha);
+      }`
+  });
+  const shell=new THREE.Mesh(new THREE.PlaneGeometry(),material);
+  shell.visible=false;
+  parent.add(shell);
+  let age=0, scale=1;
+  return {
+    ignite(p,size){
+      shell.position.copy(p);
+      shell.visible=true;
+      age=0;
+      scale=size;
+    },
+    update(dt){
+      if(!shell.visible) return;
+      age+=dt;
+      material.uniforms.age.value=age;
+      shell.visible=age<1.23;
+      shell.position.y+=dt*scale*6;
+      shell.scale.setScalar(scale*(8+53*(1-Math.exp(-age*5.3))));
+      shell.quaternion.copy(cam.quaternion);
+    },
+    hide(){shell.visible=false;}
   };
 }
 
@@ -177,24 +307,34 @@ function wingTrails(parent,H) {
   };
 }
 
-// The interceptor steers towards an attack position rather than orbiting
-// the gunner. Keep the same position, velocity and attitude across orders.
+// Hold relative to the gunner for the salvo and gust. Between them the
+// interceptor changes altitude and recedes to the other side of the sight.
+const volleyEnd=1.46, windStart=4, railStart=6.54;
+const railLock=1.12, railFire=2.24, railExit=railFire+.76;
 function interceptorRun(H,B) {
-  const p=V(0,0,90), v=V(), goal=V(), desired=V(), delta=V();
-  let spin=0, bank=0, pitch=.22, yaw=0, side=1, pass, turn, nextPass, damaged=0;
-  const start=()=>{
-    // Break away from the sight. A centred sight gives either opening.
+  const p=V(), from=V(), to=V(), velocity=V(), last=V(), delta=V();
+  let spin=0, bank=0, pitch=.22, yaw=0, side, pass, turn, nextPass, damaged=0;
+  function prepare(){
     const {nx,ny}=G.mouse;
     side=Math.abs(nx)>.16 ? Math.sign(nx) : pick([-1,1]);
     pass=Math.abs(ny)>.12 ? (ny>0?'skim':'dive') : pick(['skim','dive']);
-  };
-  return dt=>{
-    if(!pass) start();
+    p.set(16*side,pass==='dive'?14:-10,137);
+    B.radius=Math.hypot(p.x,p.z);
+    B.a=Math.atan2(p.x,p.z);
+    B.y=p.y;
+    B.hold=1;
+  }
+  // Constant cruise speed with a finite acceleration ramp at either end.
+  function travel(k){
+    const ramp=.16, u=Math.min(k,1-k);
+    const d=(u<ramp ? u*u/(2*ramp) : u-ramp/2)/(1-ramp);
+    return k<.5?d:1-d;
+  }
+  function step(dt){
     const t=B.t, charging=B.act==='crossfire', changing=B.act==='transform';
     if(!charging && !changing && turn!==B.seq){
       if(turn!==undefined){
-        // Cut behind a bank, or break towards the side with room to run.
-        side=Math.abs(B.lane)>.35 ? -Math.sign(B.lane) : p.x>0?-1:1;
+        side=Math.abs(B.lane)>.35 ? -Math.sign(B.lane) : p.x>0?1:-1;
         if(pass==='hook') pass=nextPass;
         else {
           nextPass=pass==='dive'?'skim':'dive';
@@ -204,72 +344,58 @@ function interceptorRun(H,B) {
       turn=B.seq;
       B.pass=pass;
       B.flank=side;
+      from.copy(p);
+      // A disabled railgun can cut a charge short. Limit the next leg
+      // using the actual exit position so the jet never snaps back.
+      to.set(-side*16,pass==='dive'?-10:pass==='skim'?14:21,pass==='hook'?174:158);
+      to.sub(from).clampLength(0,47).add(from);
     }
     B.flight+=dt;
     const high=pass==='dive', hook=pass==='hook';
-    let speed=22.35;
+    const k=clamp((t-volleyEnd)/(windStart-volleyEnd),0,1);
+    last.copy(p);
     if(changing){
-      // Carry existing momentum into the airframe separation.
-      goal.set(0,0,65);
       spin=damp(spin,0,5,dt);
+      velocity.multiplyScalar(Math.exp(-5*dt));
+      p.addScaledVector(velocity,dt);
     } else if(charging){
-      // Line up on the player's lane. Freeze aim with the warning lines,
-      // then pitch out on the far side after the shot.
+      // Threaten a head-on pass but break off well outside mech range.
       const lane=B.locked?B.lockLane:B.lane;
-      if(B.fired) goal.set(27*side,18,88);
-      else goal.set(lane*8,3,59);
+      if(B.fired) delta.set(18*side,high?13:-7,149);
+      else delta.set(lane*8,4,110);
+      delta.sub(p).multiplyScalar(2.5).clampLength(0,22.3);
+      velocity.lerp(delta,1-Math.exp(-5*dt));
+      if(B.fired) velocity.multiplyScalar(1-ease.soft(clamp((t-(railExit-.26))/.26,0,1)));
+      p.addScaledVector(velocity,dt);
       B.maneuver=B.fired?'break':'charge';
-    } else if(hook){
-      // Retreat above the clouds and loft missiles, then slash down
-      // towards the opposite bank with the last pair.
-      if(t<1.98) goal.set(side*15,22,102);
-      else if(t<3.5) goal.set(side*32,6,90);
-      else goal.set(-side*18,-6,67);
-      B.maneuver=t<1.98?'climb':t<3.5?'hook':'slash';
-    } else if(t<2.04){
-      // Climb wide for a diving volley or come in low over the cloud deck.
-      goal.set(side*32,high?20:-7,high?82:75);
-      B.maneuver=pass;
     } else {
-      // Commit to the crossing. The low pass pops up off the deck while
-      // the high pass rolls into a dive and levels out inside gun range.
-      const crossing=t-2.04;
-      if(high) goal.set(-side*31,-7,70);
-      else if(crossing<1.18) goal.set(-side*19,-5,62);
-      else goal.set(-side*32,20,83);
-      const k=clamp(crossing/1.35,0,1);
-      // The skimmer goes knife-edge instead of spinning through the
-      // gunner's aim a second time, then exposes its belly on the pull-up.
-      const angle=side*(high ? TAU*ease.soft(k) : .86*Math.sin(k*Math.PI)**2);
+      p.lerpVectors(from,to,travel(k));
+      if(dt>0) velocity.subVectors(p,last).divideScalar(dt);
+      const angle=side*(high ? TAU*ease.soft(k) : (hook?-1.12:.94)*Math.sin(k*Math.PI)**2);
       spin=Math.atan2(Math.sin(angle),Math.cos(angle));
-      B.maneuver=high ? (k<1?'roll':'rake') : (k<1?'knife-edge':'pull-up');
+      B.maneuver=k===0?'volley':k===1?'wind'
+        :hook?(k<.34?'climb':k<.7?'hook':'slash')
+        :high?(k<.18?'dive':k<.78?'roll':'rake')
+        :k<.23?'skim':k<.67?'knife-edge':'pull-up';
     }
-    // A blown engine drags the nose off line. Bleed speed to give the
-    // player a clean follow-up shot without stopping the aircraft.
-    const drag=Number(H.eng[1].ok.visible)-Number(H.eng[0].ok.visible);
-    damaged=damp(damaged,drag,4,dt);
-    if(!changing && !charging && drag){
-      goal.y-=3.5;
-      goal.x+=damaged*4;
-      speed*=.85;
-    }
-    desired.subVectors(goal,p).multiplyScalar(2.4).clampLength(0,speed);
-    delta.subVectors(desired,v);
-    v.addScaledVector(delta,1-Math.exp(-dt*5.5));
-    p.addScaledVector(v,dt);
     const settle=changing ? ease.soft(Math.min((t+dt)/2.05,1)) : 0;
     const weight=1-settle, z=lerp(p.z,65,settle), x=p.x*weight;
     B.a=Math.atan2(x,z);
     B.radius=Math.hypot(x,z);
     B.y=p.y*weight;
+    B.hold=charging || changing ? damp(B.hold,0,8,dt)
+      : 1-ease.soft(clamp(Math.min(k,1-k)/.2,0,1));
+    const drag=Number(H.eng[1].ok.visible)-Number(H.eng[0].ok.visible);
+    damaged=damp(damaged,drag,4,dt);
     const tracking=charging && !B.fired;
-    bank=damp(bank,clamp(-delta.x*.058-v.x*.017+damaged*.34,-1.13,1.13),6,dt);
-    pitch=damp(pitch,tracking?.1:.12-v.y*.033,5,dt);
-    yaw=damp(yaw,tracking?0:-v.x*.045,6,dt);
+    bank=damp(bank,clamp(-velocity.x*.026+damaged*.36,-1,1)*(1-B.hold),6,dt);
+    pitch=damp(pitch,tracking?.1:.12-velocity.y*.036,5,dt);
+    yaw=damp(yaw,tracking?0:-velocity.x*.052,6,dt);
     H.lean=(bank+spin)*weight;
     H.yaw=yaw*weight;
     H.pitch=lerp(.22,pitch,weight);
-  };
+  }
+  return {prepare,step};
 }
 
 export function makeDogfight(s, J, fly) {
@@ -289,9 +415,9 @@ export function makeDogfight(s, J, fly) {
   const tm = new THREE.MeshBasicMaterial({ color: 0xffd86a, transparent: true, opacity: .95, blending: THREE.AdditiveBlending, depthWrite: false }); tm.color.multiplyScalar(2); const tg = new THREE.BoxGeometry(.075, .075, 4.2), TR = [...Array(16)].map(() => { const o = new THREE.Mesh(tg, tm); o.visible = false; all.add(o); return { o, k: 1, a: V(), b: V(), d: 1 }; });
   const CN = 40, cs = new THREE.InstancedMesh(new THREE.CylinderGeometry(.022, .022, .13, 8), mat(0xe0a83a, { metalness: 1, roughness: .25 }), CN), CA = [...Array(CN)].map(() => ({ p: V(0, -999, 0), v: V(), r: 0 })), mx = new THREE.Matrix4(), qu = new THREE.Quaternion(), eu = new THREE.Euler(), one = V(1, 1, 1), look = new THREE.Object3D(), tmp = V(), dir = V(); cs.frustumCulled = false; all.add(cs); let ci = 0, ti = 0, chi = 0;
   s.userData.dog = { E, RK, T };
-  const debris=shrapnel(all), wake = slipstream(all), H = makeHeadwinds(s), B = { a: 0, y: 0, radius:90 };
+  const blast=reactorBlast(all), debris=shrapnel(all), wake=slipstream(all), H=makeHeadwinds(s), B = { a: 0, y: 0, radius:90 };
   const trails=wingTrails(all,H), flyPass=interceptorRun(H,B);
-  const BT = [90,90,258,14,14,14].map((max,part) => ({
+  const BT = [90,90,344,14,14,14].map((max,part) => ({
     part, p: V(), hp: 0, max, size: [3.5,3.5,2.85,3,2.3,2.3][part], st:'off'
   }));
   for(const gun of BT.slice(4)){
@@ -311,7 +437,7 @@ export function makeDogfight(s, J, fly) {
   H.root.visible=false; all.add(H.root,H.beam);
   const place = () => {
     H.root.position.set(Math.sin(B.a)*B.radius,
-      B.y+1.1+4.9*H.form+Math.sin(t0.t*1.2)*1.2,Math.cos(B.a)*B.radius);
+      B.y+1.1+4.9*H.form+Math.sin(t0.t*1.2)*1.2*(1-(B.hold||0)),Math.cos(B.a)*B.radius);
     H.root.rotation.y=B.a+Math.PI;
   };
 
@@ -494,7 +620,7 @@ export function makeDogfight(s, J, fly) {
     // and a pool of interceptable missiles. The opening attack is predictable.
     const jet = V(0,.4,4);
     const say2 = t => { if (label.textContent !== t) label.textContent = t; };
-    Object.assign(B, { a:0, to:0, heading:0, y:0, act:'patrol', t:0, n:0, fired:false, seq:0, two:false,
+    Object.assign(B, { to:0, heading:0, act:'patrol', t:0, n:0, fired:false, seq:0, two:false,
       form:0, flight:0, lane:0, lateral:0, bank:0, broken:0, gust:null, lastSide:0, die:0, gone:false, shield:0, cooldown:0, held:false, bonus:0 });
     if (big) {
       C.fn=null;
@@ -523,14 +649,14 @@ export function makeDogfight(s, J, fly) {
       });
       for (const b of BT.slice(0,2)) { b.st='fly'; b.hp=b.max; }
       for(const gun of BT.slice(4)) gun.hp=gun.max;
-      mg.offs.push(debris.hide,clearRails);
+      mg.offs.push(blast.hide,debris.hide,clearRails);
       mg.offs.push(() => {
-        H.beam.visible=false; wake(0,BT,0,0,false);
+        H.beam.visible=false; wake(0,BT,null,0);
         J.position.x=0; fly.roll=0; C.roll=0;
       });
     }
     const setAction = name => {
-      if (B.gust) { B.gust=null; wake(0,BT,0,0,false); }
+      if (B.gust) { B.gust=null; wake(0,BT,null,0); }
       if(B.act==='crossfire') clearRails();
       B.act=name; B.t=0; B.n=0; B.fired=false;
       H.beam.visible=false;
@@ -630,7 +756,8 @@ export function makeDogfight(s, J, fly) {
     const salvo = count => {
       const hook=!B.two && B.pass==='hook';
       const skim=!B.two && B.pass==='skim';
-      while (B.n<count && B.t>(hook ? .42+B.n*.29+(B.n>=2?1.45:0) : .55+B.n*.38)) {
+      const spacing=B.two?.38:hook?.26:count>3?.21:.38;
+      while (B.n<count && B.t>(hook?.48:.55)+B.n*spacing) {
         const r=MS.find(q=>!q.on), n=B.n++;
         if (!r) continue;
         r.on=r.o.visible=true; r.hp=2; r.t=0; r.v=23; r.smoke=0;
@@ -674,12 +801,21 @@ export function makeDogfight(s, J, fly) {
         });
       }
       if (!roll) fly.roll=B.bank;
-      H.wind=damp(H.wind,wind && !wind.hit ? Math.min(1,wind.t/wind.duration) : 0,12,dt);
-      wake(dt,BT,side,H.wind,wind?.hit && !wind.safe);
+      const fraction=wind?wind.t/wind.duration:0;
+      H.wind=damp(H.wind,wind && !wind.hit ? Math.min(1,fraction*3) : 0,10,dt);
+      if(wind && !wind.launched && fraction>=.32){
+        wind.launched=true;
+        sfx.whoosh();
+        for(const target of BT.slice(0,2)) if(B.two || target.hp>0)
+          FX.emit(target.p,{n:14,speed:6,size:.88,life:.44,color:0xa5efff,dir:V(0,0,-17)});
+      }
+      wake(dt,BT,wind,H.wind);
       if (!wind) return;
       wind.safe=B.lane*side>.55;
       if (!wind.hit && wind.t>=wind.duration) {
         wind.hit=true; wind.cleared=wind.safe;
+        FX.emit(V(-side*3,2,10),{n:32,dir:V(-side*13,4,-24),life:.35,
+          spread:3,size:.72,grow:1.3,speed:11,color:wind.safe?0x61ffdc:0xb1ddff});
         if (wind.cleared) {
           yell('TAILWIND','#71f9ff'); sfx.dash();
           B.bonus=2.4;
@@ -712,7 +848,10 @@ export function makeDogfight(s, J, fly) {
       }
       const ignite=ease.soft(clamp((r.t-(r.loft?.55:.29))/.48,0,1));
       r.exhaust.scale.z=.42+ignite*(.86+.1*Math.sin(r.t*69));
-      r.v=damp(r.v,23+(B.two?20:16)*ignite,4,dt);
+      // Close the extra distance at cruise speed. Brake before entering
+      // shield range so the last-second reflect window stays playable.
+      const boost=(B.two?20:16)+(B.two?14:25)*ease.soft(clamp((range-30)/34,0,1));
+      r.v=damp(r.v,23+boost*ignite,5,dt);
       r.o.scale.setScalar(missileScale*clamp(range/24,.37,1));
       if(!r.committed && range<12) {
         r.committed=true;
@@ -756,7 +895,7 @@ export function makeDogfight(s, J, fly) {
       const d=r.p.distanceTo(victim.p);
       r.o.lookAt(victim.p);
       r.o.scale.setScalar(damp(r.o.scale.x,missileScale,6,dt));
-      r.p.lerp(victim.p,Math.min(1,dt*65/Math.max(d,.01)));
+      r.p.lerp(victim.p,Math.min(1,dt*(B.two?65:94)/Math.max(d,.01)));
       r.o.position.copy(r.p);
       FX.emit(r.p,{n:1,color:r.perfect?0xffec58:0x39ffed,size:r.perfect?1.37:.95,life:.27,grow:.1});
       if (d>3) return;
@@ -779,7 +918,7 @@ export function makeDogfight(s, J, fly) {
       }
       B.held=pressed;
     };
-    const aimPoint=V(), lockAt=1.12, fireAt=2.24;
+    const aimPoint=V();
     const rails=BT.slice(4);
     function clearRails() {
       for(const gun of rails) {
@@ -790,7 +929,7 @@ export function makeDogfight(s, J, fly) {
     }
     function crossfire(dt) {
       const t=B.t, count=Number(rails[0].hp>0)+Number(rails[1].hp>0);
-      if(!count || t>fireAt+.76) {
+      if(!count || t>railExit) {
         setAction('patrol');
         B.seq++;
         say2(BT[0].hp && BT[1].hp?'Destroy both turbines':'Destroy the last turbine');
@@ -798,14 +937,14 @@ export function makeDogfight(s, J, fly) {
       }
       if(!B.locked) {
         B.lockLane=B.lane;
-        if(t>=lockAt) {
+        if(t>=railLock) {
           B.locked=true;
           say2(B.lockLane>=0?'Locked  /  D to evade':'Locked  /  A to evade');
           sfx.lock();
         }
       }
       aimPoint.set(B.lockLane*8.1,1.15,3);
-      if(!B.fired && t>=fireAt) {
+      if(!B.fired && t>=railFire) {
         B.fired=true;
         H.volley=1;
         const dodge=Math.abs(B.lane-B.lockLane)>.53;
@@ -822,9 +961,9 @@ export function makeDogfight(s, J, fly) {
       }
       for(const gun of rails) {
         const line=gun.line;
-        line.visible=gun.hp>0 && t<fireAt+.32;
+        line.visible=gun.hp>0 && t<railFire+.32;
         if(!line.visible) continue;
-        const width=B.fired?.68*(1-(t-fireAt)/.32):B.locked?.064:.033;
+        const width=B.fired?.68*(1-(t-railFire)/.32):B.locked?.064:.033;
         line.position.lerpVectors(gun.p,aimPoint,.5);
         line.lookAt(aimPoint);
         line.scale.set(width,width,gun.p.distanceTo(aimPoint));
@@ -835,7 +974,27 @@ export function makeDogfight(s, J, fly) {
           FX.emit(gun.p,{n:2,speed:4,size:.41,life:.26,color:0xff4018});
       }
     }
-    let chargeDust=0, nextBreak=.13, beamAge=0;
+    let chargeDust=0, nextBreak=.13, beamAge=0, radialSpeed=0;
+    const cycle=['punch','gust','beam','salvo','punch','beam'];
+    const beamEnd=V();
+    // Approach during exposed-core windows, retreat before ranged attacks.
+    // Preserve radial velocity across counters and changes of attack.
+    function flyMech(dt,t){
+      const preparing=B.act==='open' && B.window-t<1.27;
+      const attack=preparing ? cycle[B.seq%cycle.length] : B.act;
+      const strike=attack==='punch' && !preparing;
+      let distance=74;
+      if(attack==='gust') distance=111;
+      if(attack==='salvo') distance=122;
+      if(attack==='beam') distance=103-18*H.charge;
+      if(strike) distance=lerp(104,53,ease.soft(clamp((t-1.56)/.63,0,1)));
+      const rate=strike?6.8:4.2;
+      const limit=strike?84:42;
+      const desired=clamp((distance-B.radius)*rate,-limit,limit);
+      radialSpeed=damp(radialSpeed,desired,rate*1.7,dt);
+      B.radius+=radialSpeed*dt;
+      H.thrust=clamp(-radialSpeed/50,-1,1);
+    }
     const failures=[.31,.8,1.37,1.91];
     const think = dt => {
       // Follow the moving joint, not the discarded piece, for the hot leak.
@@ -851,7 +1010,7 @@ export function makeDogfight(s, J, fly) {
       }
       if(B.act!=='punch') H.coil=damp(H.coil,0,9,dt);
       if (B.die) {
-        if (B.gone) return;
+        if (B.gone) return blast.update(dt);
         B.die+=dt;
         // Cascade the last fasteners between engine and wing failures.
         if(B.die>=nextBreak) {
@@ -877,10 +1036,23 @@ export function makeDogfight(s, J, fly) {
           B.gone=true;
           H.root.visible=false;
           const p=BT[2].p;
-          for(let i=0;i<6;i++) FX.boom(p.clone().add(V(rand(-6,6),rand(-7,6),rand(-4,4))),rand(3,4.6));
+          // Scale the fireball to the last flight distance. Reuse the
+          // pooled particle system and send a broad shock front past it.
+          const size=B.radius/74;
+          blast.ignite(p,size); blast.update(dt);
+          for(let i=0;i<8;i++){
+            const a=TAU*i/8;
+            tmp.set(Math.cos(a)*10,Math.sin(a)*8,rand(-4,4)).multiplyScalar(size).add(p);
+            FX.boom(tmp,rand(4.3,5.6)*size);
+          }
+          for(let i=0;i<72;i++){
+            const a=TAU*i/72;
+            dir.set(Math.sin(a)*55,Math.cos(a)*26,-18).multiplyScalar(size);
+            FX.emit(p,{n:1,dir,speed:1,life:1.13,size:3.5*size,drag:.62,grow:.21,color:0xffc882});
+          }
           debris.spark(p,64);
-          FX.emit(p,{n:54,color:[0xffe08a,0xff8a1f,0xfff3c8],speed:42,life:1.6,size:1,g:9,grow:0});
-          FX.emit(p,{n:1,color:0xffffff,speed:0,life:.45,size:56,grow:1.5});
+          FX.emit(p,{n:83,color:[0xffe08a,0xff8a1f,0xfff3c8],speed:54*size,life:1.6,size:1.6*size,g:9,grow:0});
+          FX.emit(p,{n:1,color:0xffcc7a,speed:0,life:.27,size:70*size,grow:.88});
           sfx.blast(1.5); sfx.cannon(); shake(.52); hitstop(.1);
           say2('All clear'); yell('CLEAR SKIES','#3dff8b'); sfx.fanfare();
         }
@@ -889,7 +1061,7 @@ export function makeDogfight(s, J, fly) {
       // A pass has a repeating attack clock, but the interceptor must
       // keep flying across volleys, recovery rolls and the last turbine hit.
       if (!B.two) {
-        flyPass(dt);
+        flyPass.step(dt);
         H.railPower=damp(H.railPower,B.act==='crossfire' && !B.fired ? 1 : 0,6,dt);
         H.volley=damp(H.volley,0,9,dt);
       }
@@ -922,9 +1094,9 @@ export function makeDogfight(s, J, fly) {
       if (!B.two) {
         if(B.act==='crossfire') return crossfire(dt);
         // Each pass banks and releases a new fan of homing ordnance.
-        salvo(B.pass==='hook' ? 4 : BT[0].hp && BT[1].hp ? 3 : 5);
-        if (t>(B.pass==='hook'?1.76:2.5) && !B.fired) { B.fired=true; gust(); }
-        if (t>(B.pass==='hook'?4.82:5.7)) {
+        if (t<volleyEnd) salvo(B.pass==='hook' ? 4 : BT[0].hp && BT[1].hp ? 3 : 5);
+        if (t>windStart && !B.fired) { B.fired=true; gust(); }
+        if (t>railStart) {
           B.seq++;
           if(rails.some(g=>g.hp>0)){
             setAction('crossfire');
@@ -947,14 +1119,13 @@ export function makeDogfight(s, J, fly) {
       B.heading=damp(B.heading,B.to,4.1,dt);
       B.a=damp(B.a,B.heading,2.65,dt);
       H.lean=damp(H.lean,(B.heading-B.a)*.8,6,dt);
-      // Continuous hover and surge across action boundaries.
-      B.radius=damp(B.radius,65+3.2*Math.sin(H.clock*1.56)-H.strike*7+H.windup*2,3.5,dt);
+      flyMech(dt,t);
       B.y=damp(B.y,1.8*Math.sin(H.clock*1.43)+H.windup*3-H.strike*4,4.1,dt);
       if (B.act==='open') {
         if (t<B.window) return;
         B.to=(B.seq%2?1:-1)*.28;
         B.bonus=0;
-        const action=['punch','gust','beam','salvo','punch','beam'][B.seq++%6];
+        const action=cycle[B.seq++%cycle.length];
         setAction(action); B.leaked=false;
         if (action==='gust') { gust(); return; }
         if (action==='punch') {
@@ -975,7 +1146,9 @@ export function makeDogfight(s, J, fly) {
       }
       if (B.act==='salvo') {
         salvo(6);
-        if (t>4.65 || (B.n===6 && !MS.some(r=>r.on))) opening(3.1,!B.leaked && !MS.some(r=>r.on));
+        // Reopen while the final pair is inbound, so a last-second
+        // reflection can finish the reactor.
+        if (t>3.48 || (B.n===6 && !MS.some(r=>r.on))) opening(3.1,!B.leaked && !MS.some(r=>r.on));
         return;
       }
       const punch=B.act==='punch', duration=punch?2.42:2.95;
@@ -1044,29 +1217,30 @@ export function makeDogfight(s, J, fly) {
       if (big) {
         bank(dt,changing || B.die || roll ? 0 : kx);
         think(dt);
-        // The beam stays attached and burns out even during a recovery
-        // roll, when the boss attack clock pauses.
-        if(H.beam.visible && (beamAge+=dt)>=.62) H.beam.visible=false;
-        if (H.beam.visible) {
-          const q=BT[2].p,w=1.39*(1-ease.soft(beamAge/.62));
-          H.beam.pulse(beamAge,w,q.distanceTo(jet));
-          if(Math.random()<dt*48) FX.emit(q,{n:4,color:0xffdc6b,speed:13,size:.68,life:.27});
-          H.beam.position.copy(q).add(jet).multiplyScalar(.5);
-          H.beam.lookAt(jet);
-        }
         // Track the flight path, leaving the entire screen for targeting.
         const arc=changing ? Math.sin(Math.PI*B.form) ** 2 : 0;
         // Keep a broad firing sector in phase one. Give the pilot room
         // to lead the pass, tracking tightly only when the mech deploys.
         const follow=B.two?1:ease.soft(clamp(B.form*2,0,1));
-        const margin=clamp((innerWidth/innerHeight-1.15)*.72,0,.69);
-        const pan=lerp(.06-margin,1,follow);
-        vy=damp(vy,B.a*pan-J.position.x/B.radius,changing?5:3.75,dt);
-        vp=damp(vp,.066+B.y/B.radius*lerp(.08,.71,follow),4,dt);
+        vy=damp(vy,lerp(interceptorLead(),B.a,follow)-J.position.x/B.radius,changing?5:3.75,dt);
+        vp=damp(vp,.066+B.y/B.radius*lerp(-1.12,.71,follow),4,dt);
         view();
         C.pos.x+=J.position.x; C.look.x+=J.position.x;
         C.pos.y+=H.form*.68;
         C.look.y+=H.form*.42;
+        // Aim down the gunner's sight with a slight downward offset so
+        // the trailing column remains visible behind the impact flare.
+        if(H.beam.visible && (beamAge+=dt)>=.68) H.beam.visible=false;
+        if(H.beam.visible){
+          const q=BT[2].p;
+          beamEnd.lerpVectors(C.pos,C.look,.72);
+          beamEnd.y-=1.05;
+          const w=2.35*(1-ease.soft(clamp((beamAge-.14)/.54,0,1)));
+          H.beam.pulse(beamAge,w,q.distanceTo(beamEnd));
+          H.beam.position.lerpVectors(q,beamEnd,.5);
+          H.beam.lookAt(beamEnd);
+          if(Math.random()<dt*45) FX.emit(beamEnd,{n:3,color:0xffdc6b,speed:17,size:.4,life:.24});
+        }
         // The airframe completes a full turn, the gunner horizon only rocks.
         C.roll=.2*B.bank+.082*Math.sin(fly.roll-B.bank);
         if (changing) {
@@ -1149,7 +1323,7 @@ export function makeDogfight(s, J, fly) {
       if (!big && !over && !live().length) next(); if (over && (over -= dt) <= 0) { done({ k, rolls, cut, win: big }); return; }
       if (big) {
         const charging=B.act==='punch' || B.act==='beam' || B.act==='crossfire';
-        const duration=B.act==='crossfire'?fireAt:B.act==='punch'?2.42:2.95;
+        const duration=B.act==='crossfire'?railFire:B.act==='punch'?2.42:2.95;
         const left=charging ? duration-B.t : 0;
         const danger=charging && left>0 && left<=.67;
         const progress=charging ? B.t/duration
@@ -1230,21 +1404,33 @@ export function makeDogfight(s, J, fly) {
   async function arrive() { // out of the clouds, straight up in front of the nose
     C.fn = null; fly.roll = 0; T.yaw = 0; T.pitch = .1; T.spin = 6; T.flash = 0; cine(true); music('headwinds'); sfx.alarm(); B.a = 0; B.y = -78; H.root.visible = true; shot([-7, 4.5, -22], [0, 2, 10], 58); const cm = camTo([5, 5.5, -25], [0, 7, 34], 62, 3.6, ease.soft); sfx.mech(); const up = tween(3.6, k => { B.y = lerp(-78, 0, k); if (k < .8) { shake(.05); FX.emit(V(rand(-14, 14), rand(-14, -9), B.radius + rand(-6, 6)), { n: 2, color: 0xffffff, speed: 5, up: 8, life: 1.6, size: 6, grow: 1.8, glow: false, alpha: .5 }); } }, ease.out);
     await say('pilot', 'Sir, we\'re facing some serious headwinds!', { shout: true }); await Promise.all([up, cm]); sfx.blast(1.2); await reveal(asChar(H.root, 3.9, 0), 'HEADWINDS', 'Adverse market conditions', '#ff4656', { dist: 41, side: -.48, up: 7, ty: 2 });
-    sfx.mech(); shot([-49, 26, 47], [0, 7, 90], 46); camTo([-37, 21, 46], [0, 7, 90], 42, 3, ease.soft); await say('headwinds', 'YOUR PORTFOLIO IS ABOUT TO CRASH.', { shout: true }); shot([2.9, 2.55, 6.6], [0, 1.95, 2.3], 38); T.z.setFace('smug'); await say('zek', 'Good thing I bought puts.', { char: T.z }); T.spin = 30; sfx.spin(); vy = 0; vp = .1;
+    sfx.mech(); shot([-49, 26, 47], [0, 7, 90], 46); camTo([-37, 21, 46], [0, 7, 90], 42, 3, ease.soft); await say('headwinds', 'YOUR PORTFOLIO IS ABOUT TO CRASH.', { shout: true }); shot([2.9, 2.55, 6.6], [0, 1.95, 2.3], 38); flyPass.prepare(); T.z.setFace('smug'); await say('zek', 'Good thing I bought puts.', { char: T.z }); T.spin = 30; sfx.spin(); vy = 0; vp = .1;
   }
   const tidy = () => { C.fn = null; fly.roll = 0; T.spin = 8; T.flash = 0; E.forEach(e => { e.st = 'off'; e.o.visible = false; }); [...RK, ...missiles].forEach(drop); CH.forEach(c => { c.visible = c.userData.man.visible = false; }); TR.forEach(q => { q.k = 1; q.o.visible = false; }); };
+  function interceptorLead(){
+    const margin=clamp((innerWidth/innerHeight-1.15)*.72,0,.69);
+    return clamp(-B.a*(1.55+margin*3.65),-.35,.35);
+  }
+  function frameInterceptor(){
+    vy=interceptorLead();
+    vp=.066-1.12*B.y/B.radius;
+  }
   async function run(bossOnly=false) {
     let r={ k:0 };
     if (bossOnly) {
+      flyPass.prepare();
       T.lift(1); T.open(1); H.root.visible=true;
-      music('headwinds'); shot([0,3.35,-3],[0,5.3,17],54);
+      music('headwinds'); frameInterceptor(); view();
     } else {
       await ambush();
       await camTo([0,3.35,-3],[0,5.3,17],54,.8,ease.soft);
       r=await play(false);
       tidy();
       await arrive();
-      await camTo([0,3.35,-3],[0,5.3,17],54,.8,ease.soft);
+      frameInterceptor();
+      fwd.set(Math.sin(vy)*Math.cos(vp),Math.sin(vp),Math.cos(vy)*Math.cos(vp));
+      const seat=V(-Math.sin(vy)*4.9,3.35,1.62*J.scale.z-Math.cos(vy)*4.9);
+      await camTo(seat,seat.clone().addScaledVector(fwd,20),54,.8,ease.soft);
     }
     const r2=await play(true);
     tidy();

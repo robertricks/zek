@@ -105,6 +105,27 @@ function laser(){
   const light=(color,opacity=1)=>new THREE.MeshBasicMaterial({
     color,transparent:true,opacity,blending:THREE.AdditiveBlending,depthWrite:false
   });
+  // A soft impact disc closes the cylinder when looking straight down
+  // its axis. The flare drops away with the shot, without a screen flash.
+  const corona=tex(256,256,c=>{
+    const falloff=c.createRadialGradient(128,128,2,128,128,127);
+    falloff.addColorStop(0,'#ffffff');
+    falloff.addColorStop(.17,'#fffadb');
+    falloff.addColorStop(.31,'#ffb649d0');
+    falloff.addColorStop(.58,'#ff490d52');
+    falloff.addColorStop(1,'#ff311100');
+    c.fillStyle=falloff; c.fillRect(0,0,256,256);
+    c.translate(128,128);
+    for(let i=0;i<16;i++){
+      c.rotate(TAU/16);
+      c.beginPath(); c.moveTo(-5,0); c.lineTo(0,i%4?68:126); c.lineTo(5,0);
+      c.fillStyle=i%4?'#ffd26c90':'#fff6d8f0'; c.fill();
+    }
+  });
+  const flare=new THREE.Sprite(new THREE.SpriteMaterial({map:corona,transparent:true,
+    depthWrite:false,blending:THREE.AdditiveBlending}));
+  flare.position.z=.5;
+  group.add(flare);
   const center=M(tube,light(0xffe7ad),0,0,0,group);
   center.scale.set(.39,.39,1);
   const sheath=M(tube,new THREE.ShaderMaterial({
@@ -132,7 +153,9 @@ function laser(){
   const rings=Array.from({length:3},()=>M(shock,flash,0,0,0,group));
   group.pulse=(age,width,length)=>{
     sheath.material.uniforms.age.value=age;
-    const haloWidth=1.54+.11*Math.sin(age*85);
+    const haloWidth=1.56+.14*Math.sin(age*85);
+    flare.scale.set(5.3+.44*Math.sin(age*50),4.2,1);
+    flare.material.rotation=age*1.8;
     halo.scale.set(haloWidth,haloWidth,1);
     group.scale.set(width,width,length);
     for(let i=0;i<rings.length;i++){
@@ -575,7 +598,8 @@ export function makeHeadwinds(scene) {
     fuse(shroud);
     face(ok,0,0,1.4,1.21,.18,graphite,36);
     ring(ok,1.15,.088,gold,1.54);
-    ring(ok,.99,.04,plasma,1.57);
+    const intake=plasma.clone();
+    ring(ok,.99,.064,intake,1.57);
     // Segmented intake lip and rotating spinner.
     for(let j=0;j<16;j++){
       const phi=j*TAU/16;
@@ -588,7 +612,7 @@ export function makeHeadwinds(scene) {
       blade.rotation.set(.18,.3,-a,'ZXY');
     }
     face(fan,0,0,.08,.35,.3,red);
-    face(fan,0,0,.25,.21,.06,plasma);
+    face(fan,0,0,.25,.21,.06,intake);
     ring(fan,.3,.037,steel,.25);
     for(let j=0;j<3;j++) {
       const phi=j*TAU/3;
@@ -763,7 +787,7 @@ export function makeHeadwinds(scene) {
     fuse(greave); fuse(boot,[toe]); fuse(shin,[boot,knee,greave,calf]); fuse(thigh,[shin,tasset]);
     elbow.scale.set(1.16,1.02,1.15);
     hand.scale.setScalar(1.23);
-    return {s,wing,rail,gun,coil,pod,ok,bad,fan,impeller,exhaust,arm,elbow,piston,hand,thigh,shin,boot,jet,
+    return {s,wing,rail,gun,coil,pod,ok,bad,fan,intake,impeller,exhaust,arm,elbow,piston,hand,thigh,shin,boot,jet,
       shoulder,trim,pauldron,lip,shroud,backup,knuckle,driver,fingers,kick:0,loss:0};
 
   });
@@ -784,7 +808,7 @@ export function makeHeadwinds(scene) {
   }
   const rollPivot=V(), down=V(0,-1,0), destination=V(), aimArm=new THREE.Quaternion();
   const rig={
-    target:V(0,.4,4), windup:0, coil:0,
+    target:V(0,.4,4), windup:0, coil:0, thrust:0,
     scar:armorWear(root,scene), plates, buckle,
     root, beam, spine, yaw:0, pitch:.2, railPower:0, volley:0, wind:0, eng:sides, form:0, open:0, charge:0, hurt:0, lean:0, clock:0, strike:0, hand:0,
     loss:0, kick:0, death:0, flinch:0, sway:0, impulse:0,
@@ -844,7 +868,7 @@ export function makeHeadwinds(scene) {
       const twist=firingSide*(.67*coil-.39*lunge);
       const attack=Math.max(lunge,this.windup);
       body.rotation.set(this.pitch*(1-unfold)+.045*Math.cos(t)*unfold+lift*(.085+.14*drive-.15*strain)
-        -.21*coil+.15*lunge-.27*stagger-.045*this.kick-.16*this.death,
+        +.14*this.thrust-.21*coil+.15*lunge-.27*stagger-.045*this.kick-.16*this.death,
         .09*Math.sin(t)*unfold+this.sway+twist+this.yaw*(1-unfold),
         this.lean+.1*firingSide*coil+.055*idle*lift+.31*this.sway,'YXZ');
       body.position.y=.29*idle-.48*lock+lift*(strain*.63-.47*lunge-.42*stagger);
@@ -920,7 +944,7 @@ export function makeHeadwinds(scene) {
         const brace=this.railPower;
         if(a.wing.parent===body){
           a.wing.rotation.set(.02+.72*split,s*.06*spread,
-            s*(.018+.76*spread-.42*drive*lift+.025*swing),'ZYX');
+            s*(.018+.76*spread-.42*drive*lift+.18*drive*(1-split)+.025*swing),'ZYX');
           a.wing.scale.x=1-.24*spread;
         }
         if(a.rail.parent===body) {
@@ -935,9 +959,13 @@ export function makeHeadwinds(scene) {
         a.pod.position.set(s*(3.1+.46*spread),2.61+1.69*spread+.16*lift*swing,
           1.67-1.79*spread-.19*a.kick+.5*drive);
         a.pod.rotation.y=s*.43*spread*(1-this.wind);
-        a.fan.rotation.z+=dt*(4.3+this.wind*13)*(1-a.loss*.81);
+        a.fan.rotation.z+=s*dt*(4.3+drive*26)*(1-a.loss*.65);
+        a.intake.emissive.setRGB(1-drive,.16+.61*drive,.018+.98*drive);
+        a.intake.emissiveIntensity=2.4+drive*6;
+        a.fan.position.z=1.55+drive*.33;
+        a.fan.scale.setScalar(1+.13*drive);
         a.fan.rotation.y=a.loss*.19*Math.sin(t*19);
-        a.backup.emissiveIntensity=4*split;
+        a.backup.emissiveIntensity=(4+drive*6)*split;
         a.backup.color.setRGB(.01,.04+.55*split,.08+.92*split);
         a.impeller.rotation.z+=dt*(2+this.wind*21)*s*split; a.exhaust.visible=a.ok.visible;
         a.exhaust.scale.y=.96+.13*Math.sin(t*41);
@@ -967,7 +995,12 @@ export function makeHeadwinds(scene) {
         a.thigh.rotation.set(lerp(1.57,-.27+.24*s+.17*swing+.2*drive,unfold),s*.13*unfold,s*(.32+.17*strain)*unfold,'ZXY');
         a.shin.rotation.x=(.59-.21*s-.17*swing+.23*stagger+.39*coil)*unfold;
         a.boot.rotation.x=(-.32+.13*swing)*unfold;
-        a.jet.scale.y=(1+.23*Math.sin(37*t+s)+lock*.68+drive*.84+strain*.61+.72*coil)*Math.max(0,1-this.death);
+        a.jet.rotation.x=Math.PI+this.thrust*.85;
+        a.jet.scale.y=(1+.62*Math.abs(this.thrust)+.23*Math.sin(37*t+s)+lock*.68+drive*.84+strain*.61+.72*coil)*Math.max(0,1-this.death);
+        // Anchor the base of each cone to the boot as thrust vectors.
+        const plume=1.43*a.jet.scale.y;
+        a.jet.position.y=-.29+plume*Math.cos(a.jet.rotation.x);
+        a.jet.position.z=plume*Math.sin(a.jet.rotation.x);
       }
     }
   };

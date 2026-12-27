@@ -39,7 +39,8 @@ async function test() {
       // Check world-space paths separately from camera following and shake.
       let previous;
       const maneuvers=new Set();
-      let nearest=Infinity, farthest=0;
+      let nearest=Infinity, farthest=0, distant=0;
+      const holds={volley:0,wind:0};
       const peak = {}, bounds = {left:1,right:0,top:1,bottom:0};
       function sample(frame) {
         const pose = {
@@ -54,13 +55,20 @@ async function test() {
         }
         previous=pose;
       }
-      for (let i=0;i<1560;i++) {
+      for (let i=0;i<1800;i++) {
         G.keys.clear();
         if (i<560 && b.gust) G.keys.add(b.gust.side>0?'KeyA':'KeyD');
         step(1/60);
+        if(previous && holds[b.maneuver]!==undefined && b.t>.16 && b.t<6.13){
+          const x=b.radius*Math.sin(b.a), z=b.radius*Math.cos(b.a);
+          const [px,py,pz]=previous.boss;
+          if(Math.hypot(px-x, py-b.y, pz-z)>.002) throw Error('Jet drift during '+b.maneuver);
+          holds[b.maneuver]++;
+        }
         sample(i);
         maneuvers.add(b.maneuver);
         const depth=b.radius*Math.cos(b.a);
+        if(depth>130) distant++;
         nearest=Math.min(nearest,depth);
         farthest=Math.max(farthest,depth);
         if(i<540) {
@@ -92,14 +100,16 @@ async function test() {
         }
         if (i%60===0) await new Promise(r=>setTimeout(r,0));
       }
-      return {peak,bounds,passes:b.seq,maneuvers:[...maneuvers],nearest,farthest};
+      return {peak,bounds,passes:b.seq,maneuvers:[...maneuvers],nearest,farthest,holds,distant};
     });
     console.log(motion);
     assert.ok(motion.passes>=4);
     for (const move of ['skim','knife-edge','pull-up','charge','break','dive','roll','rake','climb','hook','slash']) {
       assert.ok(motion.maneuvers.includes(move), 'Missing maneuver '+move);
     }
-    assert.ok(motion.nearest<65 && motion.farthest>92, 'No depth change between the rush and retreat');
+    assert.ok(motion.nearest>100 && motion.farthest-motion.nearest>32, 'Jet must break off at range');
+    assert.ok(motion.distant>1800*.6,'Jet spends too long close to the gunner');
+    assert.ok(motion.holds.volley>120 && motion.holds.wind>200,'Missing stationary attacks');
     const {left,right,top,bottom}=motion.bounds;
     assert.ok(left<.28 && right>.72 && top<.36 && bottom>.54,'Interceptor stays too central');
     assert.ok(left>.08 && right<.92 && top>.14 && bottom<.8,'Pass leaves the firing sector');
@@ -130,6 +140,7 @@ async function test() {
       // Measure submitted work across shadow, scene and post passes.
       // Wall-clock timing depends on the GPU and other open windows.
       const info=renderer.info, reset=info.autoReset, samples=[];
+      let closest=Infinity, retreat=0;
       info.autoReset=false;
       let returned = false, lastForm = 0, transformStart, phaseTwo;
       for (let frame=0; frame<3600 && G.mgDone; frame++) {
@@ -138,7 +149,11 @@ async function test() {
         lastForm = b.form;
         events.add(b.act);
         if (b.act==='transform') transformStart ??= G.time-startTime;
-        if (b.two) phaseTwo ??= G.time-startTime;
+        if (b.two) {
+          phaseTwo ??= G.time-startTime;
+          if (b.act==='salvo') retreat=Math.max(retreat,b.radius);
+          if (b.act==='punch') closest=Math.min(closest,b.radius);
+        }
         if (RK.some(r => r.returning)) returned = true;
         if (!returned && b.flight>5.7) throw Error('Opening salvo could not be reflected');
         G.keys.clear();
@@ -212,7 +227,7 @@ async function test() {
       if(armor.some(p=>!p.userData.free)) throw Error('Armor remained attached to the destroyed rig');
       info.autoReset=reset;
       const meanCalls=samples.reduce((sum,n)=>sum+n,0)/samples.length;
-      return { events:[...events], transformStart, phaseTwo, meanCalls, returned, finished:!G.mgDone, transformed:b.form===1, plates:b.broken, gone:b.gone };
+      return { events:[...events], transformStart, phaseTwo, meanCalls, closest, retreat, returned, finished:!G.mgDone, transformed:b.form===1, plates:b.broken, gone:b.gone };
     });
     console.log(result);
     for (const key of ['patrol','bank','track','crossfire','disarm','dodge','transform','dent','shear','shin','perfect','left coil','right coil','punch','follow-up','counter','beam','salvo','stripped','down']) {
@@ -224,9 +239,43 @@ async function test() {
     assert.ok(result.gone);
     assert.ok(result.returned && result.transformed && result.finished);
     assert.ok(result.meanCalls>0 && result.meanCalls<450, 'Excessive draw calls during mech fire');
+    assert.ok(result.retreat>110 && result.closest<70, 'Missing mech retreat or lunge');
     assert.ok(result.transformStart<12, 'Turbine phase took too long');
     assert.ok(result.phaseTwo-result.transformStart<2.9, 'Airframe separation took too long');
     await page.waitForFunction(() => window.__G.stats.jet?.includes('Headwinds'));
+    // Aggressive pace check. Keep firing through core windows, bank,
+    // parry the first punch and interrupt the beam without editing HP.
+    await start();
+    const pace=await page.evaluate(async()=>{
+      const {G,step,toScreen}=await import('./core.js');
+      const {battle:b,E}=G.scene.userData.dog;
+      let begin;
+      const attacks=new Set();
+      for(let i=0;i<3600 && !b.die;i++){
+        const target=E.find(q=>q.st==='fly');
+        G.mouse.down=!!target && (!b.two || b.act==='open' || b.act==='beam');
+        G.keys.clear();
+        if(b.gust) G.keys.add(b.gust.side>0?'KeyA':'KeyD');
+        if(b.locked) G.keys.add(b.lockLane>=0?'KeyD':'KeyA');
+        if(b.act==='punch' && b.t>2) G.keys.add('ShiftLeft');
+        if(target){
+          const p=toScreen(target.p);
+          G.mouse.nx=2*p.x/innerWidth-1;
+          G.mouse.ny=1-2*p.y/innerHeight;
+        }
+        if(b.two){
+          begin??=G.time;
+          attacks.add(b.act);
+        }
+        step(1/60);
+        if(i%30===0) await new Promise(r=>setTimeout(r,0));
+        else await Promise.resolve();
+      }
+      return {seconds:G.time-begin,attacks:[...attacks],defeated:!!b.die};
+    });
+    console.log(pace);
+    assert.ok(pace.defeated && pace.attacks.includes('salvo'));
+    assert.ok(pace.seconds>19 && pace.seconds<24,'Mech pace drifted from 21s target');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
