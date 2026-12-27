@@ -98,13 +98,99 @@ export async function dartsScene() {
 }
 
 // ---------- the jet ----------
+// A portable stairway remains on the apron when the jet lifts away.
+async function boardJet(s, j, z) {
+  const stairs = grp(0,0,0,s);
+  stairs.position.copy(j.localToWorld(V(0,-2.12,4.98)));
+  stairs.rotation.y = j.rotation.y;
+  const point = (x,y,z=0) => stairs.localToWorld(V(x,y,z));
+  const metal = mat(0x6e7b87,{metalness:.55,roughness:.38}), tread = mat(0x253138);
+  const edge = glow(0xffce72,1.25), steps = 8, rise = 1.36 / steps, run = .32;
+  const x = i => -1.44 + (i-steps)*run;
+  for (let i=1;i<=steps;i++) {
+    const width = i === steps ? .79 : run;
+    box(width,.092,1.24,metal,x(i)+width/2-.16,i*rise-.061,0,stairs);
+    box(width,.03,1.2,tread,x(i)+width/2-.16,i*rise-.015,0,stairs);
+    box(.026,.025,1.16,edge,x(i)-.157,i*rise-.016,0,stairs);
+  }
+  for (const side of [-1,1]) {
+    const lateral = side*.618;
+    for (const i of [1,4,7]) {
+      cyl(.022,.022,.78,metal,x(i),rise*i+.36,lateral,stairs,10);
+      cyl(.038,.038,rise*i,metal,x(i),rise*i/2,lateral,stairs,10);
+    }
+    K.tube([[x(1),.92,lateral],[x(4),1.43,lateral],[x(7),1.94,lateral]],.031,metal,stairs);
+    K.tube([[x(1),.06,lateral],[x(4),.57,lateral],[x(7),1.08,lateral]],.054,metal,stairs);
+  }
+  K.fuse(stairs);
+  const start = stairs.worldToLocal(z.root.getWorldPosition(V()));
+  stairs.attach(z.root);
+  z.setFace('happy'); z.pose('stand');
+  shot(point(-7.35,2.15,5.8),point(-2.6,1.36),51);
+  camTo(point(-4.6,2.25,4.3),point(-1.95,1.73),46,2.6,ease.soft);
+  sfx.clamp();
+  tween(.98,j.openDoor,ease.soft);
+  const bearing = Math.atan2(x(0)-start.x,-start.z);
+  z.walk = 1.8;
+  await tween(1.28,k => {
+    z.root.position.lerpVectors(start,V(x(0),-.028,0),k);
+    z.root.rotation.y = lerp(bearing,Math.PI/2,ease.soft(clamp((k-.66)*3,0,1)));
+    z.root.position.y = lerp(.132,-.028,ease.soft(clamp((k-.25)*6,0,1)));
+  },ease.lin);
+  z.walk = 0; z.body.position.y = 0;
+  // Alternate planted ankles. Solve the two equal leg links in the sagittal plane.
+  const feet = [0,0], height = i => Math.min(i,steps)*rise;
+  for (let i=1;i<=steps+3;i++) {
+    const swing = i%2, from = feet[swing];
+    await tween(.23,k => {
+      const phase = i-1+k, duck = ease.soft(clamp((phase-6.6)/1.8,0,1));
+      const ankles = feet.map((n,leg) => {
+        const moving = leg === swing;
+        const u = moving ? ease.soft(k) : 0;
+        const h = moving ? ease.soft(Math.min(1,k*2)) : 0;
+        return [lerp(x(n),x(i),u)-.066, lerp(height(n),height(i),h)+.042+(moving ? .095*Math.sin(k*Math.PI) : 0)];
+      });
+      const hipX = (ankles[0][0]+ankles[1][0])/2;
+      const hipY = Math.min(...ankles.map(([a,b]) => b+Math.sqrt(.378**2-(a-hipX)**2)))-.123*duck;
+      z.root.position.set(hipX,hipY-z.hipY,0);
+      z.torso.rotation.x = .15+.54*duck;
+      z.headX = .42*duck;
+      for (const [leg,key] of ['L','R'].entries()) {
+        const dx = ankles[leg][0]-hipX, dy = hipY-ankles[leg][1];
+        const bend = Math.acos(clamp(Math.hypot(dx,dy)/.38,0,1)), tilt = Math.atan2(dx,dy);
+        z.joints['l'+key].rotation.x = -tilt-bend;
+        z.joints['k'+key].rotation.x = 2*bend;
+        z['foot'+key].rotation.x = tilt-bend;
+        z.joints['a'+key].rotation.x = -.64 + (leg ? 1 : -1)*.41*Math.cos(phase*Math.PI);
+      }
+    },ease.lin);
+    feet[swing] = i;
+    if (i%2 === 0) sfx.tick();
+    if (i === 4) camTo(point(-4.95,2.55,1.8),point(-.95,2.16),42,1.68,ease.soft);
+  }
+  // The plug slides across outside the cabin. Keep the passenger behind it until latched.
+  const inside = z.root.position.x;
+  await tween(.72,k => {
+    z.root.position.x = lerp(inside,-.51,k);
+    z.joints.lL.rotation.x = z.joints.lR.rotation.x = -.84;
+    z.joints.kL.rotation.x = z.joints.kR.rotation.x = 1.68;
+    z.footL.rotation.x = z.footR.rotation.x = -.84;
+    j.openDoor(1-k);
+  },ease.soft);
+  z.root.visible = false;
+  sfx.thunk();
+  await wait(.25);
+}
+
 export async function jetScene() {
   let s = newScene({ bg: 0x0a0d1e, fog: [0x0a0d1e, 40, 150], amb: .45, env: .35, sun: 1, sunPos: [-8, 14, 12], sunColor: 0xa8bcff, area: 18, near: .2 }); stars(s, 900, 300); setBloom(.5, .9); const rd = plane(90, 26, mat(0x24262c, { roughness: .6 }), 0, 0, 6, s); rd.rotation.x = -Math.PI / 2; for (let i = 0; i < 16; i++) { const l = plane(2.4, .16, mat(0xe8d070), -38 + i * 5, .015, 7, s); l.rotation.x = -Math.PI / 2; } box(90, .16, 4, mat(0x5a5e66), 0, .08, -5.4, s); const W1 = winTex(.3);
   const br = mat(0x5a2e24, { roughness: 1 }); box(11, 5, 5, br, -3, 2.5, -9.8, s); const n = sign('TON 80 TAVERN', { w: 6, h: 1.1, fg: '#ffb03a', size: 170, em: 2.4 }); n.position.set(-3, 3.9, -7.25); s.add(n); box(1.5, 2.6, .1, glow(0xffb870, .8), -3, 1.4, -7.27, s); for (const x of [-6, 0]) box(2.2, 1.5, .1, glow(0xffcf8a, 1), x, 1.9, -7.27, s); for (let i = 0; i < 9; i++) { const h = rand(7, 22), b = box(8, h, 8, new THREE.MeshStandardMaterial({ map: W1, emissiveMap: W1, emissive: 0xffffff, emissiveIntensity: .7 }), -40 + i * 10, h / 2, -20 - (i % 2) * 6, s); } for (const x of [-9, 5, 14]) { cyl(.08, .1, 4.4, mat(0x2a2d33), x, 2.2, -4, s, 8); sph(.24, glow(0xffdfae, 4), x, 4.5, -4, s); lamp(s, 0xffd09a, 24, x, 4.3, -3.6, 13); }
-  const z = K.makeZek('jiggly'); z.root.position.set(-1.6, .16, -5); s.add(z.root); const ph = K.phoneProp(); z.hold(ph); const j = K.makeJet({ env: 'night', shine: .9, lit: 1.1 }); j.position.set(5.5, 60, 4.5); j.rotation.y = -Math.PI / 2 - .25; s.add(j); turret(j).lift(0); let down = 0; /* only the closed hatch: the gun is a surprise for later */ onUpdate(dt => { z.update(dt); j.update(dt); if (down) for (let i = 0; i < 4; i++) { const a = rand(TAU); FX.emit(V(j.position.x + Math.cos(a) * 3, .3, j.position.z + Math.sin(a) * 3), { n: 1, color: 0x9a9080, speed: .5, life: 1.2, size: 1.1, grow: 2.5, glow: false, alpha: .35 * down, dir: V(Math.cos(a) * 9, .6, Math.sin(a) * 9), drag: 1.5 }); } });
+  const z = K.makeZek('jiggly'); z.root.position.set(-1.6, .16, -5); s.add(z.root); const ph = K.phoneProp(); z.hold(ph); const j = K.makeJet({ env: 'night', shine: .9, lit: 1.1, boarding: true }); j.position.set(5.5, 60, 4.5); j.rotation.y = -Math.PI / 2 - .25; s.add(j); turret(j).lift(0); let down = 0; /* only the closed hatch: the gun is a surprise for later */ onUpdate(dt => { z.update(dt); j.update(dt); if (down) for (let i = 0; i < 4; i++) { const a = rand(TAU); FX.emit(V(j.position.x + Math.cos(a) * 3, .3, j.position.z + Math.sin(a) * 3), { n: 1, color: 0x9a9080, speed: .5, life: 1.2, size: 1.1, grow: 2.5, glow: false, alpha: .35 * down, dir: V(Math.cos(a) * 9, .6, Math.sin(a) * 9), drag: 1.5 }); } });
   music('exec'); cine(true); shot([-3.2, 1.3, -1.6], [-1.6, 1.4, -5], 42); fade(0, .5); z.pose('phone'); sfx.ring(); await wait(1.4); z.setFace('smug'); await say('zek', "It's me. Send the jet.", { char: z }); await say('pilot', 'Already overhead, sir.'); sfx.hang(); ph.visible = false; z.pose('stand'); await wait(.4);
   sfx.jet(); down = .4; shake(.06); z.headX = -.35; z.setFace('w'); camTo([-7.5, 1.5, 0], [3, 6, 2], 56, 2.2, ease.soft); tween(3.4, k => { j.position.y = lerp(60, 2.12, k); down = .3 + k * .7; j.rotation.z = Math.sin(k * 9) * .06 * (1 - k); }, ease.out); await wait(1.7); sfx.jet(); shake(.12); await camTo([-6.4, 1.2, 1.5], [3.5, 2.4, 3.5], 52, 1.9); down = 0; z.headX = 0; await reveal(asChar(j, .3, 4.6), 'ZEK FORCE ONE', 'Right on time', '#178a48', { dist: 7.5, side: .75, up: .1 });
-  shot([-4, 2.4, 11], [2, 1.8, 2], 46); z.setFace('happy'); z.pose('jump'); sfx.dash(); const p = z.root.position.clone(); await tween(.9, k => { z.root.position.lerpVectors(p, V(1.8, 2.4, 4.5), k); z.root.position.y += Math.sin(k * Math.PI) * 2.4; z.root.rotation.y = k * TAU * 1.2; z.root.scale.setScalar(1 - Math.max(0, k - .75) * 3.6); }, ease.lin); z.root.visible = false; sfx.thunk(); sfx.jet(); down = 1; tween(3, k => { j.position.y = 2.12 + k * 34; j.position.x = 5.5 - k * 26; j.rotation.x = -k * .35; j.gear.visible = k < .3; }, ease.in); camTo([-4, 1.6, 12], [-6, 12, 3], 58, 2.4); await wait(1.9); await fade(1, .5, '#fff');
+  await boardJet(s,j,z);
+  shot([-4, 2.4, 11], [2, 1.8, 2], 46);
+  sfx.jet(); down = 1; tween(3, k => { j.position.y = 2.12 + k * 34; j.position.x = 5.5 - k * 26; j.rotation.x = -k * .35; j.gear.visible = k < .3; }, ease.in); camTo([-4, 1.6, 12], [-6, 12, 3], 58, 2.4); await wait(1.9); await fade(1, .5, '#fff');
   // above the clouds
   clearUpdates(); s = newScene({ bg: skyTex('#2a63c0', '#9fd0f5', '#ffe3c0'), fog: [0xd8e8f5, 80, 420], amb: .85, env: .5, sun: 3, sunPos: [20, 26, 16], sunColor: 0xfff0d8, area: 14 }); setBloom(.25, 1); const J = K.makeJet(); J.gear.visible = false; s.add(J); const fly = { roll: 0 }, df = makeDogfight(s, J, fly); const ct = tex(256, 256, (c, W) => { for (let i = 0; i < 26; i++) { const x = rand(60, 196), y = rand(90, 166), r = rand(20, 56), g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(255,255,255,.4)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, W, W); } }), CL = []; for (let i = 0; i < 90; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: ct, transparent: true, depthWrite: false, opacity: .95 })); const k = rand(24, 64); m.scale.set(k, k * .55, 1); m.position.set(rand(-150, 150), rand(-34, -13), rand(-60, 330)); s.add(m); CL.push(m); }
   onUpdate((dt, t) => { J.update(dt); J.rotation.z = Math.sin(t * .7) * .12 + fly.roll; J.position.y = Math.sin(t * .9) * .5; for (const c of CL) { c.position.z -= 62 * dt; if (c.position.z < -80) c.position.z += 400; } for (const k of [-1, 1]) FX.emit(V(k * 1.72, .62 + J.position.y, -7.9), { n: 1, color: 0xbfe0ff, speed: .2, life: .3, size: .8, dir: V(0, 0, -20), alpha: .5 }); }); fade(0, .6); hint('Little Rock to Santa Clara'); shot([-13, 2, 14], [0, 0, 0], 44); await camTo([-8, 4.5, -13], [0, .4, 2], 46, 3.6, ease.soft); shot([5.6, .7, 9.4], [0, .4, 3.2], 42); await camTo([7.4, 1.7, 4.6], [0, .2, 2.4], 42, 2.2, ease.lin); hint(''); await df.run(); shot([5.6, .7, 9.4], [0, .4, 3.2], 42); camTo([7.4, 1.7, 4.6], [0, .2, 2.4], 42, 3, ease.lin); await say('pilot', 'AMD in two minutes, sir. They are all waiting for you.'); shot([8, 2.6, -13], [0, .4, -3], 44); await wait(.25); const hit = V(1.72, .7 + J.position.y, -5.6); FX.boom(hit, 1.1); sfx.hull(); sfx.blast(1.1, .3); shake(.4); let lit = 1; onUpdate(() => { if (lit) { FX.fire(V(1.72, .7 + J.position.y, -6.2), 1); FX.smoke(V(1.72, .8 + J.position.y, -7), 1.4); } }); sfx.alarm(); await wait(.8); await say('zek', 'What was that?'); await say('pilot', 'That was an engine, sir.'); await fade(1, .5, '#fff');

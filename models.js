@@ -149,7 +149,11 @@ function rig(o) {
   // Put a hand on a world-space point: c.reach.R = { p: Vector3, w: 0..1 }. Two-bone solve, elbows down and out.
   c.reach = { L: null, R: null }; const tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion(), tv = V(), te = V(), tp = V(), th = V();
   const solveArm = (s, g) => {
-    const a = c.joints['a' + s], e = c.joints['e' + s]; c.torso.updateWorldMatrix(true, false); c.torso.worldToLocal(tv.copy(g.p)).sub(a.position); const st = 1 + (clamp(tv.length() / (arm * 2.0), 1, 1.55) - 1) * g.w, la = arm * st, lb = arm * 1.02 * st; a.scale.setScalar(st); const d = clamp(tv.length(), .06, (la + lb) * .998), bend = Math.acos(clamp((d * d - la * la - lb * lb) / (2 * la * lb), -1, 1)); tv.normalize();
+    const a = c.joints['a' + s], e = c.joints['e' + s]; c.torso.updateWorldMatrix(true, false); c.torso.worldToLocal(tv.copy(g.p)).sub(a.position); // Lock the palm center to the handlebar. Other reaches target the knuckles.
+    const grip = g === c.hands[s], forearm = grip ? .98 : 1.02;
+    const reach = arm * (grip ? (1 + forearm) * .998 : 2);
+    const st = 1 + (clamp(tv.length() / reach, 1, 1.55) - 1) * g.w, la = arm * st, lb = arm * forearm * st;
+    a.scale.setScalar(st); const d = clamp(tv.length(), .06, (la + lb) * .998), bend = Math.acos(clamp((d * d - la * la - lb * lb) / (2 * la * lb), -1, 1)); tv.normalize();
     th.set(0, -la - lb * Math.cos(bend), lb * Math.sin(bend)).normalize(); tq.setFromUnitVectors(th, tv); te.set(0, -1, 0).applyQuaternion(tq); te.addScaledVector(tv, -te.dot(tv)); tp.set(s === 'L' ? .7 : -.7, -1, -.4); tp.addScaledVector(tv, -tp.dot(tv)); const ang = Math.atan2(tv.dot(te.clone().cross(tp)), te.dot(tp)); tq2.setFromAxisAngle(tv, ang); tq.premultiply(tq2); a.quaternion.slerp(tq, g.w); e.rotation.x = lerp(e.rotation.x, -bend, g.w);
   };
   c.hands = { L: { p: V(), w: 0, fresh: true }, R: { p: V(), w: 0, fresh: true } }; let shown = ''; c.expr = 'w';
@@ -163,10 +167,23 @@ function rig(o) {
     const tk = c.talking ? Math.sin(c.t * 13) * .07 : 0;
     J.aL.rotation.set(pose.aL[0] - w + tk, pose.aL[1], pose.aL[2]); J.aR.rotation.set(pose.aR[0] + w - tk, pose.aR[1], pose.aR[2]);
     J.eL.rotation.x = pose.eL; J.eR.rotation.x = pose.eR; J.lL.rotation.x = pose.lL + w; J.lR.rotation.x = pose.lR - w;
+    J.kL.rotation.x = pose.kL + Math.max(0, -w) * .9; J.kR.rotation.x = pose.kR + Math.max(0, w) * .9;
+    if (c.rides && c.poseName === 'ride') {
+      // Equal leg lengths. Flex both knees without sliding or pitching the feet.
+      const a = .12 + (c.compression || 0);
+      c.pelvis.position.y = hip - (thigh + shin) * (1 - Math.cos(a));
+      for (const s of ['L', 'R']) {
+        J['l' + s].rotation.x = -a;
+        J['k' + s].rotation.x = 2 * a;
+        c['foot' + s].rotation.x = -a;
+      }
+    } else if (c.rides) {
+      c.pelvis.position.y = hip;
+      c.footL.rotation.x = c.footR.rotation.x = 0;
+    }
+    c.torso.scale.y = 1 + Math.sin(c.t * 2.2) * .012; c.body.position.y = c.walk ? Math.abs(Math.cos(c.t * 10 * c.walk)) * .04 : 0;
     if (c.rides) { c.rides.updateWorldMatrix(true, false); tv.setFromMatrixPosition(c.rides.matrixWorld); c.root.updateWorldMatrix(true, false); th.setFromMatrixPosition(c.root.matrixWorld); const on = Math.hypot(tv.x - th.x, tv.z - th.z) < .12 && Math.abs(tv.y - th.y) < .4; for (const s of ['L', 'R']) { const q = c.hands[s], to = on && (c.poseName === 'ride' || (s === 'L' && /phone/i.test(c.poseName))) ? 1 : 0; q.w = dt > 0 && !q.fresh ? lerp(q.w, to, 1 - Math.exp(-14 * dt)) : to; q.fresh = false; if (q.w > .01) { c.rides.grips[s].getWorldPosition(q.p); solveArm(s, q); } else J['a' + s].scale.setScalar(1); } } // hands on the Segway
     for (const s of ['L', 'R']) if (c.reach[s] && c.reach[s].w > 0) solveArm(s, c.reach[s]); else if (c.rides) continue; else c.joints['a' + s].scale.setScalar(1);
-    J.kL.rotation.x = pose.kL + Math.max(0, -w) * .9; J.kR.rotation.x = pose.kR + Math.max(0, w) * .9;
-    c.torso.scale.y = 1 + Math.sin(c.t * 2.2) * .012; c.body.position.y = c.walk ? Math.abs(Math.cos(c.t * 10 * c.walk)) * .04 : 0;
     c.head.rotation.x = (c.headX || 0) + (c.talking ? Math.sin(c.t * 9) * .05 : Math.sin(c.t * 1.3) * .015); c.head.rotation.z = (c.headZ || 0) + (c.talking ? Math.sin(c.t * 5.3) * .045 : 0); c.head.rotation.y = c.headY || 0;
     const e = c.expr + (c.talking && Math.sin(c.t * 22) > 0 ? '+' : ''), b = (c.t % 3.7) < .11, id = e + b;
     if (id !== shown) { shown = id; drawFace(fg, e, o.face, b); ft.needsUpdate = true; }
@@ -251,13 +268,14 @@ export function makePerson(kind) {
     plan: { skin: 0xd9a27a, top: 0x3f7d3a, pants: 0x4a3a2a, shoe: 0x3a2314, brow: '#3a2a20', hair: 0x4a3222, glasses: '#caa23a' },
     lisa: { skin: 0xf0c8a4, top: 0x17181d, pants: 0x17181d, shoe: 0x0a0a0a, brow: '#1a1412', hair: 0x191413, blush: true, shut: true },
     earl: { skin: 0xd99a78, top: 0x3d3a34, pants: 0x283247, shoe: 0x3a2314, brow: '#7a7468', hair: 0x9a948a, browT: 4, wide: 1.35 },
+    caleb: { skin: 0xe5ac81, top: 0xfaf7ed, pants: 0x192e49, shoe: 0x2181b8, brow: '#442a19', hair: 0x492d1a },
     suit: { skin: pick([0xe9b48c, 0xb97f56, 0x8a5a3a, 0xf0c8a4]), top: 0x2b3140, pants: 0x2b3140, shoe: 0x0a0a0a, brow: '#2a1c12', hair: pick([0x2a1c12, 0x8a8a8a, 0x5a3a1c]) },
     jensen: { skin: 0xe6b98e, top: 0x0b0b0d, pants: 0x0e0e11, shoe: 0x0a0a0a, brow: '#6d6f73', hair: 0xb7babf, glasses: '#2a2c30' },
     soldier: { skin: pick([0xd9a878, 0xcf9a68, 0xc48c5a]), top: 0x5b6539, pants: 0x4b5531, shoe: 0x1a1510, brow: '#17110d', hair: 0x100d0c, browT: 3 },
     pilot: { skin: 0xc98d62, top: 0xf4f4f4, pants: 0x14203a, shoe: 0x0a0a0a, brow: '#20140c', hair: 0x20140c },
   }[kind];
   const w = P.wide || (kind === 'doc' ? 1.13 : 1), skin = mat(P.skin, { roughness: .62 }), top = mat(P.top, kind === 'lisa' ? { roughness: .38 } : kind === 'jensen' ? { roughness: .27, envMapIntensity: 2.4 } : {}), hair = mat(P.hair, { roughness: .62 });
-  const c = rig({ thigh: .36, shin: .36, torso: .56, headR: .33, sw: .27 * w, arm: .29, armR: kind === 'doc' ? .082 : .075, legR: .1, skinM: skin, sleeve: top, cuff: ['suit', 'lisa'].includes(kind) ? mat(0xf4f4f4) : 0, pants: mat(P.pants), shoe: mat(P.shoe, { roughness: .4 }), sole: mat(kind === 'ben' ? 0xffffff : 0x17120e), face: { skin: '#' + P.skin.toString(16).padStart(6, '0'), brow: P.brow, browT: P.browT, glasses: P.glasses, blush: P.blush, shut: P.shut } });
+  const c = rig({ thigh: .36, shin: .36, torso: .56, headR: .33, sw: .27 * w, arm: .29, armR: kind === 'doc' ? .082 : .075, legR: .1, skinM: skin, sleeve: kind === 'caleb' ? skin : top, cuff: ['suit', 'lisa'].includes(kind) ? mat(0xf4f4f4) : 0, pants: kind === 'caleb' ? skin : mat(P.pants), shoe: mat(P.shoe, { roughness: .4 }), sole: mat(['ben', 'caleb'].includes(kind) ? 0xffffff : 0x17120e), face: { skin: '#' + P.skin.toString(16).padStart(6, '0'), brow: P.brow, browT: P.browT, glasses: P.glasses, blush: P.blush, shut: P.shut } });
   const T = c.torso, H = c.head, r = c.headR, short = mono(LINE.short), beard = mono(LINE.beard);
   // a chest with shoulders and a waist rather than a pill
   if (kind !== 'doc') { const t = M(new THREE.LatheGeometry([[.001, -.11], [.2, -.1], [.222, -.03], [.214, .1], [.224, .24], [.245, .36], [.24, .44], [.19, .52], [.1, .575], [.001, .585]].map(q => new THREE.Vector2(...q)), 40), top, 0, 0, 0, T); t.scale.set(w * 1.13, 1, .76 * (P.wide || 1)); } cyl(kind === 'doc' ? .1 : .082, kind === 'doc' ? .115 : .095, .16, skin, 0, .56, 0, T);
@@ -266,6 +284,28 @@ export function makePerson(kind) {
   // open-front shell that wraps the torso (vests, jackets)
   const shell = (prof, m, sx, sz, gap, z = 0) => { m.side = 2; const o = M(new THREE.LatheGeometry(prof.map(q => new THREE.Vector2(...q)), 40, gap, TAU - gap * 2), m, 0, 0, z, T); o.scale.set(sx, 1, sz); return o; };
   const lapels = (m, shirt, tie) => { sph(.2, shirt, 0, .32, .045, T, .52, 1.12, .74); if (tie) { const t = M(new THREE.ConeGeometry(.042, .3, 4), tie, 0, .3, .2, T); t.rotation.x = .08; t.scale.z = .5; sph(.026, tie, 0, .455, .178, T); } for (const s of [-1, 1]) { const lp = rbox(.085, .3, .02, .008, m, s * .085, .34, .18, T); lp.rotation.set(-.12, s * .32, -s * .26); } sph(.012, m, 0, .13, .184, T); };
+  if (kind === 'caleb') {
+    hairShell(H, r, hair, short, (a, y, d) => .03 + .11 * sstep(.48, .92, y) + .012 * strand(d, 24, 4));
+    const navy = mat(P.pants), trim = mat(0xff6a32), sock = mat(0xf5f4ee);
+    // Scoop neck with a bound edge, cut away under the arms.
+    sph(.145, skin, 0, .507, .09, T, .88, 1.06, .58);
+    tube([[-.123,.51,.119],[-.09,.418,.17],[0,.365,.191],[.09,.418,.17],[.123,.51,.119]], .012, sock, T);
+    shell([[.224,-.083],[.233,-.024],[.222,.045]], navy, 1.14, .8, 0);
+    for (const [k, side] of [['L', 1], ['R', -1]]) {
+      sph(.108, skin, side * .218, .447, 0, T, .85, 1.03, 1.06);
+      tube([[side*.16,.39,.153],[side*.164,.507,.105],[side*.155,.543,0],[side*.15,.49,-.12]], .04, top, T);
+      const leg = c.joints['l' + k], calf = c.joints['k' + k], foot = c['foot' + k];
+      cyl(.12, .134, .285, navy, 0, -.132, 0, leg);
+      cyl(.136, .136, .016, trim, 0, -.257, 0, leg);
+      box(.017, .246, .036, trim, side*.121, -.128, .024, leg);
+      cyl(.095,.086,.155,sock,0,-.263,0,calf);
+      for (const y of [-.207,-.23]) cyl(.096,.095,.009,navy,0,y,0,calf);
+      rbox(.18,.034,.324,.016,sock,0,-.04,.057,foot);
+      rbox(.16,.045,.094,.02,trim,0,.023,-.062,foot);
+      for (const sign of [-1,1]) tube([[sign*.081,.045,-.03],[sign*.084,.004,.04],[sign*.083,.02,.135]],.012,trim,foot);
+      for (let i=0;i<4;i++) box(.094,.012,.012,sock,0,.07,.045+i*.026,foot).rotation.y = i%2 ? .14 : -.14;
+    }
+  }
   if (kind === 'ben') {
     top.roughness = .92; hairShell(H, r, hair, short, (a, y, d) => .05 + .17 * sstep(.45, .95, y) + .07 * sstep(.35, .8, d.z) * sstep(.4, .7, y) + .014 * strand(d, 22, 5));
     // black hoodie, hood down
@@ -419,6 +459,13 @@ export function makeSegway() {
   const Y = .715; rbox(.09, .06, .07, .02, bk, 0, Y, 0, st); tube([[-.31, Y - .008, -.03], [-.2, Y, -.018], [-.1, Y + .002, 0], [.1, Y + .002, 0], [.2, Y, -.018], [.31, Y - .008, -.03]], .015, sv, st, false, 40); g.grips = {};
   for (const [k, s] of [['L', 1], ['R', -1]]) { const h = grp(s * .245, Y - .004, -.024, st); h.rotation.y = s * .11; const q = cyl(.025, .025, .13, ru, 0, 0, 0, h, 18); q.rotation.z = Math.PI / 2; for (let i = 0; i < 6; i++) { const r = M(new THREE.TorusGeometry(.0255, .0035, 6, 18), bk, -.05 + i * .02, 0, 0, h); r.rotation.y = Math.PI / 2; } for (const e of [-1, 1]) { const c = cyl(.031, .031, .014, gn, e * .07, 0, 0, h, 18); c.rotation.z = Math.PI / 2; } tube([[-s * .085, 0, .012], [-s * .06, -.004, .05], [s * .05, -.01, .058]], .0065, sv, h, false, 14); tube([[-s * .09, -.005, .01], [-s * .16, -.06, .045], [-s * .205, -.17, .035], [-s * .232, -.27, .025]], .005, ru, h, false, 14); g.grips[k] = h; }
   { const d = grp(0, Y + .045, -.012, st); d.rotation.x = .95; rbox(.125, .085, .022, .012, bk, 0, 0, 0, d); const t = tex(128, 80, (c, W, H) => { c.fillStyle = '#04140c'; c.fillRect(0, 0, W, H); c.fillStyle = '#3dff8b'; c.font = '700 46px Bungee'; c.textAlign = 'center'; c.fillText('12', W / 2, 50); c.font = '700 15px Bungee'; c.fillText('MPH', W / 2, 70); }), q = plane(.104, .065, new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 1.1, side: 2 }), 0, 0, -.0125, d); q.rotation.y = Math.PI; q.castShadow = false; const be = sph(.02, mat(0xe0a92e, { metalness: 1, roughness: .2 }), -.115, Y + .032, 0, st, 1, .8, 1); be.castShadow = false; }
+  // Deck tread is at .319. The soles of Zek's bare feet sit .028 above his root.
+  g.stance = V(0, .291, -.062);
+  g.mount = z => {
+    z.root.position.copy(g.stance);
+    z.pose('ride', true);
+    z.rides = g;
+  };
   fuse(g, [...g.wheels]); g.roll = d => g.wheels.forEach(w => { w.rotation.x += d / .245; }); return g;
 }
 export const phoneProp = () => { const g = grp(); rbox(.12, .22, .02, .012, mat(0x0a0a0c, { roughness: .2 }), 0, 0, 0, g); plane(.105, .2, glow(0x54ffa0, 1.1), 0, 0, .012, g); g.position.set(0, -.05, .06); g.rotation.x = -1.6; return g; };
@@ -629,7 +676,7 @@ if(vO.z<-2.142&&vO.z>-2.327&&vO.y>1.2&&abs(vO.x)<mix(.622,.565,(vO.z+2.335)/.2))
   return g;
 }
 export function makeCar(color) { const g = grp(), p = mat(color, { roughness: .3, metalness: .4 }), gl = mat(0x0a0f16, { roughness: .1 }); rbox(1.8, .62, 4.2, .2, p, 0, .62, 0, g); rbox(1.5, .55, 2.1, .22, gl, 0, 1.12, -.2, g); for (const s of [-1, 1]) { for (const z of [1.3, -1.3]) { const w = cyl(.34, .34, .24, mat(0x0c0c0e), s * .82, .34, z, g); w.rotation.z = Math.PI / 2; } box(.3, .12, .05, glow(0xff1525, 2.5), s * .65, .75, -2.1, g); box(.3, .12, .05, glow(0xfff2cc, 2.5), s * .65, .68, 2.1, g); } return g; }
-export function makeJet({ env = 'high', shine = 1, lit = .02 } = {}) { // long-range business jet: swept wings behind the name, T-tail, rear engines
+export function makeJet({ env = 'high', shine = 1, lit = .02, boarding = false } = {}) { // long-range business jet: swept wings behind the name, T-tail, rear engines
   const g = grp(), envMap = shineEnv(env), EI = { envMap, envMapIntensity: shine, side: 2 }, wh = new THREE.MeshPhysicalMaterial({ color: 0xf1f3f6, roughness: .42, clearcoat: 1, clearcoatRoughness: .06, ...EI, envMapIntensity: .62 * shine }), gr = new THREE.MeshPhysicalMaterial({ color: 0x0f6a35, roughness: .4, metalness: .3, clearcoat: 1, clearcoatRoughness: .04, ...EI }), gl = new THREE.MeshPhysicalMaterial({ color: 0x06090e, roughness: .03, clearcoat: 1, emissive: 0x5f9fc0, emissiveIntensity: lit * .1, ...EI, envMapIntensity: 1.25 * shine }), wg = new THREE.MeshPhysicalMaterial({ color: 0x0a0c10, roughness: .06, clearcoat: 1, emissive: 0xffc98a, emissiveIntensity: lit, ...EI }), al = mat(0xc3c9d0, { metalness: 1, roughness: .2, ...EI }), sm = mat(0x9aa1aa, { roughness: .6, side: 2 });
   const R = mono([[-8.6, .1], [-7.6, .36], [-6, .74], [-4.6, .99], [-3, 1.1], [0, 1.12], [4, 1.12], [5, 1.085], [5.7, .985], [6.3, .84], [6.9, .645], [7.4, .455], [7.75, .285], [7.93, .15], [8, .03]]), Y = z => (z > 5 ? -.3 * ((z - 5) / 3) ** 2 - .06 * sstep(6.1, 6.9, z) : z < -3.5 ? .5 * ((-3.5 - z) / 5.1) ** 1.8 : 0), S = (z, a, o = 0) => [Math.sin(a) * (R(z) + o), Math.cos(a) * (R(z) + o) + Y(z), z];
   const skin = (f, nu, nv, m) => { const pos = [], uv = [], idx = []; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { pos.push(...f(i / nu, j / nv)); uv.push(i / nu, j / nv); } for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, b = a + nu + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); } const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); q.setIndex(idx); q.computeVertexNormals(); return M(q, m, 0, 0, 0, g); };
@@ -645,7 +692,37 @@ export function makeJet({ env = 'high', shine = 1, lit = .02 } = {}) { // long-r
     const box2 = (z0, z1, a0, a1, r, w = 3) => both(Y => { c.strokeStyle = bump ? '#000' : 'rgba(25,32,45,.6)'; c.lineWidth = w; const y0 = Math.min(Y(a0), Y(a1)), h = Math.abs(Y(a1) - Y(a0)); c.beginPath(); c.roundRect(X(z0), y0, X(z1) - X(z0), h, r); c.stroke(); }); box2(4.72, 5.38, .95, 1.9, 26, 5); box2(-3.3, -2.75, .95, 1.4, 16); box2(-6.9, -6.45, 1.5, 1.9, 10); box2(2.2, 2.7, 2.3, 2.6, 8); box2(6.95, 7.0, 0, 3.1, 0, 2);
     if (!bump) { for (const s of [1, -1]) { const t = (q, z, a, px, col = '#1d2a3a') => { c.save(); c.translate(X(z), A(s > 0 ? a : TAU - a)); c.scale(s > 0 ? -1 : 1, s > 0 ? 1 : -1); c.font = `700 ${px}px Arial,sans-serif`; c.fillStyle = col; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(q, 0, 0); c.restore(); }; t('N10TZEK', -5.2, 1.78, 84, '#fff'); t('RESCUE  ►', 5.05, 2.0, 15, '#c22'); t('UNITED STATES OF ZEK', -.95, .74, 58, '#0f5e30'); t('NO STEP', -3.05, 1.5, 15, '#c22'); } c.fillStyle = '#5d6670'; for (const [z, a] of [[6.5, 1.75], [6.35, 1.95], [6.7, 1.9]]) both(Y => { c.beginPath(); c.arc(X(z), Y(a), 9, 0, TAU); c.fill(); c.fillStyle = '#23282e'; c.beginPath(); c.arc(X(z), Y(a), 4, 0, TAU); c.fill(); c.fillStyle = '#5d6670'; }); }
   }), fm = skinT(0), fb = skinT(1); fm.anisotropy = 8; fb.colorSpace = ''; const hull = wh.clone(); hull.color.set(0xe4e7ec); hull.envMapIntensity = .8 * shine; hull.map = fm; hull.bumpMap = fb; hull.bumpScale = 1.1;
-  { const o = skin((u, v) => S(lerp(-8.6, 8, 1 - (1 - v) ** 1.15), u * TAU), 72, 130, hull), q = o.geometry, P = q.attributes.position, U = q.attributes.uv, N = q.attributes.normal; for (let j = 0; j <= 130; j++) { for (let i = 0; i <= 72; i++) U.setXY(j * 73 + i, (P.getZ(j * 73 + i) + 8.6) / 16.6, 1 - i / 72); const a = j * 73, b = a + 72, n = V(N.getX(a) + N.getX(b), N.getY(a) + N.getY(b), N.getZ(a) + N.getZ(b)).normalize(); N.setXYZ(a, n.x, n.y, n.z); N.setXYZ(b, n.x, n.y, n.z); } }
+  const door = boarding ? grp(0, 0, 0, g) : null;
+  { const o = skin((u, v) => S(lerp(-8.6, 8, 1 - (1 - v) ** 1.15), u * TAU), 72, 130, hull), q = o.geometry, P = q.attributes.position, U = q.attributes.uv, N = q.attributes.normal; for (let j = 0; j <= 130; j++) { for (let i = 0; i <= 72; i++) U.setXY(j * 73 + i, (P.getZ(j * 73 + i) + 8.6) / 16.6, 1 - i / 72); const a = j * 73, b = a + 72, n = V(N.getX(a) + N.getX(b), N.getY(a) + N.getY(b), N.getZ(a) + N.getZ(b)).normalize(); N.setXYZ(a, n.x, n.y, n.z); N.setXYZ(b, n.x, n.y, n.z); }
+    if (door) {
+      // Split the existing hull along its panel grid so the closed plug matches the paint and normals.
+      const frame = [], panel = [], index = q.index.array;
+      for (let i = 0; i < index.length; i += 6) {
+        const v = index[i], a = v % 73, z = P.getZ(v);
+        const dest = a >= 44 && a < 66 && z >= 4.44 && z < 5.5 ? panel : frame;
+        dest.push(...index.subarray(i, i + 6));
+      }
+      const plug = q.clone();
+      plug.setIndex(panel); q.setIndex(frame);
+      M(plug, hull, 0, 0, 0, door);
+      const liner = mat(0x222c34), carpet = mat(0x184336);
+      box(1.5,.05,1.06,carpet,-.09,-.785,4.98,g);
+      box(.06,1.45,1.16,liner,.65,.02,4.98,g);
+      for (const z of [4.45, 5.5]) {
+        box(.24,1.46,.024,liner,-.52,.02,z,g);
+        const jamb = Array.from({length:23}, (_,i) => S(z, -(6+i)*TAU/72, .003));
+        tube(jamb, .023, al, g, false, 34);
+      }
+      box(.045,.032,1.16,glow(0xffcf83,2),-.47,.831,4.97,g);
+      const light = lamp(g,0xffc98a,3,-.62,.62,4.98,3);
+      g.openDoor = k => {
+        door.position.x = -.19 * sstep(0,.26,k);
+        door.position.z = -1.18 * sstep(.18,1,k);
+        light.intensity = 3 * k;
+      };
+      g.openDoor(0);
+    }
+  }
   { const o = cyl(.1, .13, .34, al, 0, .52, -8.62, g, 24); o.rotation.x = -Math.PI / 2; const i = cyl(.075, .075, .02, mat(0x0a0a0c), 0, .52, -8.8, g, 20); i.rotation.x = Math.PI / 2; const f = sph(1, wh, 0, -.66, -1.75, g, 1.02, .52, 3.1); f.castShadow = false; f.material = gr.clone(); f.material.envMapIntensity = .3 * shine; }
   // control surfaces, spoilers and rivets for anything with an aerofoil (canvas x goes round the section, y along the span)
   const foilT = bump => tex(1024, 2048, (c, W, H) => { const C = k => Math.acos(1 - 2 * k) / TAU * W; c.fillStyle = bump ? '#808080' : '#fff'; c.fillRect(0, 0, W, H); if (!bump) { c.fillStyle = '#aeb6bf'; c.fillRect(0, 0, C(.05), H); c.fillRect(W - C(.05), 0, C(.05), H); } const ln = bump ? '#000' : 'rgba(25,32,45,.5)', l = (x0, y0, x1, y1, w = 3) => { c.strokeStyle = ln; c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); }; for (const m of [0, 1]) { const x = k => m ? W - C(k) : C(k); l(x(.05), 0, x(.05), H); l(x(.72), H * .06, x(.72), H * .97, 5); l(x(.2), 0, x(.2), H, 1.6); l(x(.5), 0, x(.5), H, 1.6); for (const y of [.06, .36, .66, .97]) l(x(.72), H * y, x(1), H * y, 5); for (let i = 1; i < 14; i++) l(x(.05), H * i / 14, x(.72), H * i / 14, 1.4); if (!m) for (const [a, b] of [[.4, .5], [.51, .61], [.62, .7]]) { c.strokeRect(x(.56), H * a, x(.7) - x(.56), H * (b - a)); } c.fillStyle = bump ? 'rgba(255,255,255,.4)' : 'rgba(25,32,45,.2)'; for (let i = 0; i < 260; i++) for (const k of [.055, .2, .5]) { c.beginPath(); c.arc(x(k) + 7 * (m ? -1 : 1), H * i / 260, 1.6, 0, TAU); c.fill(); } } }), wT = foilT(0), wB = foilT(1); wT.anisotropy = 8; wB.colorSpace = ''; const wing = wh.clone(); wing.color.set(0xdde1e7); wing.map = wT; wing.bumpMap = wB; wing.bumpScale = .8; const tail = gr.clone(); tail.map = wT; tail.bumpMap = wB; tail.bumpScale = .8;
@@ -661,7 +738,9 @@ export function makeJet({ env = 'high', shine = 1, lit = .02 } = {}) { // long-r
     for (const [x, y, z] of [[2.0, -.6, -3.95], [3.3, -.45, -4.35], [4.6, -.3, -4.75]]) sph(1, wh, s * x, y + .02, z, g, .055, .075, .5); for (let i = 0; i < 3; i++) cyl(.006, .002, .24, al, s * (5.2 + i * .4), .0 + i * .02, -5.0 - i * .2, g, 6).rotation.x = -Math.PI / 2;
     g.strobe.push(sph(.05, glow(0xffffff, 8), s * 6.86, 1.17, -5.45, g)); const ll = sph(.12, glow(0xfff6dc, lit > .3 ? 7 : 1.2), s * 1.35, -.52, -1.22, g, 1, .7, .5); ll.castShadow = false;
     const nm = skin((u, v) => { const z = s > 0 ? lerp(4.4, .1, u) : lerp(.1, 4.4, u); return S(z, s * lerp(1.89, 1.47, v), .008); }, 50, 8, nameT); nm.castShadow = false;
-    { const w = skin((u, v) => { const q = u * TAU; return S(5.05 + Math.cos(q) * .1 * v, s * (1.2 + Math.sin(q) * .13 * v), .011); }, 24, 3, wg); w.castShadow = false; patch(4.8, 4.92, s * 1.52, s * 1.56, .012, al, 4, 2); } // cabin door window and handle
+    { const w = skin((u, v) => { const q = u * TAU; return S(5.05 + Math.cos(q) * .1 * v, s * (1.2 + Math.sin(q) * .13 * v), .011); }, 24, 3, wg); w.castShadow = false;
+      const handle = patch(4.8, 4.92, s * 1.52, s * 1.56, .012, al, 4, 2);
+      if (door && s < 0) door.add(w, handle); } // cabin door window and handle
     // cockpit glazing with body-coloured posts
     pane(v => 5.98 + .05 * v, v => 6.72 - .1 * v, .06, .6, s); pane(v => 5.92 + .02 * v, v => 6.56 - .2 * v, .74, 1.12, s); pane(v => 5.5 + .06 * v, v => 5.8 + .01 * v, .8, 1.14, s); { const P = []; for (let i = 0; i <= 8; i++) { const q = S(lerp(6.74, 6.12, i / 8), s * lerp(.12, .42, i / 8), .03); P.push(q); } tube(P, .008, seal, g, false, 16); } for (const [z, a] of [[6.75, 1.55], [6.62, 1.72]]) { const p0 = S(z, s * a, 0), p1 = S(z, s * a, .1); tube([p0, p1, [p1[0], p1[1], p1[2] + .2]], .012, al, g, false, 10); }
     foil([sec(0, 3.42, -7.55, 1.5, .11), sec(s * 1.4, 3.46, -8.05, 1.1, .08), sec(s * 2.7, 3.5, -8.55, .62, .05)], tail); sph(.05, glow(s > 0 ? 0xff2020 : 0x20ff50, 4), s * 6.5, .1, -4.45, g);

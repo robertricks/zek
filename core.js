@@ -197,8 +197,17 @@ export const fade = (to, dur = .6, color) => {
 export const cine = on => document.body.classList.toggle('cine', on);
 export const hint = t => { const h = $('#hint'); if (t) h.innerHTML = t; h.classList.toggle('on', !!t); };
 export function pop(text, color = '#fff', sc = scope) {
-  const d = sc.ui(text, 'pop'); d.style.color = color; d.style.fontSize = `clamp(22px, ${Math.min(8, 118 / d.textContent.length)}vw, 96px)`; d.addEventListener('animationend', () => d.remove());
-  setTimeout(() => d.remove(), 1400);
+  // One reusable status line per game, even during a burst of hits.
+  if (!sc.notice) {
+    const d = sc.notice = sc.ui('', 'pop pass');
+    d.setAttribute('role', 'status');
+    d.addEventListener('animationend', () => d.hidden = true);
+  }
+  const d = sc.notice;
+  d.textContent = String(text).replace(/<br\s*\/?>/gi, ' ');
+  d.style.color = color;
+  d.hidden = false;
+  for (const a of d.getAnimations()) a.currentTime = 0;
 }
 export const fmt = n => (n < 0 ? '-$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-US');
 export function setMoney(n) { G.money = n; const e = $('#net'); e.querySelector('b').textContent = fmt(n); e.classList.toggle('neg', n < 0); }
@@ -303,10 +312,16 @@ addEventListener('keydown', e => { unlock(); if (G.pause) return; G.keys.add(e.c
 addEventListener('keyup', e => G.keys.delete(e.code));
 addEventListener('blur', () => { G.keys.clear(); G.mouse.down = false; });
 let muted = false;
-const rng = $('#rngVol'), vbox = $('#vol'), small = matchMedia('(max-width:760px)'); let vtime = 0; const showVol = () => { $('#btnMute').innerHTML = muted || +rng.value === 0 ? '&#128263;' : +rng.value < 45 ? '&#128265;' : '&#128266;'; rng.style.setProperty('--v', (muted ? 0 : rng.value) + '%'); }, stay = () => { clearTimeout(vtime); vtime = setTimeout(() => vbox.classList.remove('open'), 3500); };
-try { const v = localStorage.getItem('zekVolume'); if (v !== null && +v >= 0 && +v <= 100) rng.value = v; } catch { } setVolume(rng.value / 100); showVol();
-rng.oninput = () => { muted = false; setMuted(false); setVolume(rng.value / 100); showVol(); stay(); try { localStorage.setItem('zekVolume', rng.value); } catch { } }; rng.onchange = () => { sfx.tick(); rng.blur(); };
-$('#btnMute').onclick = e => { e.currentTarget.blur(); if (small.matches && !vbox.classList.contains('open')) { vbox.classList.add('open'); return stay(); } muted = !muted; if (!muted && +rng.value === 0) { rng.value = 60; setVolume(.6); } setMuted(muted); showVol(); stay(); }; // on a phone the first tap opens the slider
+const rng = $('#rngVol'), vbox = $('#vol'), small = matchMedia('(max-width:760px)'); let vtime = 0; const showVol = () => { $('#btnMute').setAttribute('aria-pressed', String(muted || +rng.value === 0)); $('#btnMute').innerHTML = muted || +rng.value === 0 ? '&#128263;' : +rng.value < 45 ? '&#128265;' : '&#128266;'; rng.style.setProperty('--v', (muted ? 0 : rng.value) + '%'); }, stay = () => { clearTimeout(vtime); vtime = setTimeout(() => vbox.classList.remove('open'), 3500); };
+try { const v = localStorage.getItem('zekVolume'); if (v !== null && +v >= 0 && +v <= 100) rng.value = v; } catch { }
+try { muted = localStorage.getItem('zekMuted') === 'true'; } catch { }
+const applyVolume = () => {
+  setVolume(rng.value / 100); setMuted(muted); showVol();
+  try { localStorage.setItem('zekVolume', rng.value); localStorage.setItem('zekMuted', String(muted)); } catch { }
+};
+applyVolume();
+rng.oninput = () => { muted = false; applyVolume(); stay(); }; rng.onchange = () => { sfx.tick(); rng.blur(); };
+$('#btnMute').onclick = e => { e.currentTarget.blur(); if (small.matches && !vbox.classList.contains('open')) { vbox.classList.add('open'); return stay(); } muted = +rng.value > 0 && !muted; if (+rng.value === 0) rng.value = 60; applyVolume(); stay(); }; // on a phone the first tap opens the slider
 $('#btnSkip').onclick = e => { e.currentTarget.blur(); if (G.mgDone) G.mgDone(); };
 const ray = new THREE.Raycaster();
 export function mouseOnPlane(y = 0) {
@@ -339,7 +354,7 @@ export function step(rdt) {
 }
 // First frame of a scene (the screen is still black): prepare everything in it, hidden parts included, so nothing freezes when it first shows up.
 let warmed = null; function warm(s) { warmed = s; renderer.setRenderTarget(post.main); renderer.compile(s, cam); renderer.setRenderTarget(null); const seen = new Set(); s.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) for (const k of ['map', 'emissiveMap', 'bumpMap', 'normalMap', 'roughnessMap']) { const t = m[k]; if (t && t.image && !seen.has(t)) { seen.add(t); renderer.initTexture(t); } } }); }
-export function draw() { if (!G.scene) return; if (warmed !== G.scene) warm(G.scene); post.useBloom = G.bloom; post.render(G.scene); }
+export function draw() { if (!G.scene || G.scene.userData.covered) return; if (warmed !== G.scene) warm(G.scene); post.useBloom = G.bloom; post.render(G.scene); }
 let last = 0, slow = 0, frames = 0, sum = 0, before = 0, capped = false;
 function loop(now) {
   requestAnimationFrame(loop);

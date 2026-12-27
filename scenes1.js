@@ -180,12 +180,45 @@ export async function rageScene() {
   z.setFace('rage'); steam = 1.4; sfx.steam(); music('boss'); shake(.12); C.pos.set(.42, 1.28, -1.72); C.look.set(0, 1.45, .1); C.fov = 38; await say('zek', 'THAT WAS LAAAAAG!', { char: z, shout: true }); post(3); z.setFace('angry'); 
   // roll in and beat the desk: both fists land on the wood
   z.setFace('rage'); steam = .35; ch.hidden = true; R.mic.visible = false; shot([.35, 1.5, -2.5], [0, 1.27, -1.1], 62); await tween(.5, k => { R.seat.position.z = lerp(.02, -.84, k); }, ease.out); await K.slam(z, [V(-.46, 1.11, -1.5), V(.46, 1.11, -1.5)], .5, 3, p => { FX.emit(p, { n: 9, color: 0xffd27a, speed: 3, life: .5, size: .08, g: 6 }); }); await say('zek', 'Worst game ever made.', { char: z }); z.setFace('angry'); const plow = R.mega.flood.block(-1.6, 1.6, 1.3, 3.2, true); R.mega.aim = -1; /* an invisible square no game can enter, and the hose turned away, so the jump can be seen */ await uninstall(); tween(.6, k => { R.seat.position.z = lerp(-.84, .02, k); }); shot([-.95, 1.7, -1.75], [0, 1.45, .1], 38); z.setFace('smug'); steam = .2; z.red(.45); await wait(.9);
-  // hop off the chair
-  const wp = z.root.getWorldPosition(V()); s.add(z.root); z.root.position.copy(wp); z.root.rotation.y = Math.PI; z.pose('jump'); sfx.dash(); const tall = innerWidth < innerHeight; shot([-.75, 2.05, 3.25], [-.75, 1.15, .7], tall ? 78 : 58); camTo([-.95, 1.9, 3.35], [-1.5, .9, 1.4], tall ? 70 : 54, .9, ease.soft);
-  tween(1.6, k => { R.seat.rotation.y = Math.PI + k * 13; R.seat.position.z = .02 - k * .3; }, ease.out);
-  const sg = K.makeSegway(); sg.position.set(-1.6, 0, 1.5); sg.rotation.y = Math.PI * .5; s.add(sg); onUpdate(() => { plow.x = sg.position.x; }); const p0 = z.root.position.clone(), p1 = V(-1.6, .31, 1.5); await tween(.75, k => { z.root.position.lerpVectors(p0, p1, k); z.root.position.y += Math.sin(k * Math.PI) * .75; z.root.rotation.y = lerp(Math.PI, Math.PI * .5, k) + k * TAU; }, ease.lin);
-  sfx.slam(); shake(.1); z.pose('ride'); z.rides = sg; FX.emit(p1, { n: 14, color: 0xcccccc, speed: 2, life: .5, size: .2, glow: false, alpha: .5 }); await wait(.3); steam = .6; ch.remove(); await say('zek', "I'm going to the kitchen.", { char: z });
-  sfx.dash(); tween(1.3, k => { sg.position.x = -1.6 + k * 8; z.root.position.x = sg.position.x; sg.roll(.1); }, ease.in); await wait(.55); await fade(1, .6, '#000');
+  // Park facing away from the chair. Approach from behind the deck, then pivot on the spot.
+  const sg = K.makeSegway(), rider = grp(-1.6, 0, 1.5, s);
+  rider.add(sg);
+  rider.rotation.y = -.54;
+  onUpdate(() => { plow.x = rider.position.x; });
+  const p0 = z.root.getWorldPosition(V()), p1 = rider.localToWorld(sg.stance.clone());
+  s.attach(z.root);
+  const takeoff = [-.75, 2.05, 3.21], chair = [-.75, 1.46, .7];
+  shot(takeoff, chair, 85);
+  fly([takeoff, [-.72, 1.91, 3.33], [-.68, 1.43, 3.33]],
+      [chair, [-1.12, 1.75, 1.1], [-1.6, 1.16, 1.5]], 81, 1.32);
+  z.pose('crouch');
+  await wait(.18);
+  z.pose('jump');
+  sfx.dash();
+  tween(1.6, k => { R.seat.rotation.y = Math.PI + k * 8; R.seat.position.z = .02 - k * .3; }, ease.out);
+  await tween(.92, k => {
+    z.root.position.lerpVectors(p0, p1, ease.soft(Math.min(1, k / .89)));
+    z.root.position.y = lerp(p0.y, p1.y, k) + 3.6 * k * (1 - k);
+    z.root.rotation.y = lerp(Math.PI, TAU + rider.rotation.y, ease.soft(Math.min(1, k / .76)));
+    if (k > .45) z.pose('ride');
+  }, ease.lin);
+  rider.add(z.root);
+  z.root.rotation.set(0, 0, 0);
+  sg.mount(z);
+  z.update(0);
+  sfx.slam(); shake(.055); FX.emit(p1, { n: 14, color: 0xcccccc, speed: 2, life: .5, size: .2, glow: false, alpha: .5 }); await tween(.32, k => { z.compression = .55 * Math.sin(Math.PI * Math.sqrt(k)); }, ease.lin);
+  z.compression = 0;
+  await tween(.58, k => {
+    const yaw = lerp(-.54, Math.PI / 2, k);
+    sg.wheels.forEach((wheel, i) => wheel.rotation.x += (i ? 1 : -1) * (yaw - rider.rotation.y) * .36 / .245);
+    rider.rotation.y = yaw;
+  }, ease.soft);
+  steam = .6; ch.remove(); await say('zek', "I'm going to the kitchen.", { char: z });
+  sfx.dash(); tween(1.3, k => {
+    const x = -1.6 + k * 8;
+    sg.roll(x - rider.position.x);
+    rider.position.x = x;
+  }, ease.in); await wait(.55); await fade(1, .6, '#000');
 }
 
 // ---------- hallway ----------
@@ -207,7 +240,7 @@ export function hallway(s) {
 export async function tradeScene() {
   const s = newScene({ bg: 0x1a0d10, fog: [0x1a0d10, 18, 46], amb: .75, env: .4, sun: .5, sunPos: [2, 8, 4], area: 6 }); const H = hallway(s); setBloom(.35, 1);
   for (let n = -1; n < 2; n++) for (const [q, zz] of [['KITCHEN 2 MI', -6], ['KITCHEN 1 MI', 14]]) { const b = grp(-1.15, 3.35, n * 40 + zz, H.seg); rbox(1.9, .5, .06, .02, mat(0x0f6b3a), 0, 0, 0, b); const t = sign(q, { w: 1.7, h: .36, size: 170 }); t.position.z = .036; b.add(t); for (const k of [-1, 1]) cyl(.015, .015, 1, mat(0xd9a932, { metalness: 1, roughness: .3 }), k * .8, .72, 0, b, 6); }
-  const z = K.makeZek(), sg = K.makeSegway(), rider = grp(0, 0, 0, s); rider.add(sg, z.root); z.rides = sg; z.root.position.set(0, .31, -.02); z.pose('ride', true); z.setFace('angry'); z.red(.7); let sp = 3.2; const ph = K.phoneProp(); ph.visible = false; z.hold(ph);
+  const z = K.makeZek(), sg = K.makeSegway(), rider = grp(0, 0, 0, s); rider.add(sg, z.root); sg.mount(z); z.setFace('angry'); z.red(.7); let sp = 3.2; const ph = K.phoneProp(); ph.visible = false; z.hold(ph);
   onUpdate((dt, t) => { z.update(dt); H.roll(sp * dt); sg.roll(sp * dt); rider.position.x = Math.sin(t * .8) * .3; rider.rotation.z = -Math.cos(t * .8) * .06; rider.rotation.x = .05; });
   cine(true); music('trade'); shot([2, .5, 6.4], [0, 1.2, 0], 44); fade(0, .6); await camTo([-1.9, 1.5, 3.5], [0, 1.25, 0], 44, 2.4, ease.soft); // the camera slides out through one wall, watches the rooms go by, comes back in round the front and does the other side
   const wide = innerWidth > innerHeight, OUT = wide ? 8.6 : 4.6, FV = wide ? 44 : 40; for (const [k, t] of [[-1, 'Oracle Manor has 212 rooms'], [1, 'Zek has been in four of them']]) { await camTo([k * 2.2, 1.55, 1.2], [-k * 2.4, 1.4, -.4], 60, 1.3, ease.soft); H.cut(k); hint(t); sp = 4; await camTo([k * OUT, 2.2, 1.2], [-k * 3, 1.75, 0], FV, 1.7, ease.soft); await camTo([k * OUT, 2.2, -1.2], [-k * 3, 1.75, 0], FV, 12, ease.lin); hint(''); sp = 3.4; await camTo([k * 2.2, 1.55, 1.2], [-k * 2.4, 1.4, -.2], 60, 1.4, ease.soft); H.cut(0); await camTo([0, 1.5, 3.6], [0, 1.25, 0], 46, 1, ease.soft); } sp = 3.6; shot([-1.9, 1.5, 3.5], [0, 1.25, 0], 44); z.pose('phoneRide'); ph.visible = true; z.headX = .12; z.red(0); z.setFace('smug'); await say('zek', "Long way to the kitchen. Time to trade.", { char: z });

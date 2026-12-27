@@ -1,9 +1,9 @@
 // The kitchen: absurd haute cuisine, then graph-grammar game dev with pirates on TV
-import { THREE, V, G, C, FX, TAU, ease, rand, pick, clamp, lerp, damp, newScene, shot, camTo, orbit, onUpdate, tween, wait, fade, cine, hint, say, reveal, minigame, panel, pop, shake, music, sfx, setBloom } from './core.js';
+import { THREE, V, G, C, FX, TAU, ease, rand, pick, clamp, lerp, damp, newScene, shot, camTo, orbit, onUpdate, onEnd, ui, tween, wait, fade, cine, hint, say, reveal, minigame, panel, pop, shake, music, sfx, setBloom } from './core.js';
 import * as K from './models.js';
 import { rideIn } from './scenes2.js';
 import { rooftop, drawHand, angler } from './art2d.js';
-import { pirateTV, EPISODE, FALL } from './anime.js';
+import { pirateTV, EPISODE, EPISODE_FPS, FALL } from './anime.js';
 const { mat, glow, box, rbox, cyl, sph, plane, tex, grp, sign, lamp } = K;
 
 // Brewed on a Tuesday. Nobody will say which one.
@@ -15,12 +15,35 @@ function oldCoffee(s, x, y, z) {
   for (const [a, b, r] of [[.27, .16, .07], [-.3, .1, .06]]) { const st = K.M(new THREE.RingGeometry(r - .012, r, 30), mat(0x4a2a12, { transparent: true, opacity: .55, roughness: 1 }), a, .003, b, g); st.rotation.x = -Math.PI / 2; } const fl = [0, 1, 2].map(() => { const f = grp(0, 0, 0, g); sph(.008, mat(0x08080a), 0, 0, 0, f, 1, 1, 1.5); for (const k of [-1, 1]) sph(.008, mat(0xcfd8e0, { transparent: true, opacity: .6 }), k * .008, .006, 0, f, 1, .2, .6); return f; }); onUpdate((dt, t) => { fl.forEach((f, i) => { const q = t * (2.6 + i * .7) + i * 2.1; f.position.set(Math.sin(q) * (.2 + i * .03), .42 + Math.sin(q * 1.7 + i) * .13, .1 + Math.cos(q * 1.2) * .15); f.rotation.y = q; }); if (Math.random() < .03) FX.emit(g.localToWorld(V(0, .3, .05)), { n: 1, color: 0x9ac06a, speed: .04, up: .16, life: 2, size: .1, grow: 2, glow: false, alpha: .22, spread: .03 }); }); return g;
 }
 
-function kitchen(s, night) {
+function kitchen(s, feature = false) {
   K.room(s, 13, 4.8, 10, { wall: 0xe9e4d8, floor: mat(0xffffff, { map: K.marbleTex([3, 2.4]), roughness: .14 }), ceil: 0xf4f0e6 }); const mb = mat(0xffffff, { map: K.marbleTex([1, 1], false), roughness: .12 }), cb = mat(0x1f4d3a, { roughness: .5 }), br = mat(0xd0a045, { metalness: 1, roughness: .25 }), st = mat(0xc8ccd0, { metalness: 1, roughness: .28 });
   rbox(4.4, .1, 1.5, .03, mb, 0, .98, 0, s); rbox(4.1, .94, 1.2, .02, cb, 0, .48, 0, s); rbox(9.5, .08, .9, .02, mb, -.8, 1, -4.5, s); rbox(9.4, .96, .85, .02, cb, -.8, .48, -4.52, s); for (let i = 0; i < 9; i++) { box(.96, .02, .02, br, -5 + i * 1.05, .8, -4.08, s); if (i < 3 || i > 5) { rbox(1, 1.15, .5, .02, cb, -5 + i * 1.05, 3.4, -4.7, s); box(.02, .3, .03, br, -4.6 + i * 1.05, 3.1, -4.43, s); } }
   rbox(1.7, .95, .95, .03, st, -.8, .5, -4.42, s); for (let i = 0; i < 6; i++) { const r = K.M(new THREE.TorusGeometry(.13, .018, 8, 24), mat(0x111111), -1.35 + (i % 3) * .55, 1.07, -4.7 + Math.floor(i / 3) * .42, s); r.rotation.x = Math.PI / 2; sph(.045, br, -1.45 + i * .26, .85, -3.93, s); } const hd = K.M(new THREE.CylinderGeometry(.35, .95, .8, 4), st, -.8, 3, -4.5, s); hd.rotation.y = Math.PI / 4; box(.6, 1.6, .5, st, -.8, 4.1, -4.6, s);
   for (const [i, x] of [-1.4, -.8, -.25].entries()) { cyl(.2, .19, .26, [st, mat(0xb8582e, { metalness: 1, roughness: .3 }), st][i], x, 1.22, -4.45, s); } rbox(1.5, 3, .95, .04, st, 4.7, 1.5, -4.45, s); box(.02, 2.7, .02, mat(0x333333), 4.7, 1.5, -3.96, s); for (const k of [-1, 1]) cyl(.02, .02, 1.3, br, 4.7 + k * .1, 1.7, -3.92, s); for (const x of [-1.3, 0, 1.3]) { cyl(.012, .012, 1.2, mat(0x222222), x, 4.2, .1, s, 6); const l = K.M(new THREE.ConeGeometry(.24, .26, 28, 1, true), mat(0x1f4d3a, { side: 2 }), x, 3.55, .1, s); sph(.08, glow(0xffe2a8, 4), x, 3.46, .1, s); }
-  const T = tex(1024, 576, () => { }), tv = K.makeMonitor(2.3, 1.294, T), ep = { t0: 0, loud: 0 }, CUE = [[FALL.brag + .9, 'good'], [FALL.gust, 'whoosh'], [FALL.fall, 'fall'], [FALL.hit, 'boom'], [FALL.hit + 1.4, 'bonk']]; let was = 0; const hang = (m, x, y, z, r) => { m.position.set(x, y, z); m.rotation.y = r; m.children.slice(-2).forEach(o => { o.visible = false; }); s.add(m); }; hang(tv, -5.9, 2.75, -1.3, 1.15); hang(K.makeMonitor(2.3, 1.294, T), 5.9, 2.75, -1.3, -1.15); hang(K.makeMonitor(3.9, 2.194, T), -.75, 2.62, -3.55, .06); for (const k of [-1, 1]) cyl(.03, .03, 1.2, st, -.75 + k * 1.3, 4.25, -3.62, s, 10); oldCoffee(s, -.78, 1.03, -.52); lamp(s, 0x9fd4ff, 3, 4.9, 2.6, -.8, 6); let l = 0; onUpdate((dt, t) => { const e = ((t - ep.t0) % EPISODE + EPISODE) % EPISODE; if (ep.loud) for (const [q, f] of CUE) if (was < q && e >= q) sfx[f](); was = e; if (Math.abs(t - l) > .06) { l = t; pirateTV(T.g, 1024, 576, e); T.needsUpdate = true; } }); T.generateMipmaps = false; T.minFilter = THREE.LinearFilter;
+  const resolution = feature ? clamp(Math.ceil(innerWidth * devicePixelRatio / 16), 96, 160) : 64;
+  const T = tex(16 * resolution, 9 * resolution, () => {}), tv = K.makeMonitor(2.3, 1.294, T);
+  const ep = { start: G.time, playing: false, canvas: T.image };
+  const cues = [
+    [.38, 'bell'], [FALL.brag + .9, 'good'], [FALL.gust, 'whoosh'], [FALL.fall, 'fall'],
+    [FALL.hit, 'boom'], [FALL.hit + 1.4, 'bonk'], [17.4, 'charge'],
+    [18.4, 'dash'], [19.12, 'whoosh'], [19.7, 'slam'], [21.1, 'star'],
+    [22.2, 'cheer'], [25.8, 'thunk'], [28.55, 'chop'], [30.1, 'bell']
+  ];
+  let frame = -1, cue = 0;
+  const hang = (m, x, y, z, r) => { m.position.set(x, y, z); m.rotation.y = r; m.children.slice(-2).forEach(o => { o.visible = false; }); s.add(m); }; hang(tv, -5.9, 2.75, -1.3, 1.15); hang(K.makeMonitor(2.3, 1.294, T), 5.9, 2.75, -1.3, -1.15); hang(K.makeMonitor(3.9, 2.194, T), -.75, 2.62, -3.55, .06); for (const k of [-1, 1]) cyl(.03, .03, 1.2, st, -.75 + k * 1.3, 4.25, -3.62, s, 10); oldCoffee(s, -.78, 1.03, -.52); lamp(s, 0x9fd4ff, 3, 4.9, 2.6, -.8, 6);
+  T.generateMipmaps = false;
+  T.minFilter = THREE.LinearFilter;
+  onUpdate((dt, t) => {
+    // Hold the last cel during the pullback. Only the background TVs loop.
+    const elapsed = t - ep.start;
+    const time = ep.playing ? Math.min(elapsed, EPISODE - .001) : (ep.hold ?? elapsed % EPISODE);
+    while (ep.playing && cue < cues.length && time >= cues[cue][0]) sfx[cues[cue++][1]]();
+    const next = Math.floor(time * EPISODE_FPS);
+    if (next === frame) return;
+    frame = next;
+    pirateTV(T.g, T.image.width, T.image.height, (frame + .5) / EPISODE_FPS);
+    if (!ep.canvas.isConnected) T.needsUpdate = true;
+  });
   lamp(s, 0xffe0b0, 6, 0, 3.3, .8, 11); lamp(s, 0xffe0b0, 9, -.8, 2.6, -3.3, 8); lamp(s, 0x9fd4ff, 4, -4.9, 2.6, -.8, 6); return { tv, ep };
 }
 
@@ -63,9 +86,50 @@ function cookGame(mg, done) {
 }
 
 export async function laptopScene() {
-  const s = newScene({ bg: 0xd8d0c0, amb: .42, env: .28, sun: .9, sunPos: [4, 8, 5], area: 7 }); const Kt = kitchen(s); setBloom(.3, 1); const z = K.makeZek(); z.root.position.set(.2, .32, -1.05); z.pose('sit', true); s.add(z.root); cyl(.22, .22, .06, mat(0x6b3320), .2, .68, -1.05, s); cyl(.035, .035, .66, K.chrome(), .2, .34, -1.05, s); cyl(.25, .27, .03, K.chrome(), .2, .02, -1.05, s);
+  const s = newScene({ bg: 0xd8d0c0, amb: .42, env: .28, sun: .9, sunPos: [4, 8, 5], area: 7 }); const Kt = kitchen(s, true); setBloom(.3, 1); const z = K.makeZek(); z.root.position.set(.2, .32, -1.05); z.pose('sit', true); s.add(z.root); cyl(.22, .22, .06, mat(0x6b3320), .2, .68, -1.05, s); cyl(.035, .035, .66, K.chrome(), .2, .34, -1.05, s); cyl(.25, .27, .03, K.chrome(), .2, .02, -1.05, s);
   const lap = grp(.2, 1.03, -.32, s); rbox(.72, .025, .48, .01, mat(0x9aa0a8, { metalness: .9, roughness: .3 }), 0, .012, 0, lap); const ld = grp(0, .02, .24, lap); ld.rotation.x = .32; rbox(.72, .46, .02, .008, mat(0x9aa0a8, { metalness: .9, roughness: .3 }), 0, .23, 0, ld); const lg = sign('Z', { w: .2, h: .2, size: 800, em: 1.6 }); lg.position.set(0, .24, .014); ld.add(lg); lamp(s, 0x8fd0ff, 1.2, .2, 1.35, -.45, 2); for (let i = 0; i < 4; i++) sph(.07, mat(0xd08a34, { roughness: 1 }), -.7 + i * .13, 1.08, -.1 + (i % 2) * .1, s, 1.2, .6, 1); cyl(.3, .24, .03, mat(0xffffff), -.5, 1.045, -.05, s);
-  onUpdate((dt, t) => { z.update(dt); z.joints.eR.rotation.z = Math.sin(t * 23) * .08; z.joints.eL.rotation.z = Math.sin(t * 19) * .08; }); music('code'); cine(true); const tvN = V(Math.sin(1.15), 0, Math.cos(1.15)), tvP = Kt.tv.position.clone(); Kt.ep.t0 = G.time; Kt.ep.loud = 1; shot(tvP.clone().addScaledVector(tvN, 2.6), tvP, 40); fade(0, .5); await wait(3.9); await camTo(tvP.clone().addScaledVector(tvN, 2.4), tvP, 38, 9.4, ease.lin); Kt.ep.loud = 0; await camTo([-1.2, 1.56, .95], [-1.06, 1.31, -.5], 38, 1.5); sfx.buzz(); await say('zek', 'Coffee is still good.'); await camTo([1.5, 1.8, 1.6], [.1, 1.45, -.9], 40, 1.2); await say('zek', 'Now I ship my fishing game.', { char: z }); z.setFace('happy'); camTo([.75, 1.65, 1.1], [.2, 1.62, -1], 36, 4, ease.lin); await say('zek', 'Every level grows from a graph grammar.', { char: z }); z.setFace('w'); shot([.2, 2.1, -2.2], [.2, 1.3, .2], 40); await camTo([.2, 1.75, -1.0], [.2, 1.22, .2], 34, .9, ease.in);
+  onUpdate((dt, t) => { z.update(dt); z.joints.eR.rotation.z = Math.sin(t * 23) * .08; z.joints.eL.rotation.z = Math.sin(t * 19) * .08; }); music('code'); cine(true);
+  const { tv, ep } = Kt, normal = V(0, 0, 1).applyQuaternion(tv.quaternion);
+  const seat = d => tv.position.clone().addScaledVector(normal, d);
+  ep.start = G.time;
+  ep.playing = true;
+  shot(seat(2.9), tv.position, 40);
+  fade(0, .45);
+  await camTo(seat(1.8), tv.position, 39.5, 1.35, ease.soft);
+  // Present the same canvas directly, independent of 3D render quality and camera aspect.
+  const show = ui('<button type="button">Skip episode ▸</button>', 'episode pass');
+  show.prepend(ep.canvas);
+  let lastMove = G.time;
+  function wake() {
+    lastMove = G.time;
+    show.classList.remove('idle');
+  }
+  window.addEventListener('pointermove', wake);
+  const cleanup = () => window.removeEventListener('pointermove', wake);
+  onEnd(cleanup);
+  await new Promise(resolve => {
+    const stop = onUpdate((dt, t) => {
+      // Once the screen has faded in, skip drawing the kitchen behind it.
+      s.userData.covered = t - ep.start > 1.65;
+      if (t - lastMove > 2.5) show.classList.add('idle');
+      if (t - ep.start >= EPISODE) finish();
+    });
+    function finish() {
+      s.userData.covered = false;
+      ep.playing = false;
+      ep.hold = Math.min(G.time - ep.start, EPISODE - .001);
+      tv.screen.material.emissiveMap.needsUpdate = true;
+      stop();
+      cleanup();
+      show.remove();
+      resolve();
+    }
+    show.querySelector('button').onclick = finish;
+  });
+  await camTo(seat(2.65), tv.position, 40, .65, ease.soft);
+  ep.hold = null;
+  await camTo([-1.2, 1.56, .95], [-1.06, 1.31, -.5], 38, 1.5);
+  sfx.buzz(); await say('zek', 'Coffee is still good.'); await camTo([1.5, 1.8, 1.6], [.1, 1.45, -.9], 40, 1.2); await say('zek', 'Now I ship my fishing game.', { char: z }); z.setFace('happy'); camTo([.75, 1.65, 1.1], [.2, 1.62, -1], 36, 4, ease.lin); await say('zek', 'Every level grows from a graph grammar.', { char: z }); z.setFace('w'); shot([.2, 2.1, -2.2], [.2, 1.3, .2], 40); await camTo([.2, 1.75, -1.0], [.2, 1.22, .2], 34, .9, ease.in);
   const r = await minigame({ title: 'GRAPH GRAMMAR', how: 'Grow the level. Then fish it.', art: 'graph', fallback: { fish: 0, val: 0, n: 0 } }, grammarGame);
   G.stats.dev = `Shipped a ${r.n}-node level, caught ${r.fish} fish`; cine(true); shot([.75, 1.65, 1.1], [.2, 1.62, -1], 36); z.setFace('smug'); await say('zek', 'Ship it. Game of the year.', { char: z }); await say('zek', "It's darts night.", { char: z }); await fade(1, .5, '#000');
 }

@@ -2,11 +2,20 @@
 import * as Guns from './guns.js';
 let last = null; export const probe = () => ({ ac, node: last, LV, mix, low: kit && kit.low }); // for sound checks
 let ac = null, master, mix, duckBus, musicBus, sfxBus, noiseBuf, verb, echo, muted = false, volume = .8, lvl = 1;
-const loud = () => muted ? 0 : (volume / .8) ** 1.7 * .8;
+const loud = () => muted ? 0 : volume;
+let paused = false;
+export function pauseAudio(value) {
+  paused = value;
+  if (!ac) return;
+  const action = paused || document.hidden ? ac.suspend() : ac.resume();
+  action.catch(() => {}); // A gesture will retry if the browser blocked resume.
+}
 export function unlock() {
+  if (paused || document.hidden) return;
   if (ac) { if (ac.state !== 'running') ac.resume().catch(() => { }); return; }
   const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
-  ac = new A(); build(); warmGuns();
+  try { ac = new A(); build(); warmGuns(); }
+  catch (err) { ac?.close().catch(() => {}); ac = master = echo = null; console.warn('Audio unavailable', err); }
 }
 // Everything meets in `mix`, is evened out by a gentle equaliser, held together by a compressor, caught by a limiter, and only then turned up or down.
 function build() {
@@ -23,7 +32,7 @@ function build() {
   echo = ac.createDelay(1); echo.delayTime.value = .3; const fb = ac.createGain(), lp = ac.createBiquadFilter(), eg = ac.createGain(); fb.gain.value = .38; lp.type = 'lowpass'; lp.frequency.value = 2400; eg.gain.value = .5; echo.connect(lp); lp.connect(fb); fb.connect(echo); lp.connect(eg); eg.connect(musicBus); eg.connect(verb);
 }
 // A hidden page draws nothing, so hold the sound there too instead of letting the queued music run on by itself.
-addEventListener('visibilitychange', () => { if (ac) (document.hidden ? ac.suspend() : ac.resume()).catch(() => { }); });
+document.addEventListener('visibilitychange', () => pauseAudio(paused));
 export const audioOn = () => !!ac && ac.state === 'running';
 const turn = () => { if (master) master.gain.setTargetAtTime(loud(), ac.currentTime, .015); };
 export function setMuted(m) { muted = m; turn(); }
@@ -178,7 +187,7 @@ export function tankMotor() {
 // The bedside clock: four piercing beeps, a breath, repeat, with the plastic case rattling on the desk. Returns stop().
 export function clockAlarm() {
   if (!ac) return () => { }; const g = ac.createGain(), bp = ac.createBiquadFilter(); bp.type = 'peaking'; bp.frequency.value = 2900; bp.gain.value = 9; bp.Q.value = 1.4; g.connect(bp); bp.connect(sfxBus); let n = 0;
-  const burst = () => { const v = Math.min(1, .62 + n++ * .13); for (let i = 0; i < 4; i++) { const at = i * .125; tone(2048, .075, 'square', .13 * v, { at, bus: g, atk: .002 }); tone(4096, .07, 'sine', .1 * v, { at, bus: g, atk: .002 }); tone(1024, .075, 'square', .05 * v, { at, bus: g }); for (let k = 0; k < 3; k++) noise(.014, .3 * v, 420, { type: 'bandpass', q: 5, at: at + k * .025, bus: g }); } };
+  const burst = () => { if (!audioOn()) return; const v = Math.min(1, .62 + n++ * .13); for (let i = 0; i < 4; i++) { const at = i * .125; tone(2048, .075, 'square', .13 * v, { at, bus: g, atk: .002 }); tone(4096, .07, 'sine', .1 * v, { at, bus: g, atk: .002 }); tone(1024, .075, 'square', .05 * v, { at, bus: g }); for (let k = 0; k < 3; k++) noise(.014, .3 * v, 420, { type: 'bandpass', q: 5, at: at + k * .025, bus: g }); } };
   burst(); const id = setInterval(burst, 820); let done = false;
   return () => { if (done) return; done = true; clearInterval(id); g.gain.setValueAtTime(0, ac.currentTime); setTimeout(() => bp.disconnect(), 200); };
 }
@@ -186,7 +195,7 @@ export function clockAlarm() {
 export function liquidLoop(fizz = 0) {
   if (!ac) return { set() { }, stop() { } }; const s = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noiseBuf; s.loop = true; b.type = 'bandpass'; b.Q.value = .8; b.frequency.value = 900; g.gain.value = 0; s.connect(b); b.connect(g); g.connect(sfxBus); s.start(); let nx = 0;
   return {
-    set(v, fill = .5) { const t = ac.currentTime; g.gain.setTargetAtTime(v * .16, t, .04); b.frequency.setTargetAtTime(600 + fill * 1500, t, .1); if (v > .1 && t > nx) { nx = t + .025 + Math.random() * .07; const f = (260 + fill * 620) * (.7 + Math.random() * .8); tone(f, .05 + Math.random() * .05, 'sine', .15 * v, { to: f * 1.9 }); } if (fizz && Math.random() < .5) noise(.02, .05 * fizz, 8000, { type: 'highpass' }); },
+    set(v, fill = .5) { const t = ac.currentTime; g.gain.setTargetAtTime(v * .16, t, .04); b.frequency.setTargetAtTime(600 + fill * 1500, t, .1); if (v > .1 && t > nx) { nx = t + .025 + Math.random() * .07; const f = (260 + fill * 620) * (.7 + Math.random() * .8); tone(f, .05 + Math.random() * .05, 'sine', .15 * v, { to: f * 1.9 }); } if (fizz && v > .1 && Math.random() < .5) noise(.02, .05 * fizz, 8000, { type: 'highpass' }); },
     stop() { g.gain.setTargetAtTime(0, ac.currentTime, .05); setTimeout(() => { try { s.stop(); } catch { } g.disconnect(); }, 400); },
   };
 }
@@ -229,7 +238,7 @@ const openBus = () => { const mk = to => { const g = ac.createGain(); g.connect(
 export function music(name) { if (name === cur) return; cur = name; stepI = 0; nextT = 0; if (ac) drop(); if (name && echo) echo.delayTime.value = Math.min(.95, 60 / TRACKS[name].bpm * .75); audioTick(); } // queue at once: the first frame of a scene can take seconds
 export function audioTick() {
   if (!ac || !cur || ac.state !== 'running') return;
-  const t = TRACKS[cur], sp = 60 / t.bpm / 4, now = ac.currentTime; if (nextT < now) { nextT = now + .04; if (!bus) openBus(); echo.delayTime.value = Math.min(.95, 60 / t.bpm * .75); }
+  const t = TRACKS[cur], sp = 60 / t.bpm / 4, now = ac.currentTime; if (!bus || nextT <= now) { nextT = now + .04; if (!bus) openBus(); echo.delayTime.value = Math.min(.95, 60 / t.bpm * .75); }
   base = now; while (nextT < now + AHEAD) {
     const i = stepI, s = i % 32, b16 = i % 16, sec = Math.floor(i / 32) % 4, at = nextT - now + (i % 2 ? sp * t.sw : 0), hum = .84 + Math.random() * .3; // four passes: plain, arpeggio, full, breakdown into a fill
     const b = t.bass[i % t.bass.length], l = t.lead[i % t.lead.length], ch = t.ch[s >> 3], brk = sec === 3 && s < 16 && !t.wash;

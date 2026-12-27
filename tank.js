@@ -64,25 +64,106 @@ export function makeBull() {
 export function hedgeSuit(z) {
   // painted steel that has been through something: chips down to bare metal on the edges, gouges, soot
   const worn = (base, dark, words) => tex(512, 512, (c, W, H) => { c.fillStyle = base; c.fillRect(0, 0, W, H); for (let i = 0; i < 26; i++) { c.fillStyle = pick(['rgba(0,0,0,.1)', 'rgba(255,255,255,.04)']); c.beginPath(); c.ellipse(rand(W), rand(H), rand(20, 90), rand(8, 40), rand(3), 0, TAU); c.fill(); } c.strokeStyle = dark; c.lineWidth = 7; c.strokeRect(34, 34, W - 68, H - 68); for (let i = 0; i < 90; i++) { c.fillStyle = pick(['#8d939d', '#6c727c', '#a4aab3']); const e = pick([0, 1, 2, 3]), a = rand(W), b = Math.random() ** 2.4 * 26, x = e < 2 ? a : e === 2 ? b : W - b, y = e < 2 ? e ? b : H - b : a; c.beginPath(); c.ellipse(x, y, rand(4, 20), rand(3, 9), e < 2 ? 0 : Math.PI / 2, 0, TAU); c.fill(); } c.lineCap = 'round'; for (let i = 0; i < 9; i++) { const x = rand(W), y = rand(H), a = rand(-.9, -.3), l = rand(60, 190); c.strokeStyle = pick(['rgba(170,176,186,.6)', 'rgba(8,6,12,.55)']); c.lineWidth = rand(2, 5); c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke(); } for (let i = 0; i < 3; i++) { const x = rand(W), y = rand(H), g = c.createRadialGradient(x, y, 2, x, y, 130); g.addColorStop(0, 'rgba(0,0,0,.34)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, W, H); } if (words) { c.font = '46px Bungee'; c.fillStyle = 'rgba(240,238,250,.7)'; c.textAlign = 'center'; for (const x of [128, 384]) c.fillText(words, x, 214); } });
-  const vi = mat(0xffffff, { map: worn('#43307f', '#1b1238'), roughness: .46, metalness: .55 }), wh = mat(0xffffff, { map: worn('#b9b4c4', '#5a5566'), roughness: .5, metalness: .4 }), dk = mat(0x17151c, { roughness: .6, metalness: .5 }), gm = mat(0x565b66, { roughness: .38, metalness: .9 }), rb = mat(0x0c0c0f, { roughness: .95 }), tl = glow(0x2ff0c8, 3.2), up = glow(0x35e07a, 2.4), dn = glow(0xff4a5a, 2.2), J = z.joints, T = z.torso, S = [], part = (p, from, f) => { const o = grp(0, 0, 0, p); f(o); fuse(o); o.visible = false; S.push({ o, from: V(...from) }); return S.length - 1; }, sets = [];
+  const vi = mat(0xffffff, { map: worn('#69713e', '#303b23'), roughness: .46, metalness: .55 }), wh = mat(0xffffff, { map: worn('#a1a46c', '#484c31'), roughness: .5, metalness: .4 }), dk = mat(0x17151c, { roughness: .6, metalness: .5 }), gm = mat(0x565b66, { roughness: .38, metalness: .9 }), rb = mat(0x0c0c0f, { roughness: .95 }), tl = glow(0x98efd6, 1.45), up = glow(0x35e07a, 2.4), dn = glow(0xff4a5a, 2.2), J = z.joints, T = z.torso, S = [], part = (p, from, f) => { const o = grp(0, 0, 0, p); f(o); fuse(o); o.visible = false; S.push({ o, from: V(...from) }); return S.length - 1; }, sets = [];
   const plate = (w, h, d, m, x, y, z2, o, rx = 0, ry = 0, rz = 0) => { const q = rbox(w, h, d, Math.min(w, h, d) * .32, m, x, y, z2, o); q.rotation.set(rx, ry, rz); return q; }, bolt = (x, y, z2, o) => { const b = cyl(.012, .012, .012, gm, x, y, z2, o, 6); b.rotation.x = Math.PI / 2; };
-  // legs: slabs over the thighs, spiked knees, greaves, and boots like small cars
-  sets.push(['L', 'R'].flatMap((s, i) => { const k = i ? -1 : 1; return [part(J['l' + s], [k * 1.4, 0, .3], o => { cyl(.125, .12, .17, rb, 0, -.09, 0, o); plate(.2, .17, .09, vi, k * .01, -.085, .105, o, -.06); plate(.08, .18, .2, vi, k * .125, -.085, .0, o, 0, 0, k * .07); plate(.12, .035, .1, wh, 0, -.02, .115, o); plate(.06, .1, .11, dk, k * .165, -.1, 0, o); bolt(-.06, -.14, .152, o); bolt(.06, -.14, .152, o); }), part(J['k' + s], [k * 1.4, 0, .4], o => { cyl(.12, .13, .17, rb, 0, -.09, 0, o); plate(.2, .13, .11, wh, 0, .0, .1, o, .18); const sp = M(new THREE.ConeGeometry(.045, .12, 4), gm, 0, .005, .2, o); sp.rotation.x = Math.PI / 2; plate(.22, .2, .1, vi, 0, -.125, .115, o, -.1); plate(.05, .17, .05, wh, 0, -.12, .17, o, -.1); for (const q of [-1, 1]) { plate(.06, .19, .2, vi, q * .125, -.12, 0, o); box(.012, .08, .03, tl, q * .157, -.12, .03, o); } plate(.2, .18, .09, dk, 0, -.12, -.1, o); }), part(z['foot' + s], [k * 1.4, 0, .6], o => { plate(.28, .17, .3, vi, 0, .03, -.01, o); plate(.27, .12, .2, wh, 0, .0, .22, o, .16); plate(.31, .07, .5, rb, 0, -.045, .065, o); for (let q = 0; q < 4; q++) box(.312, .03, .035, gm, 0, -.06, -.12 + q * .12, o); plate(.24, .04, .06, gm, 0, .075, .16, o, .3); })]; }));
+  // legs: slabs over the thighs, reinforced knees, greaves, and boots like small cars
+  sets.push(['L', 'R'].flatMap((s, i) => { const k = i ? -1 : 1; return [part(J['l' + s], [k * 1.4, 0, .3], o => { cyl(.125, .12, .17, rb, 0, -.09, 0, o); plate(.2, .17, .09, vi, k * .01, -.085, .105, o, -.06); plate(.08, .18, .2, vi, k * .125, -.085, .0, o, 0, 0, k * .07); plate(.12, .035, .1, wh, 0, -.02, .115, o); plate(.06, .1, .11, dk, k * .165, -.1, 0, o); bolt(-.06, -.14, .152, o); bolt(.06, -.14, .152, o); }), part(J['k' + s], [k * 1.4, 0, .4], o => { cyl(.12, .13, .17, rb, 0, -.09, 0, o); plate(.2, .13, .11, wh, 0, .0, .1, o, .18); plate(.14,.085,.045,vi,0,0,.162,o,.18); plate(.22, .2, .1, vi, 0, -.125, .115, o, -.1); plate(.05, .17, .05, wh, 0, -.12, .17, o, -.1); for (const q of [-1, 1]) { plate(.06, .19, .2, vi, q * .125, -.12, 0, o); box(.012, .08, .03, tl, q * .157, -.12, .03, o); } plate(.2, .18, .09, dk, 0, -.12, -.1, o); }), part(z['foot' + s], [k * 1.4, 0, .6], o => { plate(.28, .17, .3, vi, 0, .03, -.01, o); plate(.27, .12, .2, wh, 0, .0, .22, o, .16); plate(.31, .07, .5, rb, 0, -.045, .065, o); for (let q = 0; q < 4; q++) box(.312, .03, .035, gm, 0, -.06, -.12 + q * .12, o); plate(.24, .04, .06, gm, 0, .075, .16, o, .3); })]; }));
   // body: a barrel of plate, a belt that carries things, a pack that hums
   sets.push([part(T, [0, .2, 1.8], o => { const a = sph(.318, dk, 0, .235, 0, o, 1.04, 1.02, .95); a.castShadow = true; for (const k of [-1, 1]) { plate(.27, .2, .12, vi, k * .142, .36, .235, o, -.3, k * .34, -k * .06); plate(.2, .035, .05, wh, k * .145, .455, .215, o, -.4, k * .34); plate(.13, .25, .22, vi, k * .285, .2, .06, o, 0, k * .3, k * .1); for (let i = 0; i < 3; i++) plate(.2, .058, .08, i % 2 ? gm : wh, k * .11, .2 - i * .072, .295 - i * .012, o, .1 + i * .06, k * .3); bolt(k * .22, .42, .29, o); bolt(k * .06, .3, .352, o); } plate(.1, .1, .05, gm, 0, .33, .325, o, -.2); const cr = sph(.034, tl, 0, .33, .355, o); cr.scale.z = .5; cyl(.29, .275, .09, rb, 0, -.03, 0, o, 32); for (let i = 0; i < 9; i++) { const q = (i - 4) * .4; if (i === 4) continue; plate(.09, .1, .055, i % 2 ? gm : dk, Math.sin(q) * .3, -.035, Math.cos(q) * .3, o, 0, q); } plate(.13, .1, .05, wh, 0, -.03, .3, o); tube([[-.045, -.05, .33], [-.015, -.02, .332], [.01, -.035, .332], [.045, .0, .33]], .008, up, o, false, 14); const gg = M(new THREE.TorusGeometry(.215, .05, 10, 40), vi, 0, .475, .01, o); gg.rotation.x = Math.PI / 2 + .12; }), part(T, [0, .4, -1.8], o => { plate(.44, .42, .2, vi, 0, .28, -.33, o); plate(.3, .3, .1, dk, 0, .28, -.45, o); for (let i = 0; i < 4; i++) plate(.24, .025, .03, gm, 0, .19 + i * .06, -.505, o); for (const s of [-1, 1]) { cyl(.085, .1, .34, wh, s * .2, .22, -.42, o, 20); cyl(.07, .07, .02, tl, s * .2, .045, -.42, o, 16); cyl(.03, .035, .16, gm, s * .2, .47, -.42, o, 12); plate(.1, .08, .16, gm, s * .15, .48, -.24, o, -.3); } cyl(.006, .006, .5, gm, .17, .7, -.36, o, 6); sph(.016, dn, .17, .96, -.36, o); })]);
   // arms: layered shoulders carrying a price chart, elbow cops, gauntlets with knuckles
-  sets.push(['L', 'R'].flatMap((s, i) => { const k = i ? -1 : 1; return [part(J['a' + s], [k * 1.6, .6, 0], o => { sph(.13, rb, k * .01, .0, 0, o); plate(.2, .07, .29, wh, k * .055, .1, 0, o, 0, 0, -k * .32); plate(.075, .17, .28, vi, k * .15, .015, 0, o, 0, 0, k * .16); plate(.065, .13, .24, vi, k * .168, -.09, 0, o, 0, 0, k * .1); plate(.03, .05, .24, gm, k * .19, -.05, 0, o, 0, 0, k * .1); cyl(.1, .095, .13, rb, 0, -.11, 0, o, 20); for (const [j, [h, y]] of [[.1, .18], [.16, .21], [.22, .24]].entries()) { const q = i ? 2 - j : j, m = i ? dn : up; box(.024, h * .62, .04, m, k * .07, y, -.075 + q * .075, o); box(.007, h, .007, m, k * .07, y, -.075 + q * .075, o); } }), part(J['e' + s], [k * 1.6, -.3, .3], o => { cyl(.1, .092, .15, rb, 0, -.085, 0, o, 22); sph(.085, gm, 0, .0, -.05, o, 1, .9, .8); plate(.1, .17, .2, vi, k * .075, -.09, 0, o, 0, 0, k * .05); plate(.19, .16, .07, vi, 0, -.095, .085, o); plate(.04, .15, .04, wh, 0, -.095, .125, o); box(.014, .1, .05, tl, k * .13, -.09, 0, o); plate(.21, .035, .21, gm, 0, -.165, 0, o); sph(.09, rb, 0, -.212, .005, o, 1, .95, 1.05); plate(.17, .06, .05, wh, 0, -.215, .085, o); })]; }));
-  // the helmet: one big screen for a face, a swept fin like the hood it replaces
-  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128; const c = cv.getContext('2d'), ct = new THREE.CanvasTexture(cv); ct.colorSpace = THREE.SRGBColorSpace; ct.magFilter = THREE.NearestFilter; let mood = '', tk = 0;
-  const face = (m, talk) => { const id = m + talk; if (id === mood) return; mood = id; c.fillStyle = '#04100e'; c.fillRect(0, 0, 128, 128); c.fillStyle = 'rgba(47,240,200,.13)'; for (let i = 0; i < 9; i++) c.fillRect(0, i * 15, 128, 2); c.fillStyle = '#4dffd8'; const px = (x, y, w, h) => c.fillRect(x, y, w, h); for (const x of [40, 88]) { if (m === 'shock') { px(x - 11, 36, 22, 34); c.fillStyle = '#04100e'; px(x - 4, 48, 8, 10); c.fillStyle = '#4dffd8'; } else if (m === 'happy') { px(x - 12, 54, 6, 8); px(x - 7, 47, 6, 8); px(x - 2, 42, 6, 8); px(x + 3, 47, 6, 8); px(x + 8, 54, 6, 8); } else { px(x - 12, 48, 24, 13); if (m === 'smug') { c.fillStyle = '#04100e'; px(x + (x < 64 ? -12 : -12), 48, 24, 5); c.fillStyle = '#4dffd8'; } } } if (talk) px(50, 82, 28, 18); else if (m === 'shock') px(54, 82, 20, 20); else for (const [x, y] of [[40, 80], [46, 86], [52, 90], [58, 84], [64, 80], [70, 84], [76, 90], [82, 86], [88, 80]]) px(x - 3, y, 7, 7); ct.needsUpdate = true; }; face('w', false);
-  const he = grp(0, 0, 0, z.head), r = z.headR; { sph(r * 1.2, vi, 0, .01, -.03, he, 1, 1.03, 1.02); sph(r * 1.04, dk, 0, -.01, .1, he, .97, .98, 1.0); const v = M(new THREE.SphereGeometry(r * 1.075, 40, 30, Math.PI / 2 - .92, 1.84, Math.PI / 2 - .74, 1.42), new THREE.MeshStandardMaterial({ color: 0x050a0a, map: null, emissive: 0xffffff, emissiveMap: ct, emissiveIntensity: 1.35, roughness: .12 }), 0, -.01, .105, he); v.castShadow = false; const rim = []; for (let i = 0; i < 30; i++) { const a = i / 30 * TAU, x = Math.cos(a), y = Math.sin(a); rim.push([Math.sign(x) * Math.abs(x) ** .7 * r * .9, Math.sign(y) * Math.abs(y) ** .7 * r * .8 - .01, .105 + r * 1.06 * Math.sqrt(Math.max(.05, 1 - Math.abs(x) ** 1.4 * .66 - Math.abs(y) ** 1.4 * .5))]); } tube(rim, .036, wh, he, true, 80);
-    const fin = grp(0, r * 1.02, -.06, he); fin.rotation.x = -.35; side([[.26, 0], [.1, .3], [-.5, .5], [-.3, .06], [-.3, 0]], .11, wh, 0, fin, .03); side([[.05, .1], [0, .2], [-.36, .37], [-.24, .1]], .125, tl, 0, fin, .01); for (const s of [-1, 1]) { const d = cyl(.17, .19, .1, wh, s * r * 1.16, 0, -.03, he, 32); d.rotation.z = Math.PI / 2; const e = cyl(.1, .1, .115, tl, s * r * 1.165, 0, -.03, he, 24); e.rotation.z = Math.PI / 2; } }
-  plate(r * 1.5, .085, .16, vi, 0, r * .86, r * .82, he, .42); plate(r * .5, .1, .2, wh, 0, r * .98, r * .66, he, .5); for (const s of [-1, 1]) { plate(.1, .24, .3, vi, s * r * .98, -r * .5, r * .42, he, .1, -s * .35, s * .22); plate(.06, .1, .14, gm, s * r * .86, -r * .82, r * .72, he, .2, -s * .5); for (let i = 0; i < 3; i++) plate(.03, .02, .1, rb, s * r * 1.12, -r * .36 - i * .045, r * .5, he, 0, -s * .35); plate(.05, .07, .16, gm, s * r * .72, r * .86, r * .5, he, .4, -s * .4); } plate(r * .86, .09, .12, wh, 0, -r * 1.0, r * .78, he, -.3); for (let i = 0; i < 5; i++) box(.022, .05, .02, rb, (i - 2) * .05, -r * 1.0, r * .78 + .062, he);
+  sets.push(['L', 'R'].flatMap((s, i) => { const k = i ? -1 : 1; return [part(J['a' + s], [k * 1.6, .6, 0], o => { sph(.13, rb, k * .01, .0, 0, o); plate(.29, .115, .34, vi, k * .085, .102, 0, o, 0, 0, -k * .32);
+    plate(.19, .054, .32, wh, k * .115, .151, 0, o, 0, 0, -k * .32); plate(.075, .17, .28, vi, k * .15, .015, 0, o, 0, 0, k * .16); plate(.065, .13, .24, vi, k * .168, -.09, 0, o, 0, 0, k * .1); plate(.03, .05, .24, gm, k * .19, -.05, 0, o, 0, 0, k * .1); cyl(.1, .095, .13, rb, 0, -.11, 0, o, 20); for (const [j, [h, y]] of [[.1, .18], [.16, .21], [.22, .24]].entries()) { const q = i ? 2 - j : j, m = i ? dn : up; box(.024, h * .62, .04, m, k * .07, y, -.075 + q * .075, o); box(.007, h, .007, m, k * .07, y, -.075 + q * .075, o); } }), part(J['e' + s], [k * 1.6, -.3, .3], o => { cyl(.1, .092, .15, rb, 0, -.085, 0, o, 22); sph(.085, gm, 0, .0, -.05, o, 1, .9, .8); plate(.1, .17, .2, vi, k * .075, -.09, 0, o, 0, 0, k * .05); plate(.19, .16, .07, vi, 0, -.095, .085, o); plate(.04, .15, .04, wh, 0, -.095, .125, o); box(.014, .1, .05, tl, k * .13, -.09, 0, o); plate(.21, .035, .21, gm, 0, -.165, 0, o); sph(.09, rb, 0, -.212, .005, o, 1, .95, 1.05);
+    for (let n=-1.5;n<=1.5;n++) plate(.039,.077,.048,gm,n*.043,-.224,.072-Math.abs(n)*.009,o,-.25);
+    plate(.065,.094,.066,dk,-k*.082,-.201,.045,o,-.38,k*.32); })]; }));
+  // Armoured trading helmet. The amber lens follows a curved polygonal gasket.
+  const he = grp(0, 0, 0, z.head), amber = new THREE.MeshPhysicalMaterial({
+    color: 0xff940a, metalness: .85, roughness: .13, clearcoat: .72,
+    envMap: K.shineEnv('day'), envMapIntensity: 1.55, emissive: 0x552100, emissiveIntensity: .45
+  });
+  plate(.98, .91, .88, vi, 0, .025, -.055, he);
+  // Folded armour plates. All outlines use head-local metres, with +Z out of the visor.
+  const olive = mat(0x788653,{roughness:.55,metalness:.32});
+  const highlight = mat(0x99a474,{roughness:.5,metalness:.28});
+  const faceplate = (outline, depth, front, material, parent=he) => {
+    const shape = new THREE.Shape(outline.map(([x,y])=>new THREE.Vector2(x,y)));
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth, bevelThickness:.008, bevelSize:.008, bevelSegments:1
+    });
+    return M(geo, material, 0, 0, front-depth, parent);
+  };
+  faceplate([[-.43,.32],[-.29,.49],[-.22,.527],[.22,.527],[.29,.49],[.43,.32],[.39,.245],[-.39,.245]],.62,.299,olive);
+  faceplate([[-.235,.488],[-.19,.516],[.19,.516],[.235,.488],[.26,.377],[.157,.346],[-.157,.346],[-.26,.377]],.22,.381,highlight).rotation.x=.15;
+  plate(.94, .68, .49, dk, 0, -.032, .19, he);
+  const lens = (scale, depth, material) => {
+    // Continuous normals across the visor with a tighter wrap at the temples.
+    const positions = [], indices = [];
+    for (let i = 0; i <= 40; i++) {
+      const u = (i-20)/20, v = Math.abs(u);
+      const top = .196-.018*v-.061*Math.max(0,(v-.80)/.20);
+      const bottom = -.168+.032*v+.182*Math.max(0,(v-.53)/.47);
+      for (let j=0; j<=8; j++) {
+        const y = lerp(bottom,top,j/8)*scale, x = .45*u*scale;
+        positions.push(x,.044+y,depth-.68*x*x-.44*y*y);
+        if (i && j) {
+          const b = positions.length/3 - 1;
+          indices.push(b-10,b-1,b, b-10,b,b-9);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions,3));
+    geo.setIndex(indices); geo.computeVertexNormals(); material.side = THREE.DoubleSide;
+    M(geo, material, 0, 0, 0, he);
+  };
+  lens(1.09,.547,rb); lens(1,.56,amber);
+  // Fine protective seam on the inner layer of the lens.
+  const seam = mat(0x783f17,{metalness:.45,roughness:.3});
+  for (const k of [-1,1]) {
+    const edge = [[0,.136],[.072,.165],[.23,.151],[.275,.116],[.33,.103],[.35,.044],[.279,-.034],[.231,-.003],[.104,.006],[0,.006]];
+    tube(edge.map(([x,y])=>[k*x,y,.565-.68*x*x-.44*(y-.044)**2]),.004,seam,he,false,50);
+  }
+  // Raised brow ridge above a shadowed inner rim.
+  faceplate([[-.447,.245],[-.34,.347],[-.15,.38],[.15,.38],[.34,.347],[.447,.245],[.365,.209],[.26,.247],[-.26,.247],[-.365,.209]],.26,.497,olive);
+  faceplate([[-.342,.282],[-.28,.34],[.28,.34],[.342,.282],[.27,.259],[-.27,.259]],.065,.57,highlight);
+  faceplate([[-.295,.246],[-.21,.267],[.21,.267],[.295,.246],[.26,.236],[-.26,.236]],.065,.575,dk);
+  const radio = glow(0xffaa34,1.2);
+  for (const k of [-1,1]) {
+    const temple = grp(k*.406,0,.325,he);
+    temple.rotation.y=k*.68;
+    const panel = (pts,d,f,m) => faceplate(pts.map(([x,y])=>[k*x,y]),d,f,m,temple);
+    panel([[-.07,.302],[.11,.29],[.21,.184],[.23,-.16],[.12,-.23],[.08,.121],[-.07,.186]],.22,.147,olive);
+    panel([[-.09,.28],[.052,.302],[.132,.27],[.084,.226],[-.072,.217]],.17,.172,highlight);
+    panel([[.12,.074],[.206,.102],[.253,.018],[.248,-.168],[.169,-.194],[.124,-.13]],.2,.17,olive);
+    panel([[.15,.042],[.211,.055],[.215,-.114],[.18,-.148],[.151,-.112]],.035,.187,dk);
+    for(const y of [0,-.079]) {
+      cyl(.026,.026,.021,gm,k*.182,y,.198,temple,12).rotation.x=Math.PI/2;
+      cyl(.014,.014,.026,rb,k*.182,y,.201,temple,6).rotation.x=Math.PI/2;
+    }
+    const cheek = grp(k*.30,-.158,.451,he);
+    cheek.rotation.y = k*.51;
+    faceplate([[-.216,-.035],[-.09,.026],[.184,.203],[.207,.014],[.155,-.123],[-.124,-.281],[-.216,-.165]].map(([x,y])=>[k*x,y]),.213,.049,olive,cheek);
+    const vent = grp(.045*k,-.037,.06,cheek);
+    vent.rotation.z=-k*.49;
+    plate(.202,.088,.032,rb,0,0,0,vent);
+    for(let i=-2;i<=2;i++) plate(.03,.063,.024,gm,i*.034,0,.017,vent);
+    box(.044,.014,.022,radio,k*.063,.258,.573,he);
+  }
+  faceplate([[-.2,-.137],[0,-.18],[.2,-.137],[.217,-.309],[.103,-.445],[-.103,-.445],[-.217,-.309]],.227,.531,olive);
+  faceplate([[-.159,-.14],[-.095,-.061],[.095,-.061],[.159,-.14],[.091,-.201],[-.091,-.201]],.06,.563,rb);
+  faceplate([[-.116,-.141],[-.079,-.089],[.079,-.089],[.116,-.141],[.054,-.18],[-.054,-.18]],.032,.577,gm);
+  faceplate([[-.097,-.18],[.097,-.18],[.066,-.269],[-.066,-.269]],.03,.571,highlight);
+  for (const y of [-.228,-.251]) box(.135,.011,.012,rb,0,y,.579,he);
+  const badge = sign('Z / 41', {w:.142,h:.042,fg:'#f6efc6',size:74,px:256});
+  badge.position.set(0,.311,.58); he.add(badge);
   fuse(he); he.visible = false; const bare = z.head.children.filter(o => o !== he).map(o => [o, o.visible]), A = { sets, S, he };
   A.on = (i, k) => { for (const j of sets[i]) { const { o, from } = S[j]; o.visible = k > .01; o.position.copy(from).multiplyScalar((1 - k) ** 2); o.rotation.set((1 - k) * 2.4, (1 - k) * 1.6, 0); o.scale.setScalar(lerp(.6, 1, k)); } };
-  A.helmet = k => { he.visible = k > .01; he.position.y = (1 - k) * 1.5; he.scale.setScalar(k >= 1 ? 1 : 1.15); bare.forEach(([o, v]) => { o.visible = v && k < 1; }); };
+  A.helmet = k => { he.visible = k > .01; he.position.y = (1 - k) * 1.5; he.scale.setScalar(1 + .15 * (1 - k)); bare.forEach(([o, v]) => { o.visible = v && k < 1; }); };
   A.wear = () => { sets.forEach((_, i) => A.on(i, 1)); A.helmet(1); };
-  A.update = dt => { tk += dt; const e = z.expr; face(['happy', 'shock', 'smug'].includes(e) ? e : 'w', z.talking && Math.sin(tk * 22) > 0); }; return A;
+  let tk = 0;
+  A.update = dt => {
+    tk += dt;
+    radio.emissiveIntensity = z.talking ? 2.6 + Math.sin(tk * 29) * 1.8 : .55;
+  }; return A;
 }
 
 // ---------- the bears ----------
@@ -136,8 +217,8 @@ export function makeBattle(s, bull, field) {
   let vy = field.start.yaw, vp = -.05; const fwd = V(), sh = () => { fwd.set(Math.sin(vy) * Math.cos(vp), Math.sin(vp), Math.cos(vy) * Math.cos(vp)); C.pos.set(pos.x - Math.sin(vy) * 11, 6.3, pos.z - Math.cos(vy) * 11); C.look.copy(C.pos).addScaledVector(fwd, 20); C.look.y -= 2.6; C.fov = 56 + bull.kick * 5; }; const view = () => { vy = field.start.yaw; sh(); return [C.pos.toArray(), C.look.toArray(), C.fov]; };
 
   const play = () => minigame({ title: 'THE BULL', how: COARSE ? 'Left stick drives. Touch and hold to aim and fire.' : 'WASD drives. Aim with the mouse. Hold to fire.', art: 'tank', fallback: { k: 0, bail: 0, trees: 0 } }, (mg, done) => {
-    loadGuns(); live = true; const bx = mg.ui('<div>The Bull</div><div class="meter"><i style="width:100%"></i></div><div id="nn">12 robot bears</div>', 'topbox pass'), hud = mg.ui('<canvas></canvas>', 'pass').firstChild, c = hud.getContext('2d'); hud.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none';
-    const yell = (t, col) => { document.querySelectorAll('.pop').forEach(o => o.remove()); pop(t, col, mg); }, stick = { x: 0, y: 0 }; if (COARSE) { const el = mg.ui('<i></i>', 'stick'), nb = el.firstChild; let id = null; const mv = e => { if (e.pointerId !== id) return; e.stopPropagation(); const r = el.getBoundingClientRect(); let x = (e.clientX - r.left - r.width / 2) / 46, y = (e.clientY - r.top - r.height / 2) / 46; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } stick.x = x; stick.y = -y; nb.style.transform = `translate(${x * 40}px,${y * 40}px)`; }, off = e => { if (e.pointerId !== id) return; e.stopPropagation(); id = null; stick.x = stick.y = 0; nb.style.transform = ''; }; el.addEventListener('pointerdown', e => { e.stopPropagation(); id = e.pointerId; try { el.setPointerCapture(id); } catch { } mv(e); }); el.addEventListener('pointermove', mv); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); }
+    loadGuns(); live = true; const bx = mg.ui('<div>The Bull</div><div class="meter"><i style="width:100%"></i></div><div id="nn">12 robot bears</div>', 'topbox combat pass'), hud = mg.ui('<canvas></canvas>', 'pass').firstChild, c = hud.getContext('2d'); hud.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none';
+    const yell = (t, col) => { pop(t, col, mg); }, stick = { x: 0, y: 0 }; if (COARSE) { const el = mg.ui('<i></i>', 'stick'), nb = el.firstChild; let id = null; const mv = e => { if (e.pointerId !== id) return; e.stopPropagation(); const r = el.getBoundingClientRect(); let x = (e.clientX - r.left - r.width / 2) / 46, y = (e.clientY - r.top - r.height / 2) / 46; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } stick.x = x; stick.y = -y; nb.style.transform = `translate(${x * 40}px,${y * 40}px)`; }, off = e => { if (e.pointerId !== id) return; e.stopPropagation(); id = null; stick.x = stick.y = 0; nb.style.transform = ''; }; el.addEventListener('pointerdown', e => { e.stopPropagation(); id = e.pointerId; try { el.setPointerCapture(id); } catch { } mv(e); }); el.addEventListener('pointermove', mv); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); }
     let hp = 100, k = 0, bail = 0, cool = 0, wave = 0, atk = 3, over = 0, hurt = 0, mark = 0, safe = 0; const aim = V(0, 1, 40), ray = V(), foes = () => E.filter(e => e.st === 'fly'), send = L => L.forEach(([i, a, r]) => spawn(E[i], vy + a, r)); E.forEach(e => { e.live = true; }); foes().forEach(e => { e.a = Math.atan2(e.p.x - pos.x, e.p.z - pos.z); }); sh();
     const next = () => { wave++; if (wave === 1) { yell('MORE BEARS', '#ff6a4a'); sfx.alarm(); send([[4, -.6, 50], [5, .55, 52], [6, 1.5, 46], [7, -1.6, 48]]); } else if (wave === 2) { yell('THE BIG BEAR', '#ff3b2a'); sfx.alarm(); send([[11, .05, 54], [8, -.8, 48], [9, .85, 48], [10, 2.4, 44]]); } else if (!over) { over = 2.6; tween(.35, q => { G.ts = lerp(.35, 1, q); }, ease.lin, true); yell('BULL MARKET', '#3dff8b'); sfx.fanfare(); } };
     hitAll = (p, r) => { for (const e of foes()) if (e.p.distanceTo(p) < r) hitBear(e, 3); }; razed = 0;
