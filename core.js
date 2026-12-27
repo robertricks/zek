@@ -38,16 +38,23 @@ export const cam = new THREE.PerspectiveCamera(45, 1, .05, 4000);
 const pm = new THREE.PMREMGenerator(renderer);
 export const envTex = pm.fromScene(new RoomEnvironment(), .04).texture;
 const PHONE = matchMedia('(pointer:coarse)').matches, post = new Post(renderer, cam, PHONE), { gloss, smaa } = post; let glossOff = false;
-// Showroom extras (reflections, ambient occlusion, SMAA) for the car scene only; null turns them off.
+// Showroom reflections and ambient occlusion. Null turns them off.
 export const setGloss = o => { gloss.enabled = !!o && !glossOff; smaa.enabled = gloss.enabled && !PHONE; if (o) gloss.set(o); };
 export const setBloom = (s, th = .92) => { post.bloom.strength = s; post.bloom.threshold = th; };
 
 let W = 1, H = 1;
+// At high resolutions the 4x HDR resolve can stall during the flight battle.
+// Keep native pixels and bloom, and smooth the final image in screen space.
+function sizePost(){
+  const flightAA=!!G.scene?.userData.dog && canvas.width*canvas.height>2100000;
+  post.setSize(canvas.width, canvas.height, G.quality < .8 || flightAA);
+  smaa.enabled=!PHONE && (gloss.enabled || flightAA);
+}
 export function resize() {
   W = Math.max(1, innerWidth); H = Math.max(1, innerHeight);
   const pr = Math.min(devicePixelRatio || 1, 1.5) * G.quality;
   renderer.setPixelRatio(pr); renderer.setSize(W, H, false);
-  post.setSize(canvas.width, canvas.height, G.quality < .8);
+  sizePost();
   cam.aspect = W / H;
   if (G.manual) draw();
 }
@@ -423,7 +430,15 @@ export function step(rdt) {
 }
 // First frame of a scene (the screen is still black): prepare everything in it, hidden parts included, so nothing freezes when it first shows up.
 let warmed = null; function warm(s) { warmed = s; renderer.setRenderTarget(post.main); renderer.compile(s, cam); renderer.setRenderTarget(null); const seen = new Set(); s.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) for (const k of ['map', 'emissiveMap', 'bumpMap', 'normalMap', 'roughnessMap']) { const t = m[k]; if (t && t.image && !seen.has(t)) { seen.add(t); renderer.initTexture(t); } } }); }
-export function draw() { if (!G.scene) return; if (warmed !== G.scene) warm(G.scene); post.useBloom = G.bloom; post.render(G.scene); }
+export function draw() {
+  if (!G.scene) return;
+  if (warmed !== G.scene) {
+    sizePost();
+    warm(G.scene);
+  }
+  post.useBloom = G.bloom;
+  post.render(G.scene);
+}
 let last = 0, slow = 0, frames = 0, sum = 0, before = 0, cappedScene = null;
 let lastDraw = -Infinity, fast = 0, lastScene = null;
 function loop(now) {

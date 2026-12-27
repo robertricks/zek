@@ -30,7 +30,7 @@ export function turret(J) {
   const fl = new THREE.Sprite(new THREE.SpriteMaterial({ blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, map: tex(128, 128, c => { c.fillStyle = '#000'; c.fillRect(0, 0, 128, 128); c.translate(64, 64); const g = c.createRadialGradient(0, 0, 0, 0, 0, 40); g.addColorStop(0, '#fff'); g.addColorStop(.3, '#ffd34a'); g.addColorStop(1, '#000'); c.fillStyle = g; c.fillRect(-64, -64, 128, 128); c.fillStyle = '#ffb02e'; for (let i = 0; i < 7; i++) { c.rotate(TAU / 7); c.beginPath(); c.moveTo(-7, 8); c.lineTo(0, 62); c.lineTo(7, 8); c.fill(); } }) })); fl.position.set(0, 0, 2.05); fl.visible = false; B.add(fl); const li = new THREE.PointLight(0xffb04a, 0, 9, 1.4); li.position.set(0, .2, 2); P.add(li);
   z.reach = { L: { p: V(), w: 1 }, R: { p: V(), w: 1 } }; Y.visible = false; const T = { R, Y, P, B, z, door, fl, li, spin: 0, yaw: 0, pitch: 0, flash: 0, muzzle: () => P.localToWorld(V(0, 0, 2.75)) };
   T.lift = k => { Y.visible = k > .001; Y.position.y = -1.95 * (1 - k); }; T.open = k => door.forEach((d, i) => { d.rotation.z = (i ? -1 : 1) * 2.15 * k; });
-  T.update = dt => { Y.rotation.y = T.yaw; P.rotation.x = -T.pitch + rand(-.009, .009) * T.flash; P.position.z = .66 - T.flash * .11; B.rotation.z += T.spin * dt; T.flash = Math.max(0, T.flash - dt * 16); fl.visible = T.flash > .1; fl.scale.setScalar(.6 + T.flash * rand(.7, 1.35)); fl.material.rotation = rand(TAU); li.intensity = T.flash * 22; if (!Y.visible) return; grips[0].getWorldPosition(z.reach.L.p); grips[1].getWorldPosition(z.reach.R.p); z.headX = -T.pitch * .5; z.update(dt); }; return T;
+  T.update = dt => { Y.rotation.y = T.yaw; P.rotation.x = -T.pitch + rand(-.009, .009) * T.flash; P.position.z = .66 - T.flash * .11; B.rotation.z += T.spin * dt; T.flash = Math.max(0, T.flash - dt * 16); fl.visible = T.flash > .1; fl.scale.setScalar(.6 + T.flash * rand(.7, 1.35)); fl.material.rotation = rand(TAU); li.intensity = T.flash * 22 + (T.fill || 0); if (!Y.visible) return; grips[0].getWorldPosition(z.reach.L.p); grips[1].getWorldPosition(z.reach.R.p); z.headX = -T.pitch * .5; z.update(dt); }; return T;
 }
 
 // Draw a turbine vortex, fast wisps and its leading pressure ring in one
@@ -130,15 +130,14 @@ function slipstream(parent) {
   };
 }
 
-// Bake the cloud detail once. Two counter-rotating samples give the storm
-// depth without ray marching the sky during sustained fire.
+// Bake the cloud detail once and advect the layers at different speeds.
 function stormSky(parent){
   const clouds=tex(512,512,(ctx,size)=>{
     const tile=document.createElement('canvas'), g=tile.getContext('2d');
     ctx.globalCompositeOperation='lighter';
     for(let n=8;n<=256;n*=2){
       // Wrap the outer samples too, so bilinear interpolation is continuous
-      // where the rotating sky crosses an edge of the noise tile.
+      // where the sky crosses an edge of the noise tile.
       tile.width=tile.height=n+2;
       const image=g.createImageData(n+2,n+2), samples=new Uint8Array(n*n);
       for(let i=0;i<samples.length;i++) samples[i]=Math.random()*256;
@@ -154,7 +153,7 @@ function stormSky(parent){
   },{repeat:[1,1]});
   clouds.colorSpace=THREE.NoColorSpace;
   clouds.anisotropy=1;
-  const uniforms={clouds:{value:clouds},time:{value:0},strength:{value:0},pulse:{value:0}};
+  const uniforms={clouds:{value:clouds},time:{value:0},strength:{value:0},pulse:{value:0},beam:{value:0}};
   const material=new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,uniforms,
     vertexShader:`
@@ -166,19 +165,35 @@ function stormSky(parent){
     fragmentShader:`
       varying vec2 p;
       uniform sampler2D clouds;
-      uniform float time,strength,pulse;
+      uniform float time,strength,pulse,beam;
       void main(){
-        float r=length(p);
-        float a=.56*time-1.47*r;
-        vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*p;
-        float n=texture2D(clouds,q*.37+.5).r;
-        n+=.42*texture2D(clouds,p*.64+vec2(n*.18,time*.06)).r;
-        float curl=r+.72*(n-.67);
-        float rim=1.-smoothstep(.0,.49,abs(curl-.62));
-        vec3 sky=mix(vec3(.004,.003,.026),vec3(.058,.042,.21),smoothstep(.38,1.,n));
-        sky+=mix(vec3(.14,.045,.6),vec3(.045,.41,.9),n)*rim*rim*(.82+pulse);
-        sky+=vec3(.072,.012,.21)*smoothstep(.74,.95,n);
-        gl_FragColor=vec4(sky,strength*.98);
+        vec2 wind=vec2(.042*time,0.);
+        vec2 q=p*vec2(.22,.58);
+        float n=texture2D(clouds,q+wind).r;
+        float haze=smoothstep(.45,.76,n)*smoothstep(.02,.84,p.y)*.23;
+        float shade=beam*(.73+.17*smoothstep(.1,1.5,length(p)));
+        float opacity=haze*(1.-shade)+shade;
+        vec3 light=vec3(.74,.83,.93)*haze*(1.-shade)+vec3(.018,.012,.024)*shade;
+        if(strength==0.){
+          gl_FragColor=vec4(light/max(.001,opacity),opacity);
+          return;
+        }
+        float billow=texture2D(clouds,q*1.84+wind*2.7+vec2(.06,n*.24)).r;
+        float wisps=texture2D(clouds,p*vec2(.78,2.1)+wind*5.+billow*.19).r;
+        float depth=n+.46*billow+.21*wisps-.80;
+        float base=p.y+depth*.76+.06*p.x;
+        float shelf=smoothstep(-.22,.18,base);
+        float rim=1.-smoothstep(.0,.31,abs(base+.085));
+        vec3 cloud=mix(vec3(.006,.012,.026),vec3(.105,.16,.22),smoothstep(-.2,.23,depth));
+        cloud+=vec3(.17,.23,.29)*rim*(.65+depth);
+        vec2 cell=p-vec2(.93*sin(time*3.6),.43);
+        cloud+=vec3(.28,.52,.86)*exp(-dot(cell,cell)*3.)*(.09+pulse)*(.55+billow);
+        // Let the original sunlit horizon and lower cloud banks show through.
+        float gap=smoothstep(-.51,-.16,p.y);
+        float cover=strength*mix(.64,.35+.64*shelf,gap);
+        vec3 storm=mix(vec3(.036,.064,.098),cloud,gap);
+        float alpha=mix(opacity,1.,cover);
+        gl_FragColor=vec4(mix(light,storm,cover)/max(.001,alpha),alpha);
       }`
   });
   material.map=clouds; // managed by the scene texture warmup and disposal
@@ -187,17 +202,17 @@ function stormSky(parent){
   sky.renderOrder=1;
   sky.visible=sky.frustumCulled=false;
   parent.add(sky);
-  return (t,power,flash)=>{
-    sky.visible=power>0;
+  return (t,power,flash,beam=0,visible=true)=>{
+    sky.visible=visible;
+    uniforms.beam.value=beam;
     uniforms.time.value=t; uniforms.strength.value=power; uniforms.pulse.value=flash;
   };
 }
 
-// The two coils, lightning feeding in from the cloud deck and the
-// discharges share a dynamic mesh. White filaments sit inside violet halos.
-function lightning(parent,rig){
+// Reuse one mesh for the storm leaders, forks and return strokes.
+function lightning(parent,rig,turret){
   const sky=stormSky(parent);
-  const segments=40, feed=13, strips=feed+8, vertices=strips*(segments+1)*2;
+  const segments=32, feed=12, strips=feed+10, vertices=strips*(segments+1)*2;
   const geo=new THREE.BufferGeometry(), index=[];
   const pos=new THREE.BufferAttribute(new Float32Array(vertices*3),3).setUsage(THREE.DynamicDrawUsage);
   const uv=new THREE.BufferAttribute(new Float32Array(vertices*2),2);
@@ -214,9 +229,9 @@ function lightning(parent,rig){
     fragmentShader:`varying vec2 line;
       void main(){
         float d=abs(line.x);
-        vec3 light=vec3(.34,.025,1.)*(1.-d)*(1.-d);
-        light+=vec3(.10,.58,1.6)*(1.-smoothstep(.08,.42,d));
-        light+=vec3(3.,2.6,3.)*(1.-smoothstep(.025,.145,d));
+        vec3 light=vec3(.038,.19,.56)*(1.-d)*(1.-d);
+        light+=vec3(.10,.58,1.6)*(1.-smoothstep(.04,.32,d));
+        light+=vec3(3.,2.6,3.)*(1.-smoothstep(.02,.112,d));
         gl_FragColor=vec4(light,1.);
       }`
   });
@@ -228,17 +243,17 @@ function lightning(parent,rig){
   const star=tex(256,256,c=>{
     c.translate(128,128);
     const glow=c.createRadialGradient(0,0,0,0,0,126);
-    glow.addColorStop(0,'white'); glow.addColorStop(.12,'#c8faff');
-    glow.addColorStop(.27,'#5785ffdc'); glow.addColorStop(.56,'#853dff72');
-    glow.addColorStop(1,'#712aff00'); c.fillStyle=glow; c.fillRect(-128,-128,256,256);
+    glow.addColorStop(0,'white'); glow.addColorStop(.07,'#c8faff');
+    glow.addColorStop(.2,'#86c8ffb7'); glow.addColorStop(.5,'#3574e34a');
+    glow.addColorStop(1,'#2356ae00'); c.fillStyle=glow; c.fillRect(-128,-128,256,256);
     c.globalCompositeOperation='lighter';
     const ray=c.createLinearGradient(0,0,126,0);
     ray.addColorStop(0,'#efffff'); ray.addColorStop(.34,'#99dfffbb'); ray.addColorStop(1,'#7875ff00');
     c.fillStyle=ray;
-    for(let i=0;i<32;i++){
-      const w=i%8===0?4:1.6;
-      c.rotate(TAU/32); c.beginPath(); c.moveTo(0,-w);
-      c.lineTo(i%8?42+28*Math.sin(53*i):126,0); c.lineTo(0,w); c.fill();
+    for(let i=0;i<40;i++){
+      const w=i%9===0?3:1;
+      c.rotate(2.4); c.beginPath(); c.moveTo(0,-w);
+      c.lineTo(67+56*Math.sin(53*i),0); c.lineTo(0,w); c.fill();
     }
   });
   const flares=Array.from({length:3},()=>{
@@ -247,101 +262,111 @@ function lightning(parent,rig){
     f.renderOrder=3; f.visible=false; parent.add(f);
     return f;
   });
-  const hands=[V(),V()], end=V(), point=V(), fork=V(), impact=flares[2].position;
-  const tangent=V(), eye=V(), bend=V();
+  const hands=[V(),V()], impact=flares[2].position;
+  const end=V(), start=V(), along=V(), across=V(), eye=V(), point=V();
+  const path=Array.from({length:segments+1},()=>V());
   flares[2].name='Tempest impact';
-  const noise=(k)=>{const u=Math.sin(k*78.233)*43758.5453;return u-Math.floor(u)-.5;};
-  let age=1, force=1;
+  const noise=k=>{const u=Math.sin(k*78.233)*43758.5453;return u-Math.floor(u)-.5;};
+  let age=1, force=1, channel=0, firingHand=0;
+  // Split each span at an irregular point. Large bends persist while
+  // finer branches flicker, and a return stroke follows the same channel.
+  function bolt(j,a,b,width,seed,taper){
+    path[0].copy(a); path[segments].copy(b);
+    along.subVectors(b,a);
+    across.crossVectors(along,eye.subVectors(cam.position,a)).normalize();
+    const span=Math.min(84,along.length());
+    for(let step=segments;step>1;step/=2){
+      const rough=span*.34*step/segments;
+      for(let i=step/2;i<segments;i+=step){
+        const k=seed+131*j+i;
+        path[i].lerpVectors(path[i-step/2],path[i+step/2],.5+.44*noise(k+39))
+          .addScaledVector(across,rough*noise(k));
+      }
+    }
+    let n=2*j*(segments+1);
+    for(let i=0;i<=segments;i++){
+      const w=width*(1-taper*i/segments)*(.98+.28*noise(seed+i));
+      point.copy(path[i]).addScaledVector(across,-w);
+      pos.setXYZ(n++,point.x,point.y,point.z);
+      point.addScaledVector(across,2*w);
+      pos.setXYZ(n++,point.x,point.y,point.z);
+    }
+  }
+  function branch(j,i){
+    const root=2*(j*(segments+1)+i);
+    start.fromBufferAttribute(pos,root).lerp(point.fromBufferAttribute(pos,root+1),.5);
+  }
   function strike(side,clear,shield,number){
-    age=0;
+    age=0; channel+=73;
     force=(clear ? .86 : 1)*(number===3?1.38:1);
     // Keep a near miss in the outer third of the view. Anchor the bolt in
     // world space once it lands so the jet banks away from the aftershock.
     impact.set(clear?side*.59:side*.085,clear?-.07:-.23,0).unproject(cam);
     impact.sub(cam.position).setLength(22).add(cam.position);
-    flares[2].material.color.set(shield?0x58ffff:0xffffff);
+    firingHand=hands[0].distanceToSquared(impact)<hands[1].distanceToSquared(impact)?0:1;
+    flares[2].material.color.set(shield?0x58ffff:0xbfeaff);
     FX.emit(impact,{n:40,speed:21,life:.42,color:shield?0x63fff1:0xaedaff,
       size:.49,grow:.16,dir:V(0,3,-12)});
-    FX.emit(impact,{n:12,speed:8,life:.34,color:0x753bff,size:2.3,grow:2.1,alpha:.32});
+    FX.emit(impact,{n:12,speed:8,life:.34,color:0x327bdb,size:2.3,grow:2.1,alpha:.32});
   }
   function hide(){
-    sky(0,0,0); mesh.visible=false;
+    sky(0,0,0,0,false); mesh.visible=false;
     for(const f of flares) f.visible=false;
-    age=1;
+    age=1; turret.fill=0; turret.li.color.set(0xffb04a);
   }
-  function draw(t,dt,active){
-    if(!active && !mesh.visible) return;
+  function draw(t,dt,active,beam){
+    if(!active && !mesh.visible) return sky(t,0,0,beam);
     age+=dt;
     const power=active?rig.surge:1-ease.soft(clamp((age-.16)/.47,0,1));
-    if(power<=.001) return hide();
-    const flash=force*Math.max(0,1-age/.32);
+    if(power<=.001){ hide(); return sky(t,0,0,beam); }
+    const flash=force*(Math.max(0,1-age/.17)+.58*Math.max(0,1-Math.abs(age-.175)/.055));
     sky(t,power,flash);
+    turret.fill=flash*19;
+    turret.li.color.set(flash>.02?0x85caff:0xffb04a);
     mesh.visible=true;
     for(let i=0;i<2;i++){
       rig.eng[i].hand.localToWorld(hands[i].set(0,-1.23,0));
       const f=flares[i];
       f.visible=true; f.position.copy(hands[i]); f.position.z-=1.6;
-      f.scale.setScalar(power*(19+flash*8+1.3*Math.cos(23*t)));
+      f.scale.setScalar(power*(15+flash*7+1.3*Math.cos(23*t)));
       f.material.rotation=t*(i?2:-2);
     }
     const burst=flares[2];
-    burst.visible=age<.42;
-    burst.scale.setScalar(22*force*(.8+age));
-    burst.material.opacity=Math.max(0,1-age/.42);
-    burst.material.rotation=age*2;
-    const seed=Math.floor(t*16)*71;
-    let n=0;
-    const count=age<.48?strips:feed;
-    for(let j=0;j<count;j++){
-      const h=hands[j%2], s=j%2?1:-1;
-      const supply=j>=3 && j<feed, ring=j>=strips-2;
-      let width=power*(1.12+flash);
-      if(supply){
-        const angle=(j-3)*TAU/(feed-3)+.24*Math.sin(t*2);
-        end.set(Math.cos(angle)*105,Math.sin(angle)*76,12).add(rig.root.position);
-        fork.set(end.y-h.y,h.x-end.x,0).normalize();
-        width=power*(.68+.18*Math.sin(14*t+j)+flash*.51);
-      }else if(ring){
-        width=force*(j===strips-1?.48:1.2)*Math.max(0,1-age/.48);
-      }else if(j>=feed){
-        width=flash*(j<feed+2?3.1:1.05);
-        if(j<feed+2) bend.set(0,0,0);
-        else bend.set(s*(j<feed+4?12:21),j<feed+4?11:-12,0);
+    burst.visible=age<.31;
+    burst.scale.setScalar(19*force*(1+age*.54));
+    const peak=1-ease.soft(clamp((age-.038)/.057,0,1));
+    burst.material.opacity=.86*peak+.14*Math.max(0,1-age/.31);
+    burst.material.rotation=channel;
+    const seed=channel+Math.floor((age<.25?t-age:t)*4)*71;
+    // Two broad cloud-to-hand leaders and a thinner vertical leader.
+    for(let j=0;j<3;j++){
+      const s=j===0?-1:1;
+      end.set(j===2?-39:s*109,j===0?43:73,12).add(rig.root.position);
+      bolt(j,hands[j%2],end,power*(j===2?.84:1.36)*(1+.4*flash+.18*Math.sin(t*21+j)),seed,.53);
+    }
+    for(let j=3;j<feed;j++){
+      const parent=j%3, sign=j%2?1:-1;
+      branch(parent,5+Math.floor((j-3)/3)*8+parent*2);
+      end.copy(start);
+      end.x+=sign*(23+18*noise(seed+j));
+      end.y+=14+47*noise(seed-j);
+      bolt(j,start,end,power*(.57+.47*noise(seed+j+5)),seed,.94);
+    }
+    if(flash>0){
+      // Branch away from the main channels and out into the slipstream
+      // near the camera. The roots track the actual displaced vertices.
+      for(let j=0;j<2;j++){
+        const width=j===firingHand?5.4:1.24*Math.max(0,1-age/.105);
+        bolt(feed+j,hands[j],impact,flash*width,channel,.46);
       }
-      for(let i=0;i<=segments;i++){
-        const u=i/segments, a=TAU*u+(ring?age:3*t*s), k=seed+j*137+i;
-        const bow=Math.sin(Math.PI*u);
-        if(j<2){
-          const r=4.5+flash*2+.42*Math.sin(a*6+t*9);
-          point.copy(h); point.x+=Math.cos(a)*r; point.y+=Math.sin(a)*r;
-        }else if(j===2){
-          point.lerpVectors(hands[0],hands[1],u); point.y+=bow*8;
-        }else if(supply){
-          point.lerpVectors(h,end,u);
-          // Displace across each bolt so a kink never doubles back on itself.
-          point.addScaledVector(fork,bow*(s*9+3*Math.sin(13*u+j+t)+7*noise(k)));
-        }else if(ring){
-          const r=1.6+age*(j===strips-1?46:34)+.25*Math.sin(7*a+t);
-          fork.set(Math.cos(a),Math.sin(a),0).applyQuaternion(cam.quaternion);
-          point.set(0,0,age*9).applyQuaternion(cam.quaternion).addScaledVector(fork,r).add(impact);
-        }else{
-          point.lerpVectors(h,impact,u).addScaledVector(bend,bow);
-          // Face the ribbon toward the eye even when a bank puts the
-          // endpoint almost directly in front of the firing hand.
-          tangent.subVectors(impact,h).addScaledVector(bend,Math.PI*Math.cos(Math.PI*u));
-          fork.crossVectors(tangent,eye.subVectors(cam.position,point)).normalize();
-        }
-        if(!ring && !supply){
-          if(j<2) fork.set(Math.cos(a),Math.sin(a),0);
-          else if(j===2) fork.set(0,1,0);
-          point.addScaledVector(fork,bow*noise(k)*(j<2?.95:j===2?2.8:5));
-        }
-        const dx=fork.x*width,dy=fork.y*width,dz=fork.z*width;
-        pos.setXYZ(n++,point.x-dx,point.y-dy,point.z-dz);
-        pos.setXYZ(n++,point.x+dx,point.y+dy,point.z+dz);
+      for(let j=0;j<8;j++){
+        branch(feed+firingHand,8+j*3);
+        const a=j*2.4+channel, r=7+6*noise(j+channel);
+        end.set(Math.cos(a)*r,Math.sin(a)*r,0).applyQuaternion(cam.quaternion).add(start);
+        bolt(feed+2+j,start,end,flash*(.6+.52*noise(j)),channel,.96);
       }
     }
-    geo.setDrawRange(0,count*segments*6);
+    geo.setDrawRange(0,(flash>0?strips:feed)*segments*6);
     pos.needsUpdate=true;
   }
   return {draw,strike,hide};
@@ -423,7 +448,7 @@ function reactorBlast(parent){
 function shrapnel(parent) {
   const root=grp(0,0,0,parent), chunks=[];
   const hot=Array.from({length:80},()=>({p:V(),v:V(),life:0}));
-  const streaks=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),
+  const streaks=new THREE.InstancedMesh(new THREE.ConeGeometry(.68,1,4).rotateX(-Math.PI/2),
     new THREE.MeshBasicMaterial({color:0xffb347,transparent:true,
       blending:THREE.AdditiveBlending,depthWrite:false}),hot.length);
   streaks.frustumCulled=false;
@@ -635,7 +660,7 @@ export function makeDogfight(s, J, fly) {
   const CN = 40, cs = new THREE.InstancedMesh(new THREE.CylinderGeometry(.022, .022, .13, 8), mat(0xe0a83a, { metalness: 1, roughness: .25 }), CN), CA = [...Array(CN)].map(() => ({ p: V(0, -999, 0), v: V(), r: 0 })), mx = new THREE.Matrix4(), qu = new THREE.Quaternion(), eu = new THREE.Euler(), one = V(1, 1, 1), look = new THREE.Object3D(), tmp = V(), dir = V(); cs.frustumCulled = false; all.add(cs); let ci = 0, ti = 0, chi = 0;
   s.userData.dog = { E, RK, T };
   const blast=reactorBlast(all), debris=shrapnel(all), wake=slipstream(all), H=makeHeadwinds(s), B = { a: 0, y: 0, radius:90 };
-  const trails=wingTrails(all,H), flyPass=interceptorRun(H,B), arcs=lightning(all,H);
+  const trails=wingTrails(all,H), flyPass=interceptorRun(H,B), arcs=lightning(all,H,T);
   const BT = [90,90,344,14,14,14].map((max,part) => ({
     part, p: V(), hp: 0, max, size: [3.5,3.5,2.85,3,2.3,2.3][part], st:'off'
   }));
@@ -792,11 +817,20 @@ export function makeDogfight(s, J, fly) {
 
   // ---------- the game ----------
   let vy = 0, vp = .1; const fwd = V(), piv = V();
-  const view = () => { piv.set(0, 1.1 + J.position.y, 1.62 * J.scale.z); fwd.set(Math.sin(vy) * Math.cos(vp), Math.sin(vp), Math.cos(vy) * Math.cos(vp)); C.pos.set(piv.x - Math.sin(vy) * 4.9, piv.y + 2.25, piv.z - Math.cos(vy) * 4.9); C.look.copy(C.pos).addScaledVector(fwd, 20); C.fov = 54; };
+  const view = (lane=0) => {
+    const sin=Math.sin(vy), cos=Math.cos(vy);
+    piv.set(J.position.x,1.1+J.position.y,1.62*J.scale.z);
+    fwd.set(sin*Math.cos(vp),Math.sin(vp),cos*Math.cos(vp));
+    // Follow most of the translation. Leave some motion across the gunner's
+    // view so the aircraft visibly moves toward the chosen side of the HUD.
+    const offset=.72*lane;
+    C.pos.set(piv.x-sin*4.9-cos*offset,piv.y+2.25,piv.z-cos*4.9+sin*offset);
+    C.look.copy(C.pos).addScaledVector(fwd,20); C.fov=54;
+  };
   const play = big => minigame({
     fallback: { k: 0, rolls: 0 },
     ...(big ? { immediate: true } : {
-      title: 'GATLING GUN', how: 'Aim. Hold to fire. Push the edge to spin around.', art: 'gun'
+      title: 'GATLING GUN', how: 'Hold to fire. A / D to bank. Aim at the edges to turn.', art: 'gun'
     })
   }, (mg, done) => {
     const MS = big ? missiles : RK; s.userData.dog = { E: big ? BT : E, RK: MS, T, battle: big ? B : null, armor: big ? H.plates : null };
@@ -852,6 +886,7 @@ export function makeDogfight(s, J, fly) {
     const say2 = t => { if (label.textContent !== t) label.textContent = t; };
     Object.assign(B, { to:0, heading:0, act:'patrol', t:0, n:0, fired:false, seq:0, two:false,
       form:0, flight:0, lane:0, lateral:0, bank:0, broken:0, gust:null, lastSide:0, die:0, gone:false, shield:0, cooldown:0, held:false, bonus:0 });
+    mg.offs.push(()=>{ J.position.x=0; fly.roll=0; C.roll=0; T.fill=0; });
     if (big) {
       C.fn=null;
       // Hidden subtrees still receive a full matrix update in Three. Park
@@ -884,7 +919,6 @@ export function makeDogfight(s, J, fly) {
       mg.offs.push(blast.hide,debris.hide,clearRails,arcs.hide);
       mg.offs.push(() => {
         H.beam.visible=false; wake(0,BT,null,0);
-        J.position.x=0; fly.roll=0; C.roll=0;
       });
     }
     const setAction = name => {
@@ -1025,8 +1059,12 @@ export function makeDogfight(s, J, fly) {
       const rate=9, dx=B.lane-target, v=B.lateral+rate*dx, decay=Math.exp(-rate*dt);
       B.lane=target+(dx+v*dt)*decay;
       B.lateral=(B.lateral-rate*v*dt)*decay;
-      B.bank=damp(B.bank,.19*B.lane+.04*B.lateral,13,dt);
+      // Looking down +Z, the left wing is at +X. A negative roll
+      // lowers that wing and leans the gunner into a left bank.
+      B.bank=damp(B.bank,-.23*B.lane-.035*B.lateral,13,dt);
       J.position.x=B.lane*8.1;
+      if (!roll) fly.roll=B.bank;
+      if(!big) return;
       jet.set(J.position.x,J.position.y+.4,4);
       if (wind && !wind.hit && Math.random()<dt*24) {
         const speed=wind.t/wind.duration;
@@ -1034,7 +1072,6 @@ export function makeDogfight(s, J, fly) {
           n:2,dir:V(-side*14*speed,0,-37),speed:1.7,life:.4,size:.18,grow:.15,alpha:.64,color:0xaff2ff
         });
       }
-      if (!roll) fly.roll=B.bank;
       const fraction=wind?wind.t/wind.duration:0;
       H.wind=damp(H.wind,wind && !wind.hit ? Math.min(1,fraction*3) : 0,10,dt);
       if(wind && !wind.launched && fraction>=.32){
@@ -1208,7 +1245,7 @@ export function makeDogfight(s, J, fly) {
           FX.emit(gun.p,{n:2,speed:4,size:.41,life:.26,color:0xff4018});
       }
     }
-    let chargeDust=0, nextBreak=.13, beamAge=0, radialSpeed=0;
+    let chargeDust=0, nextBreak=.13, beamAge=0, beamLift=0, radialSpeed=0;
     const cycle=['punch','gust','beam','tempest','punch','beam'];
     // Each reversal takes ~.34s at full bank. After the first cue, leave
     // the pilot another .3s to react. A shield can cover only one strike.
@@ -1392,7 +1429,7 @@ export function makeDogfight(s, J, fly) {
       B.a=damp(B.a,B.heading,2.65,dt);
       H.lean=damp(H.lean,(B.heading-B.a)*.8,6,dt);
       flyMech(dt,t);
-      B.y=damp(B.y,1.8*Math.sin(H.clock*1.43)+H.windup*3-H.strike*4,4.1,dt);
+      B.y=damp(B.y,1.8*Math.sin(H.clock*1.43)+H.windup*3-H.strike*4+beamLift*9,4.1,dt);
       if (B.act==='open') {
         if (t<B.window) return;
         B.to=(B.seq%2?1:-1)*.28;
@@ -1475,8 +1512,7 @@ export function makeDogfight(s, J, fly) {
         ouch(punch?(B.combo?32:26):43,jet.clone().add(V(0,1,1)));
         if (!punch) {
           beamAge=0; H.beam.visible=true;
-          sfx.beam(); sfx.hull(); shake(.31);
-          debris.spark(jet,38);
+          sfx.beam(); sfx.quake(.9,0,.045); shake(.39);
         }
       }
       if (t>duration+.65) {
@@ -1491,11 +1527,13 @@ export function makeDogfight(s, J, fly) {
     const next = () => { wave++; if (wave === 1) { yell('MORE OF THEM', '#ff6a4a'); sfx.alarm(); const b = vy; send([[5, b - .5, 44, 7], [6, b + .45, 52, 11], [7, b + 1.9, 46, 5], [8, b - 2.2, 48, 9]]); } else if (wave === 2) { yell('THEIR LEADER', '#ff3b2a'); sfx.alarm(); const b = vy; send([[11, b + .1, 46, 9], [9, b - 1.3, 44, 6], [10, b + 1.4, 48, 8]]); } else if (!over) { over = 3.2; tween(.35, q => { G.ts = lerp(.35, 1, q); }, ease.lin, true); yell('SKY IS CLEAR', '#3dff8b'); sfx.fanfare(); } };
     const projection=V(), pivot=V();
     mg.update(dt => {
-      const f = G.mouse, K2 = G.keys, down = (f.down || K2.has('Space')) && !(big && (B.act==='transform' || B.die)), on = !COARSE || f.down, kx = (K2.has('ArrowLeft') || K2.has('KeyA') ? 1 : 0) - (K2.has('ArrowRight') || K2.has('KeyD') ? 1 : 0), ky = (K2.has('ArrowUp') || K2.has('KeyW') ? 1 : 0) - (K2.has('ArrowDown') || K2.has('KeyS') ? 1 : 0);
+      const f = G.mouse, K2 = G.keys, down = (f.down || K2.has('Space')) && !(big && (B.act==='transform' || B.die)), on = !COARSE || f.down, ky = (K2.has('ArrowUp') || K2.has('KeyW') ? 1 : 0) - (K2.has('ArrowDown') || K2.has('KeyS') ? 1 : 0);
+      const pan=Number(K2.has('ArrowLeft'))-Number(K2.has('ArrowRight'));
+      const steer=Number(K2.has('KeyA') || (big && pan>0))-Number(K2.has('KeyD') || (big && pan<0));
       const nx = f.nx, ny = clamp(f.ny + (COARSE ? .16 : 0), -1, 1), e0 = Math.max(0, Math.abs(nx) - .3) / .7; // steer with the edge of the screen: +x on screen is -yaw
       const changing=big && B.act==='transform';
+      bank(dt,changing || B.die || roll || over ? 0 : steer);
       if (big) {
-        bank(dt,changing || B.die || roll ? 0 : kx);
         think(dt);
         // Track the flight path, leaving the entire screen for targeting.
         const arc=changing ? Math.sin(Math.PI*B.form) ** 2 : 0;
@@ -1503,14 +1541,16 @@ export function makeDogfight(s, J, fly) {
         // to lead the pass, tracking tightly only when the mech deploys.
         const follow=B.two?1:ease.soft(clamp(B.form*2,0,1));
         vy=damp(vy,lerp(interceptorLead(),B.a,follow)-J.position.x/B.radius,changing?5:3.75,dt);
-        vp=damp(vp,.066+B.y/B.radius*lerp(-1.12,.71,follow),4,dt);
-        view();
-        C.pos.x+=J.position.x; C.look.x+=J.position.x;
+        // Let the reactor climb above the sightline as it powers up.
+        beamLift=damp(beamLift,B.act==='beam' && (!B.fired || H.beam.visible)?H.charge:0,7,dt);
+        vp=damp(vp,.066+B.y/B.radius*lerp(-1.12,.71,follow)-beamLift*.119,4,dt);
+        view(B.lane);
         C.pos.y+=H.form*.68;
         C.look.y+=H.form*.42;
         // Continue the last shockwave into the salvo. A roll pauses the
         // attack timer but the lightning and camera kick still dissipate.
-        arcs.draw(H.clock,dt,B.act==='tempest');
+        T.fill=0;
+        arcs.draw(H.clock,dt,B.act==='tempest',beamLift);
         C.fov+=H.discharge*5.4;
         // Aim down the gunner's sight with a slight downward offset so
         // the trailing column remains visible behind the impact flare.
@@ -1518,12 +1558,15 @@ export function makeDogfight(s, J, fly) {
         if(H.beam.visible){
           const q=BT[2].p;
           beamEnd.lerpVectors(C.pos,C.look,.72);
-          beamEnd.y-=1.05;
-          const w=2.35*(1-ease.soft(clamp((beamAge-.14)/.54,0,1)));
-          H.beam.pulse(beamAge,w,q.distanceTo(beamEnd));
+          beamEnd.y-=2.65;
+          const power=1-ease.soft(clamp((beamAge-.32)/.36,0,1));
+          T.fill=power*(26+19*Math.max(0,1-beamAge/.19));
+          C.fov+=7*Math.max(0,1-beamAge/.24);
+          H.beam.pulse(beamAge,power,q.distanceTo(beamEnd));
           H.beam.position.lerpVectors(q,beamEnd,.5);
           H.beam.lookAt(beamEnd);
-          if(Math.random()<dt*45) FX.emit(beamEnd,{n:3,color:0xffdc6b,speed:17,size:.4,life:.24});
+          if(beamAge===dt) debris.spark(beamEnd,38);
+          if(Math.random()<dt*45*power) FX.emit(beamEnd,{n:3,color:0xffac38,speed:17,size:.32,life:.24});
         }
         // The airframe completes a full turn, the gunner horizon only rocks.
         C.roll=.2*B.bank+.082*Math.sin(fly.roll-B.bank);
@@ -1540,7 +1583,7 @@ export function makeDogfight(s, J, fly) {
         tmp.setFromMatrixPosition(head.matrixWorld).sub(C.pos).normalize();
         T.z.shades.visible=tmp.dot(dir)<.78;
       } else {
-        vy += (on ? -Math.sign(nx) * e0 ** 1.4 * 2.5 : 0) * dt + kx * 2 * dt; vp = damp(vp, clamp((on ? ny * .3 : 0) + .1 + ky * .25, -.16, .5), 4, dt); view();
+        vy += (on ? -Math.sign(nx) * e0 ** 1.4 * 2.5 : 0) * dt + pan * 2 * dt; vp = damp(vp, clamp((on ? ny * .3 : 0) + .1 + ky * .25, -.16, .5), 4, dt); view(B.lane);
       }
       ray.set(on ? nx : 0, on ? ny : 0, .5).unproject(cam).sub(cam.position).normalize(); let best = null, bd = 9; const test = (p, size, o) => { tmp.copy(p).sub(cam.position); const d = tmp.length(), a = Math.acos(clamp(tmp.dot(ray) / d, -1, 1)); if (a < Math.max(.036, size / d) && a < bd) { bd = a; best = o; } };
       const scan = () => { for (const r of MS) if (r.on && !r.returning) test(r.p, big?Math.min(2.2,.06*cam.position.distanceTo(r.p)):2.2, r); if (!best) for (const e of E) if (e.st === 'fly') test(e.p, e.ace ? 4 : 2.9, e); if (big && !best) for (const b of BT) if (b.st === 'fly') test(b.p, b.size, b); if (!best) for (const q of PC) if (q.o.visible && q.hp > 0) {

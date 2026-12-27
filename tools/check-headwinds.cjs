@@ -26,6 +26,28 @@ async function test() {
       await page.waitForFunction(async () => (await import('./audio.js')).probe().recording === 'docheadwinds');
     }
     await start();
+    // Exercise the keyboard listener and measure the visible gun station.
+    // The lane alone used to be correct while the airframe leaned backward.
+    async function bankPose() {
+      return page.evaluate(async()=>{
+        const {G,step,draw,toScreen,V}=await import('./core.js');
+        for(let tick=0;tick<29;tick++) step(1/60);
+        draw();
+        const {T}=G.scene.userData.dog;
+        return {x:toScreen(T.R.getWorldPosition(V())).x,roll:T.R.parent.rotation.z};
+      });
+    }
+    await page.keyboard.down('a');
+    const leftBank=await bankPose();
+    await page.keyboard.up('a');
+    await page.keyboard.down('d');
+    const rightBank=await bankPose();
+    await page.keyboard.up('d');
+    const neutral=await bankPose();
+    console.log({leftBank,rightBank,neutral});
+    assert.ok(leftBank.x<neutral.x-60 && leftBank.roll<0, 'A must bank the jet screen-left');
+    assert.ok(rightBank.x>neutral.x+60 && rightBank.roll>0, 'D must bank the jet screen-right');
+    await start();
     // Desktop zoom can put the viewport below the old 960px CSS breakpoint.
     for (const [width,height] of [[827,626],[1280,720]]) {
       await page.setViewportSize({width,height});
@@ -59,10 +81,13 @@ async function test() {
       for (let i=0;i<1800;i++) {
         G.keys.clear();
         if (i<560 && b.gust) G.keys.add(b.gust.side>0?'KeyA':'KeyD');
+        const maneuverBefore=b.maneuver;
         step(1/60);
         // Flight time from the first rack release to the shield cue used below.
         if (firstApproach===undefined && RK[0].on && RK[0].p.z<17) firstApproach=RK[0].t;
-        if(previous && holds[b.maneuver]!==undefined && b.t>.16 && b.t<6.13){
+        // The tick that enters a hold includes the last fraction of travel.
+        // sample() still checks that transition for a discontinuity.
+        if(previous && maneuverBefore===b.maneuver && holds[b.maneuver]!==undefined && b.t>.16 && b.t<6.13){
           const x=b.radius*Math.sin(b.a), z=b.radius*Math.cos(b.a);
           const [px,py,pz]=previous.boss;
           if(Math.hypot(px-x, py-b.y, pz-z)>.002) throw Error('Jet drift during '+b.maneuver);
@@ -125,6 +150,7 @@ async function test() {
       const { G, C, step, draw, toScreen, renderer } = await import('./core.js');
       const { battle:b, E:targets, RK, armor } = G.scene.userData.dog;
       const sky=G.scene.getObjectByName('Tempest sky'), burst=G.scene.getObjectByName('Tempest impact');
+      const beam=G.scene.getObjectByName('Reactor beam');
       let firstSize=0;
       const events = new Set();
       const { sfx } = await import('./audio.js');
@@ -213,7 +239,7 @@ async function test() {
         // Spare one railgun long enough to verify a dodge, even when
         // the turbines could already be finished with the damage bonus.
         const awaitShot=b.act==='crossfire' && !targets[4].hp && !b.fired;
-        G.mouse.down = !!target && !awaitShot && returned && (focus || targetLeg || !b.two || events.has('salvo') || b.act==='beam');
+        G.mouse.down = !!target && !awaitShot && returned && (focus || targetLeg || !b.two || events.has('salvo'));
         if (G.mouse.down) {
           const aim = focus ? armor[1].localToWorld(target.p.clone().set(-1.62,1.3,1.8))
             : targetLeg ? shin.localToWorld(target.p.clone().set(.19,-1.08,.91)) : target.p;
@@ -237,7 +263,17 @@ async function test() {
           if(bolt===1 && b.shield && hull()===before) events.add('lightning block');
           if(bolt===2 && !b.shield && b.dodged===1 && hull()===before) events.add('lightning dodge');
         }
-        if(b.act==='salvo' && b.t>.6 && (sky.visible || burst.visible)) throw Error('Tempest effects linger into missile flight');
+        // Hull depletion pauses the attack clock during the recovery roll.
+        // Inspect the discharge on its own clock, including that case.
+        if(b.act==='beam' && b.fired && !events.has('beam hit')){
+          draw();
+          const hit=toScreen(beam.localToWorld(targets[2].p.clone().set(0,0,.5)));
+          if(!beam.visible || !hit.on || Math.abs(hit.x-innerWidth/2)>innerWidth*.1 ||
+            hit.y-toScreen(targets[2].p).y<innerHeight*.21 || hit.y>innerHeight*.8)
+            throw Error('Reactor beam missed the center or failed to extend past the core');
+          events.add('beam hit');
+        }
+        if(b.act==='salvo' && b.t>.6 && (sky.material.uniforms.strength.value || burst.visible)) throw Error('Tempest effects linger into missile flight');
         if (wasTransforming || b.act==='transform' || (b.two && b.seq===0)) {
           const angle=forward.angleTo(C.look.clone().sub(C.pos));
           if (!(angle<.05)) throw Error('Transformation camera jumped by '+angle);
@@ -265,7 +301,7 @@ async function test() {
       assert.ok(result.events.includes(key), key);
     }
     assert.ok(result.events.includes('armorHit') && result.events.includes('plateBreak'));
-    for(const event of ['lightning hit','lightning block','lightning dodge']) assert.ok(result.events.includes(event),event);
+    for(const event of ['beam hit','lightning hit','lightning block','lightning dodge']) assert.ok(result.events.includes(event),event);
     assert.ok(!result.events.includes('ping'), 'No ricochet on direct mech hits');
     assert.equal(result.plates,26);
     assert.ok(result.gone);

@@ -104,18 +104,47 @@ function reactorMaterial(){
       }`
   });
 }
-
-// Travelling plasma streamers and pressure waves share the same axis
-// and length as the actual shot. Railgun sights use a separate thin line.
+// Keep the hot filament visible even looking almost straight into the shot.
+// Project a ribbon between the reactor and the actual point of impact.
 function laser(){
   const group=grp();
-  const tube=new THREE.CylinderGeometry(1,1,1,24,1,true);
-  tube.rotateX(Math.PI/2);
-  const light=(color,opacity=1)=>new THREE.MeshBasicMaterial({
-    color,transparent:true,opacity,blending:THREE.AdditiveBlending,depthWrite:false
-  });
-  // A soft impact disc closes the cylinder when looking straight down
-  // its axis. The flare drops away with the shot, without a screen flash.
+  group.name='Reactor beam';
+  const uniforms={age:{value:0},power:{value:0}};
+  const stream=M(new THREE.PlaneGeometry(2,1),new THREE.ShaderMaterial({
+    uniforms,transparent:true,depthWrite:false,side:THREE.DoubleSide,
+    vertexShader:`
+      varying vec2 coord;
+      uniform float power;
+      void main(){
+        vec3 a=(modelViewMatrix*vec4(0.,0.,-.5,1.)).xyz;
+        vec3 b=(modelViewMatrix*vec4(0.,0., .5,1.)).xyz;
+        vec2 axis=b.xy/(-b.z)-a.xy/(-a.z);
+        vec2 normal=vec2(-axis.y,axis.x)/max(length(axis),.00001);
+        vec3 p=mix(a,b,uv.y);
+        p.xy+=normal*position.x*mix(6.2,2.05,uv.y)*power;
+        coord=vec2(position.x,uv.y);
+        gl_Position=projectionMatrix*vec4(p,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 coord;
+      uniform float age,power;
+      void main(){
+        float t=coord.y-age*3.8;
+        float wave=sin(22.*t)+.4*sin(57.*t);
+        float d=abs(coord.x+.026*sin(33.*t));
+        float edge=d*(1.+.075*wave);
+        float thread=pow(.5+.5*cos(44.*edge+5.*wave+15.*t),8.);
+        float filament=1.-smoothstep(.22,.31,edge);
+        vec3 heat=mix(vec3(1.,.012,.003),vec3(1.9,.32,.018),1.-smoothstep(.29,.49,edge));
+        heat+=vec3(2.4,2.,1.55)*filament+vec3(.95,.29,.02)*thread;
+        float contact=coord.y+.04*d+.008*sin(23.*coord.x-age*64.);
+        float a=(1.-smoothstep(.42,.98,d))*(1.-smoothstep(.93,1.,contact));
+        gl_FragColor=vec4(heat,a*a*min(1.,power*3.));
+      }`
+  }),0,0,0,group);
+  stream.material.forceSinglePass=true;
+  stream.frustumCulled=false;
+  stream.renderOrder=2;
   const corona=tex(256,256,c=>{
     const falloff=c.createRadialGradient(128,128,2,128,128,127);
     falloff.addColorStop(0,'#ffffff');
@@ -135,43 +164,19 @@ function laser(){
     depthWrite:false,blending:THREE.AdditiveBlending}));
   flare.position.z=.5;
   group.add(flare);
-  const center=M(tube,light(0xffe7ad),0,0,0,group);
-  center.scale.set(.39,.39,1);
-  const sheath=M(tube,new THREE.ShaderMaterial({
-    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
-    uniforms:{age:{value:0}},
-    vertexShader:`
-      varying vec2 coord;
-      void main(){
-        coord=uv;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-      }`,
-    fragmentShader:`
-      varying vec2 coord;
-      uniform float age;
-      void main(){
-        float z=coord.y;
-        float phase=6.283185*(coord.x*3.-z*4.+age*5.);
-        float strand=pow(.5+.5*sin(phase+sin(z*34.+age*30.)),6.);
-        float wave=pow(.5+.5*cos(18.85*(z-age*2.7)),9.);
-        gl_FragColor=vec4(1.,.013+.18*strand,.022+.06*wave,.6+strand+wave);
-      }`
-  }),0,0,0,group);
-  const halo=M(tube,light(0xff2613,.21),0,0,0,group);
-  const shock=new THREE.TorusGeometry(1,.034,5,40), flash=light(0xffab56);
-  const rings=Array.from({length:3},()=>M(shock,flash,0,0,0,group));
-  group.pulse=(age,width,length)=>{
-    sheath.material.uniforms.age.value=age;
-    const haloWidth=1.56+.14*Math.sin(age*85);
-    flare.scale.set(5.3+.44*Math.sin(age*50),4.2,1);
-    flare.material.rotation=age*1.8;
-    halo.scale.set(haloWidth,haloWidth,1);
-    group.scale.set(width,width,length);
-    for(let i=0;i<rings.length;i++){
-      const t=(age*2.7+i/3)%1, r=1.26+1.4*t;
-      rings[i].position.z=t-.5;
-      rings[i].scale.set(r,r,r*width/length);
-    }
+  flare.renderOrder=3;
+  const source=flare.clone();
+  source.position.z=-.5;
+  group.add(source);
+  group.pulse=(age,power,length)=>{
+    uniforms.age.value=age;
+    uniforms.power.value=power;
+    const kick=Math.max(0,1-age/.11);
+    const size=power*(4.5+5.4*kick+.35*Math.sin(age*65));
+    flare.scale.set(size*1.25,size,1);
+    flare.material.rotation=age*.82;
+    source.scale.setScalar(power*(15+4*kick));
+    group.scale.z=length;
   };
   group.visible=false;
   return quiet(group);
