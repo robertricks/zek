@@ -21,12 +21,12 @@ async function test() {
     }
     await start();
     const motion=await page.evaluate(async () => {
-      const { G, C, step } = await import('./core.js');
-      const { battle:b, RK } = G.scene.userData.dog;
+      const { G, C, step, toScreen } = await import('./core.js');
+      const { battle:b, RK, E } = G.scene.userData.dog;
       // Leave the gun idle through four passes, including a damage roll.
       // Check world-space paths separately from camera following and shake.
       let previous;
-      const peak = {};
+      const peak = {}, bounds = {left:1,right:0,top:1,bottom:0};
       function sample(frame) {
         const pose = {
           boss: [b.radius*Math.sin(b.a), b.y, b.radius*Math.cos(b.a)],
@@ -45,13 +45,23 @@ async function test() {
         if (i<560 && b.gust) G.keys.add(b.gust.side>0?'KeyA':'KeyD');
         step(1/60);
         sample(i);
+        if(i<540) {
+          const p=toScreen(E[0].p.clone().lerp(E[1].p,.5));
+          bounds.left=Math.min(bounds.left,p.x/innerWidth);
+          bounds.right=Math.max(bounds.right,p.x/innerWidth);
+          bounds.top=Math.min(bounds.top,p.y/innerHeight);
+          bounds.bottom=Math.max(bounds.bottom,p.y/innerHeight);
+        }
         if (i===94 && RK.filter(m=>m.on).length!==3) throw Error('Missing opening salvo');
         if (i%60===0) await new Promise(r=>setTimeout(r,0));
       }
-      return {peak,passes:b.seq};
+      return {peak,bounds,passes:b.seq};
     });
     console.log(motion);
     assert.ok(motion.passes>=4);
+    const {left,right,top,bottom}=motion.bounds;
+    assert.ok(left<.28 && right>.72 && top<.36 && bottom>.54,'Interceptor stays too central');
+    assert.ok(left>.08 && right<.92 && top>.14 && bottom<.8,'Pass leaves the firing sector');
     for (const [key,limit] of Object.entries({boss:.38,plane:.74,camera:.76,look:.012,roll:.03})) {
       assert.ok(motion.peak[key].jump<limit, key+' discontinuity at '+motion.peak[key].frame);
     }
@@ -76,10 +86,16 @@ async function test() {
           G.keys.add(b.gust.side > 0 ? 'KeyA' : 'KeyD');
           if (b.gust.cleared) events.add('bank');
         }
-        if (!b.two && !returned && RK.some(r=>r.on && r.p.z<21)) G.keys.add('ShiftLeft');
+        if (!b.two && !returned && RK.some(r=>r.on && r.p.z<17)) G.keys.add('ShiftLeft');
         if (b.locked) G.keys.add(b.lockLane>=0?'KeyD':'KeyA');
         if (b.act==='crossfire' && b.fired && Math.abs(b.lane-b.lockLane)>.53 && b.bonus>0) events.add('dodge');
         if (!targets[4].hp) events.add('disarm');
+        if (RK.some(r=>r.returning && r.perfect)) events.add('perfect');
+        if (b.act==='punch' && b.t>1.74 && b.t<1.84) {
+          const offset=targets[0].p.clone().sub(targets[1].p);
+          const depth=offset.x*Math.sin(b.a)+offset.z*Math.cos(b.a);
+          if ((b.combo?depth:-depth)>4) events.add(b.combo?'right coil':'left coil');
+        }
         if (b.act==='punch' && b.combo && b.t>2) {
           events.add('follow-up');
           G.keys.add('ShiftRight');
@@ -121,7 +137,7 @@ async function test() {
       return { events:[...events], returned, finished:!G.mgDone, transformed:b.form===1, plates:b.broken, gone:b.gone };
     });
     console.log(result);
-    for (const key of ['patrol','bank','track','crossfire','disarm','dodge','transform','dent','shear','punch','follow-up','counter','beam','salvo','down']) {
+    for (const key of ['patrol','bank','track','crossfire','disarm','dodge','transform','dent','shear','perfect','left coil','right coil','punch','follow-up','counter','beam','salvo','down']) {
       assert.ok(result.events.includes(key), key);
     }
     assert.equal(result.plates,4);

@@ -177,6 +177,41 @@ function wingTrails(parent,H) {
   };
 }
 
+// A high climbing break, low crossing pass, climbing reversal and diving
+// return. Arc length keeps the flight continuous across attack changes.
+function interceptorRun(H,B) {
+  const route=new THREE.CatmullRomCurve3([
+    V(0,0,90), V(18,11,85), V(31,11,81), V(34,3,76),
+    V(16,-5,78), V(-13,2,81), V(-35,15,86), V(-30,22,97),
+    V(-10,14,101), V(10,2,88), V(30,3,80), V(28,12,88),
+    V(8,18,98), V(-18,9,88), V(-31,-4,79), V(-18,-6,84)
+  ],true);
+  route.arcLengthDivisions=1200;
+  const length=route.getLength(), p=V(), v=V(), next=V();
+  let distance=0, bank=0, pitch=.22, yaw=0;
+  return dt=>{
+    B.flight+=dt;
+    const throttle=ease.soft(Math.min(1,B.flight/.52));
+    const settle=B.act==='transform' ? ease.soft(Math.min((B.t+dt)/2.05,1)) : 0;
+    // Fly fastest across the sightline, lingering at the top of each turn.
+    distance=(distance+dt*throttle*(22-5*Math.min(1,Math.abs(p.x)/34)**4))%length;
+    route.getPointAt(distance/length,p);
+    route.getPointAt((distance+3)%length/length,v).sub(p).normalize();
+    route.getPointAt((distance+10)%length/length,next).sub(p).normalize();
+    const weight=1-settle, z=lerp(p.z,65,settle), x=p.x*weight;
+    B.a=Math.atan2(x,z);
+    B.radius=Math.hypot(x,z);
+    B.y=p.y*weight;
+    const turning=clamp((next.x-v.x)*4,-1,1);
+    bank=damp(bank,turning*1.08-.22*v.x,5,dt);
+    pitch=damp(pitch,.18-.52*v.y,5,dt);
+    yaw=damp(yaw,-1.04*v.x,6,dt);
+    H.lean=bank*weight*throttle;
+    H.yaw=yaw*weight*throttle;
+    H.pitch=lerp(.22,pitch,weight*throttle);
+  };
+}
+
 export function makeDogfight(s, J, fly) {
   const T = turret(J), proto = fighter(false), boss = fighter(true), all = grp(0, 0, 0, s), E = [], t0 = { t: 0 };
   for (let i = 0; i < 12; i++) { const ace = i === 11, o = ace ? boss : i ? proto.clone() : proto; o.visible = false; all.add(o); E.push({ o, ace, fl: o.children.filter(q => q.material && q.material.blending === THREE.AdditiveBlending && q.geometry.type === 'ConeGeometry'), st: 'off', hp: 1, max: ace ? 95 : 15, a: 0, r: 50, h: 4, da: 0, k: 1, ph: rand(9), p: V(), v: V(), ch: 0, t: 0 }); }
@@ -195,7 +230,7 @@ export function makeDogfight(s, J, fly) {
   const CN = 40, cs = new THREE.InstancedMesh(new THREE.CylinderGeometry(.022, .022, .13, 8), mat(0xe0a83a, { metalness: 1, roughness: .25 }), CN), CA = [...Array(CN)].map(() => ({ p: V(0, -999, 0), v: V(), r: 0 })), mx = new THREE.Matrix4(), qu = new THREE.Quaternion(), eu = new THREE.Euler(), one = V(1, 1, 1), look = new THREE.Object3D(), tmp = V(), dir = V(); cs.frustumCulled = false; all.add(cs); let ci = 0, ti = 0, chi = 0;
   s.userData.dog = { E, RK, T };
   const debris=shrapnel(all), wake = slipstream(all), H = makeHeadwinds(), B = { a: 0, y: 0, radius:90 };
-  const trails=wingTrails(all,H);
+  const trails=wingTrails(all,H), flyPass=interceptorRun(H,B);
   const BT = [126,126,258,14,14,14].map((max,part) => ({
     part, p: V(), hp: 0, max, size: [3.5,3.5,2.85,3,2.3,2.3][part], st:'off'
   }));
@@ -205,7 +240,7 @@ export function makeDogfight(s, J, fly) {
     all.add(gun.line);
   }
   const missile = warhead(), missiles = Array.from({length:9}, () => {
-    const o=missile.clone(); o.scale.setScalar(1.62); o.visible=false; all.add(o);
+    const o=missile.clone(); o.visible=false; all.add(o);
     return { o, on:false, hp:2, p:V(), q:V(), d:V(), v:0, t:0 };
   });
   const spine=H.beam.clone();
@@ -462,18 +497,22 @@ export function makeDogfight(s, J, fly) {
       BT.forEach(q=>{ q.st='off'; }); MS.forEach(drop);
       say2('Reactor breached'); yell('LIQUIDATED','#ffce53');
     };
+    const perfectRange=16, missileScale=1.27;
     const salvo = count => {
       while (B.n<count && B.t>.55+B.n*.38) {
         const r=MS.find(q=>!q.on), n=B.n++;
         if (!r) continue;
         r.on=r.o.visible=true; r.hp=2; r.t=0; r.v=23; r.smoke=0;
         H.launch(n,r.p); r.o.position.copy(r.p);
+        r.o.scale.setScalar(missileScale);
+        // A scissor pair then a lofted shot, mirrored on the next rack.
+        r.loft=n%3===2; r.perfect=false; r.committed=false;
         r.d.subVectors(jet,r.p).normalize();
-        r.d.x+=(n%2?1:-1)*.82;
-        r.d.y+=.32+(n%3)*.19;
+        r.d.x+=(n%2?1:-1)*(r.loft?.15:1.21);
+        r.d.y+=r.loft?1.24:n%2?.34:-.19;
         r.d.normalize();
         r.o.lookAt(tmp.copy(r.p).add(r.d));
-        sfx.rocket();
+        sfx.rocket(clamp(side(r.p)*2,-.82,.82));
       }
     };
     // The world faces +Z, so banking screen-left moves along world +X.
@@ -534,20 +573,26 @@ export function makeDogfight(s, J, fly) {
         ouch(18,r.p);
         return range;
       }
-      r.v=damp(r.v,B.two?40:35,2.25,dt);
-      if(range>12) {
-        const steering=1-Math.exp(-dt*(1+3*ease.soft(clamp((r.t-.25)/.68,0,1))));
+      const ignite=ease.soft(clamp((r.t-(r.loft?.55:.29))/.48,0,1));
+      r.v=damp(r.v,23+(B.two?20:16)*ignite,4,dt);
+      r.o.scale.setScalar(missileScale*clamp(range/24,.37,1));
+      if(!r.committed && range<12) {
+        r.committed=true;
+        sfx.whoosh(Math.sign(side(r.p))*.83);
+      }
+      if(!r.committed) {
+        const steering=1-Math.exp(-dt*(.56+4.2*ignite));
         r.d.lerp(delta.normalize(),steering).normalize();
       }
       r.p.addScaledVector(r.d,r.v*dt);
       r.o.position.copy(r.p);
       r.o.lookAt(tmp.copy(r.p).add(r.d));
-      if(r.p.z<0 || r.t>5.6) drop(r);
+      if(r.p.z<0 || r.t>5.6) { drop(r); return range; }
       r.smoke-=dt;
       while(r.smoke<=0) {
-        tmp.copy(r.p).addScaledVector(r.d,-5+r.smoke*r.v);
-        FX.emit(tmp,{n:1,color:0xeff5ff,speed:.31,life:.87,size:1.16,grow:1.6,glow:false,alpha:.64});
-        FX.emit(tmp,{n:1,color:0xff7a14,speed:.24,life:.15,size:1.52});
+        tmp.copy(r.p).addScaledVector(r.d,-3.26*r.o.scale.x+r.smoke*r.v);
+        FX.emit(tmp,{n:1,color:0xeff5ff,speed:.31,life:.69,size:.74*r.o.scale.x,grow:1.55,glow:false,alpha:.54});
+        FX.emit(tmp,{n:1,color:0xff7a14,speed:.24,life:.13,size:1.06*r.o.scale.x});
         r.smoke+=.024;
       }
       return range;
@@ -555,6 +600,11 @@ export function makeDogfight(s, J, fly) {
     function reflect(r) {
       if(r.returning) return;
       r.returning=true;
+      r.perfect=r.p.distanceTo(jet)<=perfectRange;
+      if(r.perfect) {
+        yell('PERFECT RETURN  ×2','#64ffcb');
+        sfx.bull();
+      }
       r.hp=0;
       r.d.set(0,0,0);
       FX.emit(r.p,{n:10,color:0x5cffee,life:.3,size:.55,speed:7});
@@ -564,12 +614,13 @@ export function makeDogfight(s, J, fly) {
       const victim=B.two?BT[2]:BT[0].st==='fly'?BT[0]:BT[1];
       const d=r.p.distanceTo(victim.p);
       r.o.lookAt(victim.p);
+      r.o.scale.setScalar(damp(r.o.scale.x,missileScale,6,dt));
       r.p.lerp(victim.p,Math.min(1,dt*65/Math.max(d,.01)));
       r.o.position.copy(r.p);
-      FX.emit(r.p,{n:1,color:0x39ffed,size:.95,life:.27,grow:.1});
+      FX.emit(r.p,{n:1,color:r.perfect?0xffec58:0x39ffed,size:r.perfect?1.37:.95,life:.27,grow:.1});
       if (d>3) return;
       drop(r); FX.boom(victim.p,1.25); sfx.blast(.75,side(victim.p));
-      victim.hp=Math.max(0,victim.hp-16);
+      victim.hp=Math.max(0,victim.hp-(r.perfect?32:16));
       impact(victim,victim.p);
       if(!victim.hp) wreck(victim);
     }
@@ -643,8 +694,10 @@ export function makeDogfight(s, J, fly) {
           FX.emit(gun.p,{n:2,speed:4,size:.41,life:.26,color:0xff4018});
       }
     }
+    let chargeDust=0;
     const failures=[.31,.8,1.37,1.91];
     const think = dt => {
+      if(B.act!=='punch') H.coil=damp(H.coil,0,9,dt);
       if (B.die) {
         if (B.gone) return;
         B.die+=dt;
@@ -679,22 +732,7 @@ export function makeDogfight(s, J, fly) {
       // A pass has a repeating attack clock, but the interceptor must
       // keep flying across volleys, recovery rolls and the last turbine hit.
       if (!B.two) {
-        B.flight+=dt;
-        // Ramp up velocity, then cruise at a constant phase rate.
-        const u=Math.min(1,B.flight/.85);
-        const t=B.flight-.85*(u-.5*u*u);
-        const settle=B.act==='transform' ? ease.soft(Math.min((B.t+dt)/1.85,1)) : 0;
-        const weight=1-settle;
-        // Keep the heading tangent to the crossing pass. Bank into each
-        // reversal, climbing on the outbound leg and diving back in.
-        const run=t*.74, bank=Math.sin(run), turn=Math.cos(run);
-        const throttle=ease.soft(u)*weight;
-        B.a=.265*bank*weight;
-        B.radius=65+weight*(25-10*Math.sin(t*1.13)-4*Math.sin(t*.7));
-        B.y=(4.3+5*Math.sin(t*1.18))*throttle;
-        H.lean=-.84*bank*throttle;
-        H.yaw=-.78*turn*throttle;
-        H.pitch=.22+.14*throttle*Math.sin(t*1.18-.55);
+        flyPass(dt);
         H.railPower=damp(H.railPower,B.act==='crossfire' && !B.fired ? 1 : 0,6,dt);
         H.volley=damp(H.volley,0,9,dt);
       }
@@ -788,6 +826,15 @@ export function makeDogfight(s, J, fly) {
         const smooth=(a,b)=>ease.soft(clamp((t-a)/(b-a),0,1));
         H.windup=smooth(B.combo?1.04:0,B.combo?1.76:1.1)*(1-smooth(duration+.11,duration+.65));
         H.strike=smooth(duration-.58,duration)*(1-smooth(duration+.09,duration+.56));
+        // Wind the torso up once. Retracting the fist must not replay the windup.
+        H.coil=smooth(B.combo?1.04:.08,1.79)*(1-smooth(duration-.57,duration-.03));
+        chargeDust+=dt*H.coil*57;
+        while(chargeDust>=1) {
+          chargeDust--;
+          dir.set(rand(-1,1),rand(-1,1),rand(-1,1)).setLength(rand(3,6));
+          tmp.copy(BT[3].p).add(dir);
+          FX.emit(tmp,{n:1,color:0xffb538,speed:.1,dir:dir.multiplyScalar(-4),life:.26,size:.51,grow:.12});
+        }
         if (!B.n && t>duration-.42) { B.n++; sfx.whoosh(); }
       } else {
         H.charge=ease.soft(clamp(t/duration,0,1))*(1-ease.soft(clamp((t-duration-.19)/.46,0,1)));
@@ -838,8 +885,13 @@ export function makeDogfight(s, J, fly) {
         think(dt);
         // Track the flight path, leaving the entire screen for targeting.
         const arc=changing ? Math.sin(Math.PI*B.form) ** 2 : 0;
-        vy=damp(vy,B.a-J.position.x/B.radius,changing?5:2.8,dt);
-        vp=damp(vp,.062+B.y/B.radius*.71,4,dt);
+        // Keep a broad firing sector in phase one. Give the pilot room
+        // to lead the pass, tracking tightly only when the mech deploys.
+        const follow=B.two?1:ease.soft(clamp(B.form*2,0,1));
+        const margin=clamp((innerWidth/innerHeight-1.15)*.72,0,.69);
+        const pan=lerp(.06-margin,1,follow);
+        vy=damp(vy,B.a*pan-J.position.x/B.radius,changing?5:3.75,dt);
+        vp=damp(vp,.066+B.y/B.radius*lerp(.08,.71,follow),4,dt);
         view();
         C.pos.x+=J.position.x; C.look.x+=J.position.x;
         C.pos.y+=H.form*.68;
@@ -856,7 +908,7 @@ export function makeDogfight(s, J, fly) {
         vy += (on ? -Math.sign(nx) * e0 ** 1.4 * 2.5 : 0) * dt + kx * 2 * dt; vp = damp(vp, clamp((on ? ny * .3 : 0) + .1 + ky * .25, -.16, .5), 4, dt); view();
       }
       ray.set(on ? nx : 0, on ? ny : 0, .5).unproject(cam).sub(cam.position).normalize(); let best = null, bd = 9; const test = (p, size, o) => { tmp.copy(p).sub(cam.position); const d = tmp.length(), a = Math.acos(clamp(tmp.dot(ray) / d, -1, 1)); if (a < Math.max(.036, size / d) && a < bd) { bd = a; best = o; } };
-      const scan = () => { for (const r of MS) if (r.on && !r.returning) test(r.p, 2.2, r); if (!best) for (const e of E) if (e.st === 'fly') test(e.p, e.ace ? 4 : 2.9, e); if (big && !best) for (const b of BT) if (b.st === 'fly') test(b.p, b.size, b); if (!best) for (const q of PC) if (q.o.visible && q.hp > 0) {
+      const scan = () => { for (const r of MS) if (r.on && !r.returning) test(r.p, big?Math.min(2.2,.06*cam.position.distanceTo(r.p)):2.2, r); if (!best) for (const e of E) if (e.st === 'fly') test(e.p, e.ace ? 4 : 2.9, e); if (big && !best) for (const b of BT) if (b.st === 'fly') test(b.p, b.size, b); if (!best) for (const q of PC) if (q.o.visible && q.hp > 0) {
         const u = q.o.userData;
         if (u.cut ? u.t < fallWindow : u.t > .35) test(q.p, u.cut ? 2.5 : 3.2, q);
       } }; scan(); if (!best && COARSE && on) { const r0 = ray.clone(); ray.set(nx, f.ny, .5).unproject(cam).sub(cam.position).normalize(); scan(); if (!best) ray.copy(r0); } // touching the plane itself counts too
@@ -921,11 +973,13 @@ export function makeDogfight(s, J, fly) {
         meter.style.transform='scaleX('+clamp(progress,0,1)+')';
         meter.style.background=charging ? danger?'#fff':'#ff544e' : '#50f4cc';
         const status=box.querySelector('.counter');
+        const perfect=near<=perfectRange && !B.cooldown;
         const message=changing || B.die ? '' : B.shield ? 'SHIELD ACTIVE'
           : B.cooldown ? 'SHIFT  /  '+B.cooldown.toFixed(1)+'s'
+          : perfect ? 'SHIFT  /  PERFECT RETURN' : near<26 ? 'SHIFT  /  REFLECT'
           : danger ? 'SHIFT  /  BLOCK NOW' : 'SHIFT  /  SHIELD READY';
         if (status.textContent!==message) status.textContent=message;
-        status.classList.toggle('now',!!(danger || B.shield));
+        status.classList.toggle('now',!!(danger || perfect || B.shield));
       }
       // sights, brackets, and arrows to whoever is behind you
       const W = innerWidth, SH = innerHeight; if (hud.width !== W || hud.height !== SH) { hud.width = W; hud.height = SH; } c.clearRect(0, 0, W, SH); if (hurt) { const g = c.createRadialGradient(W / 2, SH / 2, SH * .3, W / 2, SH / 2, Math.max(W, SH) * .7); g.addColorStop(0, 'rgba(255,30,10,0)'); g.addColorStop(1, `rgba(255,30,10,${hurt * .6})`); c.fillStyle = g; c.fillRect(0, 0, W, SH); }
@@ -963,7 +1017,12 @@ export function makeDogfight(s, J, fly) {
       for (const e of E) if (e.st === 'fly') { const hot = e.ch > 0 && blink; tag(e.p, e.ace ? 5.4 : 4.2, hot ? '#ffffff' : e.ch > 0 ? '#ff2a1a' : '#ff6a4a', e.ch > 0 ? 5 : 2.5, e.hp / e.max); } if (big) for (const b of BT) if (b.st === 'fly') tag(b.p, b.size * (b.part>=4?1.1:1.25), b.part >= 3 || (b.part === 2 && B.act === 'beam') ? blink ? '#ffffff' : '#ff2a1a' : '#ffcf4a', b.part > 1 ? 5 : 3.5, b.hp / b.max); for (const q of PC) if (q.o.visible && q.hp > 0 && (!q.o.userData.cut || q.o.userData.t < fallWindow) && tmp.copy(q.p).sub(cam.position).dot(fwd) > 0) {
         const falling = q.o.userData.cut;
         tag(q.p, falling ? 2.5 : 3.4, '#ff9ad0', falling ? 1 : 2, q.hp / (falling ? freefallHits : canopyHits));
-      } for (const r of MS) if (r.on && !r.returning) tag(r.p, 1.5 + .7 * (G.time * 3 % 1), blink ? '#ffe14a' : '#ff2a1a', 4, 1);
+      }
+      for (const r of MS) if (r.on && !r.returning) {
+        const ready=big && !B.cooldown && r.p.distanceTo(jet)<=perfectRange;
+        const size=big?Math.min(1.65,.048*cam.position.distanceTo(r.p)):1.5+.7*(G.time*3%1);
+        tag(r.p,size,ready?'#64ffcb':blink?'#ffe14a':'#ff2a1a',big?3:4,1);
+      }
       if (on || down) {
         // Leave the smaller target visible between the four ticks.
         const open = best?.chute || pilotFocus > 0;

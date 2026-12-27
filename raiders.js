@@ -439,14 +439,15 @@ export function makeHeadwinds() {
     }
     rbox(.45,.89,.71,.11,steel,-s*.79,-.48,.05,hand).rotation.z=-s*.36;
     plate(hand,s,[[-.88,.22],[.88,.22],[.7,-.69],[0,-.84],[-.75,-.68]],.25,red,.78);
-    face(hand,0,-.33,.95,.3,.14,plasma,8);
+    const knuckle=plasma.clone();
+    face(hand,0,-.33,.95,.3,.14,knuckle,8);
     for(let i=0;i<8;i++) {
       const theta=i*TAU/8;
       box(.38,.31,.24,steel,.67*Math.sin(theta),-1.18,.67*Math.cos(theta)-.12,hand).rotation.y=theta;
     }
     cyl(.65,.6,.22,red,0,-.99,-.14,hand,8);
     cyl(.51,.51,.24,steel,0,-1.07,-.14,hand,8);
-    cyl(.36,.36,.28,hot,0,-1.11,-.14,hand,8);
+    cyl(.36,.36,.28,knuckle,0,-1.11,-.14,hand,8);
     fuse(hand); fuse(elbow,[piston,hand]); fuse(arm,[elbow]);
     // Telescoping leg spar. The knee and the boot retain their own
     // pivots so the extra reach never stretches the foot or its exhaust.
@@ -481,7 +482,7 @@ export function makeHeadwinds() {
     elbow.scale.set(1.16,1.02,1.15);
     hand.scale.setScalar(1.23);
     return {s,wing,rail,gun,coil,pod,ok,bad,fan,impeller,exhaust,arm,elbow,piston,hand,thigh,shin,boot,jet,
-      shoulder,trim,pauldron,lip,shroud,backup,kick:0,loss:0};
+      shoulder,trim,pauldron,lip,shroud,backup,knuckle,kick:0,loss:0};
 
   });
   fuse(hull,[core,cage,...shutters,...sides.flatMap(a=>[a.shoulder,a.trim])]);
@@ -499,7 +500,7 @@ export function makeHeadwinds() {
   }
   const down=V(0,-1,0), destination=V(), aimArm=new THREE.Quaternion();
   const rig={
-    target:V(0,.4,4), windup:0,
+    target:V(0,.4,4), windup:0, coil:0,
     scar:armorWear(root), plates,
     root, beam, spine, yaw:0, pitch:.2, railPower:0, volley:0, wind:0, eng:sides, form:0, open:0, charge:0, hurt:0, lean:0, clock:0, strike:0, hand:0,
     loss:0, kick:0, death:0, flinch:0, sway:0, impulse:0,
@@ -542,20 +543,24 @@ export function makeHeadwinds() {
       this.sway=damp(this.sway,this.impulse,16,dt);
       this.impulse=damp(this.impulse,0,6,dt);
       const lunge=this.strike, drive=this.wind, strain=this.charge, stagger=this.flinch;
-      const idle=Math.sin(t*2.3), twist=(this.hand?1:-1)*(lunge*1.36-.73*this.windup);
+      // Positive yaw pulls the +X shoulder away from the player (+Z).
+      // Brace the hips, keep the visor on target and drive through the hit.
+      const idle=Math.sin(t*2.3), firingSide=sides[this.hand].s, coil=this.coil;
+      const twist=firingSide*(.67*coil-.39*lunge);
       const attack=Math.max(lunge,this.windup);
       body.rotation.set(this.pitch*(1-unfold)+.045*Math.cos(t)*unfold+lift*(.085+.14*drive-.15*strain)
-        -.27*stagger-.045*this.kick-.16*this.death,
-        .09*Math.sin(t)*unfold+this.sway+.24*twist+this.yaw*(1-unfold),
-        this.lean+.055*idle*lift+.31*this.sway,'YXZ');
+        -.21*coil+.15*lunge-.27*stagger-.045*this.kick-.16*this.death,
+        .09*Math.sin(t)*unfold+this.sway+twist+this.yaw*(1-unfold),
+        this.lean+.1*firingSide*coil+.055*idle*lift+.31*this.sway,'YXZ');
       body.position.y=.29*idle-.48*lock+lift*(strain*.63-.47*lunge-.42*stagger);
-      body.position.z=lift*(1.2*lunge-.52*strain-.42*stagger-.095*this.kick);
+      body.position.z=lift*(1.65*lunge-1.18*coil-.52*strain-.42*stagger-.095*this.kick);
       hull.position.z=-.14*this.kick;
       cage.rotation.z-=dt*(1.5+strain*5+this.loss*4);
       head.position.y=2.67+lift*3.29;
-      head.rotation.y=.13*Math.sin(t*1.5)-.36*twist-this.sway*.6;
+      head.rotation.y=.13*Math.sin(t*1.5)-.67*twist-this.sway*.6;
       head.rotation.x=.13*(1-strain)+stagger*.23+.15*this.death;
       head.rotation.z=-this.lean*.42;
+      waist.rotation.y=-.63*twist;
       waist.position.y=lerp(4.19,.99,unfold);
       waist.scale.y=1+.12*lift;
       hull.scale.y=1.07+.14*lift;
@@ -583,7 +588,9 @@ export function makeHeadwinds() {
       for(const a of sides){
         const {s}=a;
         const active=this.hand===sides.indexOf(a), punch=active?lunge:0;
-        const cocked=active?attack:0;
+        const cocked=active?attack:0, guard=active?0:coil;
+        a.knuckle.emissiveIntensity=1.6+(active?coil*9+punch*15:0);
+        a.knuckle.emissive.setRGB(.04+cocked*.96,.56,.98-.9*cocked);
         a.kick=damp(a.kick,0,16,dt);
         const swing=s*Math.sin(t*2.25+.4);
         const extend=ease(f,.17,.39);
@@ -623,13 +630,13 @@ export function makeHeadwinds() {
         a.backup.color.setRGB(.01,.04+.55*split,.08+.92*split);
         a.impeller.rotation.z+=dt*(2+this.wind*21)*s*split; a.exhaust.visible=a.ok.visible;
         a.exhaust.scale.y=.96+.13*Math.sin(t*41);
-        a.arm.rotation.set(lerp(Math.PI/2,-.16-.56*strain+.15*swing+.22*drive,unfold),
+        a.arm.rotation.set(lerp(Math.PI/2,-.16-.56*strain-.61*guard+.15*swing+.22*drive,unfold),
           -.28*twist,s*(.2+.26*spread+.34*strain+.33*drive+.15*stagger+.055*swing),'YXZ');
-        a.arm.position.set(s*(3.12+.27*spread),2.49+.88*spread+.13*swing*lift+cocked*1.26,-.25*a.kick);
+        a.arm.position.set(s*(3.12+.27*spread),2.49+.88*spread+.13*swing*lift+cocked*1.26+.48*guard,.6*guard-.86*coil*Number(active)-.25*a.kick);
         a.arm.scale.y=(1+.15*lift)*split;
         a.hand.rotation.y=s*(.45+.19*swing)*(1-cocked);
         a.hand.rotation.x=-.35*strain+.16*drive;
-        a.elbow.rotation.x=unfold*(-.44+.09*Math.sin(t*1.8+s)-.42*strain)*(1-cocked);
+        a.elbow.rotation.x=unfold*(-.44+.09*Math.sin(t*1.8+s)-.42*strain-.9*guard)*(1-cocked);
         let reach=.36;
         if(cocked>.0001) {
           // Retract above the shoulder, then aim down the actual shoulder-
@@ -647,9 +654,9 @@ export function makeHeadwinds() {
         a.piston.scale.y=reach; a.piston.position.y=-2-.5*reach;
         a.hand.position.y=-2-reach;
         a.thigh.rotation.set(lerp(1.57,-.27+.24*s+.17*swing+.2*drive,unfold),s*.13*unfold,s*(.32+.17*strain)*unfold,'ZXY');
-        a.shin.rotation.x=(.59-.21*s-.17*swing+.23*stagger)*unfold;
+        a.shin.rotation.x=(.59-.21*s-.17*swing+.23*stagger+.39*coil)*unfold;
         a.boot.rotation.x=(-.32+.13*swing)*unfold;
-        a.jet.scale.y=(1+.23*Math.sin(37*t+s)+lock*.68+drive*.84+strain*.61)*Math.max(0,1-this.death);
+        a.jet.scale.y=(1+.23*Math.sin(37*t+s)+lock*.68+drive*.84+strain*.61+.72*coil)*Math.max(0,1-this.death);
       }
     }
   };
