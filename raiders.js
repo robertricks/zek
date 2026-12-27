@@ -857,7 +857,7 @@ export function makeHeadwinds(scene) {
   }
   const rollPivot=V(), down=V(0,-1,0), destination=V(), aimArm=new THREE.Quaternion();
   const rig={
-    target:V(0,.4,4), windup:0, coil:0, thrust:0, surge:0,
+    target:V(0,.4,4), windup:0, coil:0, thrust:0, surge:0, discharge:0, cast:0,
     scar:armorWear(root,scene), plates, buckle,
     root, beam, spine, yaw:0, pitch:.2, railPower:0, volley:0, wind:0, eng:sides, form:0, open:0, charge:0, hurt:0, lean:0, clock:0, strike:0, hand:0,
     loss:0, kick:0, death:0, flinch:0, sway:0, impulse:0,
@@ -907,6 +907,8 @@ export function makeHeadwinds(scene) {
       const t=this.clock, f=this.form, split=ease(f,.02,.46), unfold=ease(f,.17,.73),
         spread=ease(f,.3,.79), lift=ease(f,.54,.94), lock=Math.sin(Math.PI*ease(f,.81,1));
       this.kick=damp(this.kick,0,21,dt);
+      this.discharge=damp(this.discharge,0,8,dt);
+      this.cast=damp(this.cast,0,8,dt);
       this.flinch=damp(this.flinch,0,5.5,dt);
       this.sway=damp(this.sway,this.impulse,16,dt);
       this.impulse=damp(this.impulse,0,6,dt);
@@ -921,7 +923,7 @@ export function makeHeadwinds(scene) {
         .09*Math.sin(t)*unfold+this.sway+twist+this.yaw*(1-unfold),
         this.lean+.1*firingSide*coil+.055*idle*lift+.31*this.sway,'YXZ');
       body.position.y=.29*idle-.48*lock+lift*(strain*.63-.47*lunge-.42*stagger);
-      body.position.z=lift*(1.65*lunge-1.18*coil-.52*strain-.42*stagger-.095*this.kick);
+      body.position.z=lift*(1.65*lunge-1.18*coil-.52*strain-.42*stagger-.095*this.kick-.94*this.discharge);
       // Roll around the jet spine, not the hip pivot of the folded mech.
       body.position.x=0;
       if(split<1) {
@@ -1018,8 +1020,8 @@ export function makeHeadwinds(scene) {
         a.backup.color.setRGB(.01,.04+.55*split,.08+.92*split);
         a.impeller.rotation.z+=dt*(2+this.wind*21)*s*split; a.exhaust.visible=a.ok.visible;
         a.exhaust.scale.y=.96+.13*Math.sin(t*41);
-        a.arm.rotation.set(lerp(Math.PI/2,-.16-.56*strain-.61*guard+.15*swing+.22*drive,unfold),
-          -.28*twist,s*(.2+.26*spread+.34*strain+.33*drive+.15*stagger+.055*swing+1.48*this.surge),'YXZ');
+        a.arm.rotation.set(lerp(Math.PI/2,-.16-.56*strain-.61*guard+.15*swing+.22*drive-.52*this.cast,unfold),
+          -.28*twist,s*(.2+.26*spread+.34*strain+.33*drive+.15*stagger+.055*swing+1.48*this.surge-.87*this.cast),'YXZ');
         a.arm.position.set(s*(3.12+.27*spread),2.49+.88*spread+.13*swing*lift+cocked*1.26+.48*guard,.6*guard-.86*coil*Number(active)-.25*a.kick);
         a.arm.scale.y=(1+.15*lift)*split;
         a.hand.rotation.y=s*(.45+.19*swing)*(1-cocked);

@@ -130,10 +130,74 @@ function slipstream(parent) {
   };
 }
 
-// One dynamic mesh for the two coils, the arc over the shoulders and the
-// forked discharges. Each ribbon has a white filament and a violet halo.
+// Bake the cloud detail once. Two counter-rotating samples give the storm
+// depth without ray marching the sky during sustained fire.
+function stormSky(parent){
+  const clouds=tex(512,512,(ctx,size)=>{
+    const tile=document.createElement('canvas'), g=tile.getContext('2d');
+    ctx.globalCompositeOperation='lighter';
+    for(let n=8;n<=256;n*=2){
+      // Wrap the outer samples too, so bilinear interpolation is continuous
+      // where the rotating sky crosses an edge of the noise tile.
+      tile.width=tile.height=n+2;
+      const image=g.createImageData(n+2,n+2), samples=new Uint8Array(n*n);
+      for(let i=0;i<samples.length;i++) samples[i]=Math.random()*256;
+      for(let y=0;y<n+2;y++) for(let x=0;x<n+2;x++){
+        const i=4*(y*(n+2)+x);
+        image.data[i]=image.data[i+1]=image.data[i+2]=samples[y%n*n+x%n];
+        image.data[i+3]=255;
+      }
+      g.putImageData(image,0,0);
+      ctx.globalAlpha=.39*Math.pow(8/n,.63);
+      ctx.drawImage(tile,-size/n,-size/n,size+2*size/n,size+2*size/n);
+    }
+  },{repeat:[1,1]});
+  clouds.colorSpace=THREE.NoColorSpace;
+  clouds.anisotropy=1;
+  const uniforms={clouds:{value:clouds},time:{value:0},strength:{value:0},pulse:{value:0}};
+  const material=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,uniforms,
+    vertexShader:`
+      varying vec2 p;
+      void main(){
+        p=position.xy*vec2(projectionMatrix[1][1]/projectionMatrix[0][0],1.);
+        gl_Position=vec4(position.xy,.999999,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 p;
+      uniform sampler2D clouds;
+      uniform float time,strength,pulse;
+      void main(){
+        float r=length(p);
+        float a=.56*time-1.47*r;
+        vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*p;
+        float n=texture2D(clouds,q*.37+.5).r;
+        n+=.42*texture2D(clouds,p*.64+vec2(n*.18,time*.06)).r;
+        float curl=r+.72*(n-.67);
+        float rim=1.-smoothstep(.0,.49,abs(curl-.62));
+        vec3 sky=mix(vec3(.004,.003,.026),vec3(.058,.042,.21),smoothstep(.38,1.,n));
+        sky+=mix(vec3(.14,.045,.6),vec3(.045,.41,.9),n)*rim*rim*(.82+pulse);
+        sky+=vec3(.072,.012,.21)*smoothstep(.74,.95,n);
+        gl_FragColor=vec4(sky,strength*.98);
+      }`
+  });
+  material.map=clouds; // managed by the scene texture warmup and disposal
+  const sky=new THREE.Mesh(new THREE.PlaneGeometry(2,2),material);
+  sky.name='Tempest sky';
+  sky.renderOrder=1;
+  sky.visible=sky.frustumCulled=false;
+  parent.add(sky);
+  return (t,power,flash)=>{
+    sky.visible=power>0;
+    uniforms.time.value=t; uniforms.strength.value=power; uniforms.pulse.value=flash;
+  };
+}
+
+// The two coils, lightning feeding in from the cloud deck and the
+// discharges share a dynamic mesh. White filaments sit inside violet halos.
 function lightning(parent,rig){
-  const segments=30, strips=9, vertices=strips*(segments+1)*2;
+  const sky=stormSky(parent);
+  const segments=40, feed=13, strips=feed+8, vertices=strips*(segments+1)*2;
   const geo=new THREE.BufferGeometry(), index=[];
   const pos=new THREE.BufferAttribute(new Float32Array(vertices*3),3).setUsage(THREE.DynamicDrawUsage);
   const uv=new THREE.BufferAttribute(new Float32Array(vertices*2),2);
@@ -150,53 +214,137 @@ function lightning(parent,rig){
     fragmentShader:`varying vec2 line;
       void main(){
         float d=abs(line.x);
-        vec3 light=vec3(.32,.04,1.)*(1.-d)*(1.-d);
-        light+=vec3(.12,.35,1.)*(1.-smoothstep(.08,.42,d));
-        light+=vec3(3.,2.6,3.)*(1.-smoothstep(.015,.115,d));
+        vec3 light=vec3(.34,.025,1.)*(1.-d)*(1.-d);
+        light+=vec3(.10,.58,1.6)*(1.-smoothstep(.08,.42,d));
+        light+=vec3(3.,2.6,3.)*(1.-smoothstep(.025,.145,d));
         gl_FragColor=vec4(light,1.);
       }`
   });
   mat.forceSinglePass=true;
   const mesh=new THREE.Mesh(geo,mat);
+  mesh.renderOrder=2;
   mesh.visible=mesh.frustumCulled=false;
   parent.add(mesh);
-  const hands=[V(),V()], end=V(), point=V(), fork=V();
+  const star=tex(256,256,c=>{
+    c.translate(128,128);
+    const glow=c.createRadialGradient(0,0,0,0,0,126);
+    glow.addColorStop(0,'white'); glow.addColorStop(.12,'#c8faff');
+    glow.addColorStop(.27,'#5785ffdc'); glow.addColorStop(.56,'#853dff72');
+    glow.addColorStop(1,'#712aff00'); c.fillStyle=glow; c.fillRect(-128,-128,256,256);
+    c.globalCompositeOperation='lighter';
+    const ray=c.createLinearGradient(0,0,126,0);
+    ray.addColorStop(0,'#efffff'); ray.addColorStop(.34,'#99dfffbb'); ray.addColorStop(1,'#7875ff00');
+    c.fillStyle=ray;
+    for(let i=0;i<32;i++){
+      const w=i%8===0?4:1.6;
+      c.rotate(TAU/32); c.beginPath(); c.moveTo(0,-w);
+      c.lineTo(i%8?42+28*Math.sin(53*i):126,0); c.lineTo(0,w); c.fill();
+    }
+  });
+  const flares=Array.from({length:3},()=>{
+    const f=new THREE.Sprite(new THREE.SpriteMaterial({map:star,transparent:true,
+      depthWrite:false,blending:THREE.AdditiveBlending}));
+    f.renderOrder=3; f.visible=false; parent.add(f);
+    return f;
+  });
+  const hands=[V(),V()], end=V(), point=V(), fork=V(), impact=flares[2].position;
+  const tangent=V(), eye=V(), bend=V();
+  flares[2].name='Tempest impact';
   const noise=(k)=>{const u=Math.sin(k*78.233)*43758.5453;return u-Math.floor(u)-.5;};
-  function draw(t,side,flash){
+  let age=1, force=1;
+  function strike(side,clear,shield,number){
+    age=0;
+    force=(clear ? .86 : 1)*(number===3?1.38:1);
+    // Keep a near miss in the outer third of the view. Anchor the bolt in
+    // world space once it lands so the jet banks away from the aftershock.
+    impact.set(clear?side*.59:side*.085,clear?-.07:-.23,0).unproject(cam);
+    impact.sub(cam.position).setLength(22).add(cam.position);
+    flares[2].material.color.set(shield?0x58ffff:0xffffff);
+    FX.emit(impact,{n:40,speed:21,life:.42,color:shield?0x63fff1:0xaedaff,
+      size:.49,grow:.16,dir:V(0,3,-12)});
+    FX.emit(impact,{n:12,speed:8,life:.34,color:0x753bff,size:2.3,grow:2.1,alpha:.32});
+  }
+  function hide(){
+    sky(0,0,0); mesh.visible=false;
+    for(const f of flares) f.visible=false;
+    age=1;
+  }
+  function draw(t,dt,active){
+    if(!active && !mesh.visible) return;
+    age+=dt;
+    const power=active?rig.surge:1-ease.soft(clamp((age-.16)/.47,0,1));
+    if(power<=.001) return hide();
+    const flash=force*Math.max(0,1-age/.32);
+    sky(t,power,flash);
     mesh.visible=true;
-    for(let i=0;i<2;i++) rig.eng[i].hand.localToWorld(hands[i].set(0,-1.23,0));
-    const seed=Math.floor(t*24)*71;
+    for(let i=0;i<2;i++){
+      rig.eng[i].hand.localToWorld(hands[i].set(0,-1.23,0));
+      const f=flares[i];
+      f.visible=true; f.position.copy(hands[i]); f.position.z-=1.6;
+      f.scale.setScalar(power*(19+flash*8+1.3*Math.cos(23*t)));
+      f.material.rotation=t*(i?2:-2);
+    }
+    const burst=flares[2];
+    burst.visible=age<.42;
+    burst.scale.setScalar(22*force*(.8+age));
+    burst.material.opacity=Math.max(0,1-age/.42);
+    burst.material.rotation=age*2;
+    const seed=Math.floor(t*16)*71;
     let n=0;
-    const count=flash?strips:3;
+    const count=age<.48?strips:feed;
     for(let j=0;j<count;j++){
-      const h=hands[j%2], s=j%2?1:-1, width=j<3?.78+flash:flash*flash*(j<5?2.6:1.1);
-      // The charged halo collapses into a pair of bolts toward the jet.
-      if(j>=3) end.set(-side*3.6+(j<5?0:s*3.2),j<5?2.7:j<7?6:-1,12);
+      const h=hands[j%2], s=j%2?1:-1;
+      const supply=j>=3 && j<feed, ring=j>=strips-2;
+      let width=power*(1.12+flash);
+      if(supply){
+        const angle=(j-3)*TAU/(feed-3)+.24*Math.sin(t*2);
+        end.set(Math.cos(angle)*105,Math.sin(angle)*76,12).add(rig.root.position);
+        fork.set(end.y-h.y,h.x-end.x,0).normalize();
+        width=power*(.68+.18*Math.sin(14*t+j)+flash*.51);
+      }else if(ring){
+        width=force*(j===strips-1?.48:1.2)*Math.max(0,1-age/.48);
+      }else if(j>=feed){
+        width=flash*(j<feed+2?3.1:1.05);
+        if(j<feed+2) bend.set(0,0,0);
+        else bend.set(s*(j<feed+4?12:21),j<feed+4?11:-12,0);
+      }
       for(let i=0;i<=segments;i++){
-        const u=i/segments, a=TAU*u+3*t*s, k=seed+j*137+i;
+        const u=i/segments, a=TAU*u+(ring?age:3*t*s), k=seed+j*137+i;
         const bow=Math.sin(Math.PI*u);
         if(j<2){
-          const r=3.2+.3*Math.sin(a*6+t*9);
+          const r=4.5+flash*2+.42*Math.sin(a*6+t*9);
           point.copy(h); point.x+=Math.cos(a)*r; point.y+=Math.sin(a)*r;
         }else if(j===2){
           point.lerpVectors(hands[0],hands[1],u); point.y+=bow*8;
-        }else{
+        }else if(supply){
           point.lerpVectors(h,end,u);
-          if(j>=5) point.x+=s*bow*(j<7?7:12);
+          // Displace across each bolt so a kink never doubles back on itself.
+          point.addScaledVector(fork,bow*(s*9+3*Math.sin(13*u+j+t)+7*noise(k)));
+        }else if(ring){
+          const r=1.6+age*(j===strips-1?46:34)+.25*Math.sin(7*a+t);
+          fork.set(Math.cos(a),Math.sin(a),0).applyQuaternion(cam.quaternion);
+          point.set(0,0,age*9).applyQuaternion(cam.quaternion).addScaledVector(fork,r).add(impact);
+        }else{
+          point.lerpVectors(h,impact,u).addScaledVector(bend,bow);
+          // Face the ribbon toward the eye even when a bank puts the
+          // endpoint almost directly in front of the firing hand.
+          tangent.subVectors(impact,h).addScaledVector(bend,Math.PI*Math.cos(Math.PI*u));
+          fork.crossVectors(tangent,eye.subVectors(cam.position,point)).normalize();
         }
-        const jitter=bow*(j<2?.95:j===2?2.8:6);
-        point.x+=noise(k)*jitter; point.y+=noise(k+47)*jitter;
-        if(j<2) fork.set(Math.cos(a),Math.sin(a),0);
-        else fork.set(j===2?0:1,j===2?1:s*.56,0);
-        fork.multiplyScalar(width);
-        pos.setXYZ(n++,point.x-fork.x,point.y-fork.y,point.z);
-        pos.setXYZ(n++,point.x+fork.x,point.y+fork.y,point.z);
+        if(!ring && !supply){
+          if(j<2) fork.set(Math.cos(a),Math.sin(a),0);
+          else if(j===2) fork.set(0,1,0);
+          point.addScaledVector(fork,bow*noise(k)*(j<2?.95:j===2?2.8:5));
+        }
+        const dx=fork.x*width,dy=fork.y*width,dz=fork.z*width;
+        pos.setXYZ(n++,point.x-dx,point.y-dy,point.z-dz);
+        pos.setXYZ(n++,point.x+dx,point.y+dy,point.z+dz);
       }
     }
     geo.setDrawRange(0,count*segments*6);
     pos.needsUpdate=true;
   }
-  return {draw,hide:()=>{mesh.visible=false;}};
+  return {draw,strike,hide};
 }
 
 // One expanding fireball behind the fragments. Sample a turbulent shell
@@ -742,7 +890,7 @@ export function makeDogfight(s, J, fly) {
     const setAction = name => {
       if (B.gust) { B.gust=null; wake(0,BT,null,0); }
       if(B.act==='crossfire') clearRails();
-      if(B.act==='tempest') arcs.hide();
+      if(B.act==='tempest' && name!=='salvo') arcs.hide();
       B.act=name; B.t=0; B.n=0; B.fired=false;
       H.beam.visible=false;
       BT[3].st='off';
@@ -1069,20 +1217,26 @@ export function makeDogfight(s, J, fly) {
       const t=B.t;
       if(B.n<strikes.length && t>=strikes[B.n]){
         const clear=B.lane*B.safeSide>=safeBank;
-        B.strikeSide=B.safeSide;
+        const side=B.safeSide, blocked=!clear && B.shield>0;
         B.n++;
         if(clear) B.dodged++;
-        else if(!B.shield) ouch(24,jet);
-        sfx.zap(); sfx.quake(.64,B.strikeSide*.64);
-        shake(clear?.05:.16);
-        tmp.set(-B.strikeSide*3.6,2.7,12);
-        FX.emit(tmp,{n:24,speed:9,life:.26,color:0x99caff,size:.34,dir:V(0,2,-6)});
+        else if(!blocked) ouch(24,jet);
+        arcs.strike(side,clear,blocked,B.n);
+        H.discharge=B.n===3?1.25:1;
+        H.impulse=side*.18;
+        sfx.zap();
+        if(blocked) sfx.bull();
+        if(B.n===3) sfx.bigBlast(1.32,side*.48,11);
+        else sfx.quake(.95,side*.72,.036);
+        shake((clear ? .10 : blocked ? .16 : .26)*H.discharge);
         if(B.n<strikes.length) B.safeSide*=-1;
       }
       const flash=B.n?Math.max(0,1-(t-strikes[B.n-1])/discharge):0;
+      // Start the downswing before contact. The camera only kicks on impact.
+      const swing=B.n<strikes.length ? ease.soft(clamp(1-(strikes[B.n]-t)/.18,0,1)) : 0;
+      H.cast=Math.max(H.discharge,swing*(B.n===2?1.25:1));
       H.surge=ease.soft(clamp(t/.55,0,1));
       H.charge=H.surge*(.6+.4*flash);
-      arcs.draw(t,B.strikeSide,flash);
       if(t>=strikes[2]+discharge){
         if(B.dodged===3){
           B.cooldown=0;
@@ -1101,7 +1255,7 @@ export function makeDogfight(s, J, fly) {
       const strike=attack==='punch' && !preparing;
       let distance=74;
       if(attack==='gust') distance=111;
-      if(attack==='tempest') distance=96;
+      if(attack==='tempest') distance=78;
       if(attack==='salvo') distance=122;
       if(attack==='beam') distance=103-18*H.charge;
       if(strike) distance=lerp(104,53,ease.soft(clamp((t-1.56)/.63,0,1)));
@@ -1183,12 +1337,7 @@ export function makeDogfight(s, J, fly) {
         H.railPower=damp(H.railPower,B.act==='crossfire' && !B.fired ? 1 : 0,6,dt);
         H.volley=damp(H.volley,0,9,dt);
       }
-      if (roll && B.act!=='transform') {
-        // The evasive roll pauses the attack clock. Don't hold the bolt
-        // across the cockpit or leave the coils behind as the rig moves.
-        if(B.act==='tempest') arcs.draw(H.clock,B.strikeSide,0);
-        return;
-      }
+      if (roll && B.act!=='transform') return;
       B.t+=dt;
       if (B.act==='transform') {
         // Let the parts clear each other before the head locks into place.
@@ -1254,7 +1403,6 @@ export function makeDogfight(s, J, fly) {
         if (action==='tempest'){
           B.dodged=0;
           B.safeSide=B.lane>=0?-1:1;
-          B.strikeSide=B.safeSide;
           say2('Tempest  /  switch sides'); sfx.power();
           return;
         }
@@ -1360,6 +1508,10 @@ export function makeDogfight(s, J, fly) {
         C.pos.x+=J.position.x; C.look.x+=J.position.x;
         C.pos.y+=H.form*.68;
         C.look.y+=H.form*.42;
+        // Continue the last shockwave into the salvo. A roll pauses the
+        // attack timer but the lightning and camera kick still dissipate.
+        arcs.draw(H.clock,dt,B.act==='tempest');
+        C.fov+=H.discharge*5.4;
         // Aim down the gunner's sight with a slight downward offset so
         // the trailing column remains visible behind the impact flare.
         if(H.beam.visible && (beamAge+=dt)>=.68) H.beam.visible=false;

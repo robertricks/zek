@@ -124,6 +124,8 @@ async function test() {
     const result = await page.evaluate(async () => {
       const { G, C, step, draw, toScreen, renderer } = await import('./core.js');
       const { battle:b, E:targets, RK, armor } = G.scene.userData.dog;
+      const sky=G.scene.getObjectByName('Tempest sky'), burst=G.scene.getObjectByName('Tempest impact');
+      let firstSize=0;
       const events = new Set();
       const { sfx } = await import('./audio.js');
       for (const key of ['armorHit','plateBreak','ping']) {
@@ -226,10 +228,16 @@ async function test() {
         const before=bolt>=0?hull():0;
         step(1/30);
         if(bolt>=0 && b.act==='tempest' && b.n>bolt){
+          const flare=toScreen(burst.position);
+          if(!sky.visible || !burst.visible || !flare.on || flare.x<0 || flare.x>innerWidth || flare.y<0 || flare.y>innerHeight)
+            throw Error('Missing on-screen Tempest strike '+b.n);
+          if(bolt===0) firstSize=burst.scale.x;
+          if(bolt===2 && burst.scale.x<=firstSize) throw Error('Missing Tempest finisher');
           if(bolt===0 && (before<=24?hull()===100:before-hull()===24)) events.add('lightning hit');
           if(bolt===1 && b.shield && hull()===before) events.add('lightning block');
           if(bolt===2 && !b.shield && b.dodged===1 && hull()===before) events.add('lightning dodge');
         }
+        if(b.act==='salvo' && b.t>.6 && (sky.visible || burst.visible)) throw Error('Tempest effects linger into missile flight');
         if (wasTransforming || b.act==='transform' || (b.two && b.seq===0)) {
           const angle=forward.angleTo(C.look.clone().sub(C.pos));
           if (!(angle<.05)) throw Error('Transformation camera jumped by '+angle);
