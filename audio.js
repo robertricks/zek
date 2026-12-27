@@ -2,7 +2,10 @@
 import { buildCues } from './cues.js';
 import { renderTake } from './takes.js';
 import * as Guns from './guns.js';
-let last = null; export const probe = () => ({ ac, node: last, LV, mix, low: kit && kit.low, track: cur, loop: !!player?.source }); // for sound checks
+import { originalScore } from './tunes.js';
+// true: the original live score (tunes.js). false: the recorded arrangements in score/.
+const ORIGINAL_SCORE = true;
+let last = null; export const probe = () => ({ ac, node: last, LV, mix, low: kit && kit.low, track: tunes ? tunes.track : cur, loop: !!player?.source }); // for sound checks
 let ac = null, master, mix, duckBus, musicBus, sfxBus, effectsOut, noiseBuf, verb, muted = false, volume = .8, lvl = 1;
 const loud = () => muted ? 0 : volume;
 let paused = false;
@@ -1463,7 +1466,7 @@ async function renderLoop(track, impulse, cancelled) {
   return loop;
 }
 
-let cur = null, player = null, impulse;
+let cur = null, player = null, impulse, tunes = null;
 const loops = new Map();
 function fadeOut(p, time) {
   p.request?.abort();
@@ -1531,6 +1534,7 @@ async function prepare(name, intro) {
   playLoop(loop, t, intro.schedule ? t - intro.start : 0);
 }
 export function music(name) {
+  if (ORIGINAL_SCORE) { cur = name; audioTick(); return; }
   if (name === cur) return;
   if (player) fadeOut(player, ac.currentTime);
   player = null;
@@ -1538,6 +1542,11 @@ export function music(name) {
   audioTick();
 }
 export function audioTick() {
+  if (ORIGINAL_SCORE) { // same loudness as before: it was mixed for a music bus at .3
+    if (!ac) return;
+    tunes ||= originalScore(ac, { musicBus, verb, noiseBuf, level: .3 / SCORE_GAIN });
+    tunes.play(cur); tunes.tick(); return;
+  }
   if (!ac || !cur || player?.source || ac.state !== 'running') return;
   const track = TRACKS[cur], now = ac.currentTime;
   if (!player) {
