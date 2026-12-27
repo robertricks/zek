@@ -1,12 +1,6 @@
 // Engine: renderer, camera direction, scripted scenes, dialogue, particles, minigame shell.
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
-import { GlossPass } from './gloss.js';
+import { Post } from './post.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { sfx, music, blip, audioTick, setMuted, unlock, clockAlarm, liquidLoop } from './audio.js';
 import { ART } from './cards.js';
@@ -36,31 +30,24 @@ export const G = {
 
 // ---------- renderer ----------
 const canvas = $('#gl');
-export const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+export const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 export const cam = new THREE.PerspectiveCamera(45, 1, .05, 4000);
 const pm = new THREE.PMREMGenerator(renderer);
 export const envTex = pm.fromScene(new RoomEnvironment(), .04).texture;
-const emptyScene = new THREE.Scene();
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(4, 4) }));
-const renderPass = new RenderPass(emptyScene, cam);
-const bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), .45, .5, .92);
-// One bad pixel (NaN/inf) would otherwise be smeared over the whole frame by the bloom blur.
-const cleanPass = new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform sampler2D tDiffuse;varying vec2 u;void main(){vec4 c=texture2D(tDiffuse,u);bvec3 ok=equal(c.rgb,c.rgb);gl_FragColor=vec4(ok.x&&ok.y&&ok.z?clamp(c.rgb,0.,40.):vec3(0.),1.);}' });
-const PHONE = matchMedia('(pointer:coarse)').matches, gloss = new GlossPass(cam, PHONE), smaa = new SMAAPass(4, 4); smaa.enabled = false; let glossOff = false;
-composer.addPass(renderPass); composer.addPass(gloss); composer.addPass(cleanPass); composer.addPass(bloomPass); composer.addPass(new OutputPass()); composer.addPass(smaa);
+const PHONE = matchMedia('(pointer:coarse)').matches, post = new Post(renderer, cam, PHONE), { gloss, smaa } = post; let glossOff = false;
 // Showroom extras (reflections, ambient occlusion, SMAA) for the car scene only; null turns them off.
 export const setGloss = o => { gloss.enabled = !!o && !glossOff; smaa.enabled = gloss.enabled && !PHONE; if (o) gloss.set(o); };
-export const setBloom = (s, th = .92) => { bloomPass.strength = s; bloomPass.threshold = th; };
+export const setBloom = (s, th = .92) => { post.bloom.strength = s; post.bloom.threshold = th; };
 
 let W = 1, H = 1;
 export function resize() {
   W = Math.max(1, innerWidth); H = Math.max(1, innerHeight);
   const pr = Math.min(devicePixelRatio || 1, 1.5) * G.quality;
   renderer.setPixelRatio(pr); renderer.setSize(W, H, false);
-  composer.setPixelRatio(pr); composer.setSize(W, H);
+  post.setSize(W * pr, H * pr);
   cam.aspect = W / H;
   if (G.manual) draw();
 }
@@ -124,7 +111,7 @@ export function newScene({ bg = 0x0b0d12, fog = null, amb = .5, env = .35, sun =
   l.shadow.mapSize.set(1536, 1536); l.shadow.bias = -.0006; l.shadow.normalBias = .03;
   Object.assign(l.shadow.camera, { left: -area, right: area, top: area, bottom: -area, near: .1, far: 80 });
   s.add(l, l.target); s.userData.sun = l;
-  G.scene = s; renderPass.scene = s; C.fn = null; C.roll = 0; C.shake = 0; C.hand = .012; setBloom(.45);
+  G.scene = s; C.fn = null; C.roll = 0; C.shake = 0; C.hand = .012; setBloom(.45);
   FX.attach(s);
   return s;
 }
@@ -347,7 +334,9 @@ export function step(rdt) {
   const as = W / H; cam.fov = clamp(2 * Math.atan(Math.tan(C.fov * Math.PI / 360) * Math.max(1, 1.2 / as)) * 180 / Math.PI, 5, 105);
   cam.updateProjectionMatrix(); cam.updateMatrixWorld();
 }
-export function draw() { if (!G.scene) return; if (G.bloom) composer.render(); else renderer.render(G.scene, cam); }
+// First frame of a scene (the screen is still black): prepare everything in it, hidden parts included, so nothing freezes when it first shows up.
+let warmed = null; function warm(s) { warmed = s; renderer.setRenderTarget(post.main); renderer.compile(s, cam); renderer.setRenderTarget(null); const seen = new Set(); s.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) for (const k of ['map', 'emissiveMap', 'bumpMap', 'normalMap', 'roughnessMap']) { const t = m[k]; if (t && t.image && !seen.has(t)) { seen.add(t); renderer.initTexture(t); } } }); }
+export function draw() { if (!G.scene) return; if (warmed !== G.scene) warm(G.scene); post.useBloom = G.bloom; post.render(G.scene); }
 let last = 0, slow = 0, frames = 0, sum = 0, before = 0, capped = false;
 function loop(now) {
   requestAnimationFrame(loop);

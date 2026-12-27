@@ -20,7 +20,7 @@ export function spinningTop(col, k = 1) {
 export function candelabra(k = 1) {
   const g = grp(), au = gold(), fl = glow(0xffb14a, 4), wx = mat(0xfff4dc, { roughness: .6, emissive: 0x6a3a10, emissiveIntensity: .5 }); g.flames = [];
   lathe([[.001, 0], [.16, 0], [.17, .02], [.1, .05], [.035, .09], [.03, .2], [.055, .25], [.03, .3], [.024, .55], [.05, .6], [.024, .65], [.024, .9], [.001, .92]], au, 0, 0, 0, g); const arm = (x, z, y) => { const L = Math.hypot(x, z); if (L) tube([[0, .56, 0], [x * .5, .5, z * .5], [x, .6, z], [x, y - .04, z]], .014, au, g, false, 24); lathe([[.001, 0], [.055, .02], [.06, .035], [.02, .03], [.02, .06]], au, x, y - .05, z, g, 18); cyl(.018, .02, .17, wx, x, y + .08, z, g, 12); const f = sph(.022, fl, x, y + .2, z, g, .75, 1.7, .75); f.castShadow = false; g.flames.push(f); };
-  arm(0, 0, .95); for (let i = 0; i < 4; i++) { const a = i / 4 * TAU + .4; arm(Math.cos(a) * .27, Math.sin(a) * .27, .84); } g.scale.setScalar(k); g.update = (dt, T) => g.flames.forEach((f, i) => { f.scale.y = 1.7 + Math.sin(T * 13 + i * 2) * .3; f.rotation.z = Math.sin(T * 7 + i) * .12; }); return g;
+  arm(0, 0, .95); for (let i = 0; i < 4; i++) { const a = i / 4 * TAU + .4; arm(Math.cos(a) * .27, Math.sin(a) * .27, .84); } K.fuse(g, g.flames); g.scale.setScalar(k); g.update = (dt, T) => g.flames.forEach((f, i) => { f.scale.y = 1.7 + Math.sin(T * 13 + i * 2) * .3; f.rotation.z = Math.sin(T * 7 + i) * .12; }); return g;
 }
 export function hoard() { // gold coins, candelabra, spinning tops, and a chest that gave up
   const g = grp(), au = gold(), R = 1.25, hAt = (x, z) => .78 * Math.max(0, 1 - Math.pow(Math.hypot(x, z) / R, 1.35)); g.live = [];
@@ -33,6 +33,7 @@ export function hoard() { // gold coins, candelabra, spinning tops, and a chest 
   const gb = lathe([[.001, 0], [.07, 0], [.075, .012], [.018, .04], [.016, .12], [.06, .16], [.08, .25], [.07, .25], [.05, .17], [.001, .15]], au, .7, .33, .45, g); gb.rotation.z = -.7; g.add(gb);
   const cd = candelabra(1.05); cd.position.set(-.98, .1, .35); g.add(cd); g.live.push(cd); const c2 = candelabra(.85); c2.position.set(.62, .38, -.5); c2.rotation.z = -.08; g.add(c2); g.live.push(c2);
   for (const [x, z, c, k] of [[.35, 1.45, '#d3262f', 1.35], [-.35, 1.32, '#2a6fd0', 1.1], [1.0, 1.15, '#2fbf6b', .95], [0, 1.72, '#9b4dff', .85]]) { const t = spinningTop(c, k); t.position.set(x, .005, z); g.add(t); g.live.push(t); }
+  K.fuse(g, g.live);
   g.update = (dt, t) => { g.live.forEach(o => o.update(dt, t)); if (Math.random() < .12) { const a = rand(TAU), r = rand(1); FX.emit(g.localToWorld(V(Math.cos(a) * r, hAt(Math.cos(a) * r, Math.sin(a) * r) + .06, Math.sin(a) * r)), { n: 1, color: 0xfff0b0, speed: .02, life: .5, size: .045, grow: .1, spread: .01 }); } }; return g;
 }
 

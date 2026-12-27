@@ -5,7 +5,8 @@ import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 const VS = 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}';
 const COMMON = `
 varying vec2 u; uniform sampler2D tDepth; uniform mat4 P, PI, VM; uniform vec2 px;
-vec3 vp(vec2 q){ float d=texture2D(tDepth,q).r; vec4 p=PI*vec4(vec3(q,d)*2.-1.,1.); return p.xyz/p.w; }`;
+float vz(vec2 q){ return -P[3][2]/(texture2D(tDepth,q).r*2.-1.+P[2][2]); }
+vec3 vp(vec2 q){ float z=vz(q); return vec3(-z*(q*2.-1.)/vec2(P[0][0],P[1][1]),z); }`;
 // Half resolution: rgb = reflected colour, a = occlusion (whole part) + reflection weight (fraction)
 const TRACE = `${COMMON}
 uniform sampler2D tColor; uniform float floorY, strength, jit; uniform mat4 CW;
@@ -22,7 +23,7 @@ void main(){
   if(wn.y>.9&&abs(wp.y-floorY)<.05&&-p.z<40.){
     vec3 V=normalize(p), up=normalize((VM*vec4(0.,1.,0.,0.)).xyz), rd=reflect(V,up); float t=.02, dt=.05, hit=-1.;
     t+=dt*noise;
-    for(int i=0;i<SSR_N;i++){ vec3 q=p+rd*t; vec4 c=P*vec4(q,1.); if(c.w<=0.) break; vec2 s=c.xy/c.w*.5+.5; if(s.x<0.||s.x>1.||s.y<0.||s.y>1.) break; float z=vp(s).z, df=z-q.z; if(df>0.&&df<.12+dt*1.6){ float a=t-dt,b=t; for(int j=0;j<5;j++){ float m=(a+b)*.5; vec3 qm=p+rd*m; vec4 cm=P*vec4(qm,1.); vec2 sm=cm.xy/cm.w*.5+.5; if(vp(sm).z>qm.z) b=m; else a=m; } hit=b; break; } dt*=1.13; t+=dt; }
+    for(int i=0;i<SSR_N;i++){ vec3 q=p+rd*t; vec4 c=P*vec4(q,1.); if(c.w<=0.) break; vec2 s=c.xy/c.w*.5+.5; if(s.x<0.||s.x>1.||s.y<0.||s.y>1.) break; float z=vz(s), df=z-q.z; if(df>0.&&df<.12+dt*1.6){ float a=t-dt,b=t; for(int j=0;j<5;j++){ float m=(a+b)*.5; vec3 qm=p+rd*m; vec4 cm=P*vec4(qm,1.); vec2 sm=cm.xy/cm.w*.5+.5; if(vz(sm)>qm.z) b=m; else a=m; } hit=b; break; } dt*=1.13; t+=dt; }
     if(hit>0.){ vec4 c=P*vec4(p+rd*hit,1.); vec2 s=c.xy/c.w*.5+.5; vec2 e=smoothstep(vec2(0.),vec2(.1),s)*smoothstep(vec2(0.),vec2(.1),1.-s); float F=.04+.96*pow(1.-max(dot(-V,up),0.),5.);
       vec2 bl=px*(1.+hit*5.)*2.; col=(texture2D(tColor,s).rgb*2.+texture2D(tColor,s+bl*vec2(1.,.4)).rgb+texture2D(tColor,s-bl*vec2(1.,.4)).rgb+texture2D(tColor,s+bl*vec2(-.4,1.)).rgb+texture2D(tColor,s-bl*vec2(-.4,1.)).rgb)/6.;
       col=min(col,vec3(2.5)); w=e.x*e.y*clamp(strength*(.35+F),0.,.9)*exp(-hit*.32); }
@@ -33,8 +34,8 @@ const JOIN = `${COMMON}
 uniform sampler2D tColor, tFx; uniform vec2 hp; uniform float ao; uniform bool on;
 void main(){
   vec4 c=texture2D(tColor,u); float d=texture2D(tDepth,u).r; if(d>=.99999){ gl_FragColor=c; return; }
-  float z=vp(u).z, sw=0., A=0., W=0., H=0.; vec3 R=vec3(0.); vec2 b=(floor(u/hp-.5)-1.+.5)*hp;
-  for(int y=0;y<4;y++) for(int x=0;x<4;x++){ vec2 q=b+vec2(float(x),float(y))*hp; vec4 f=texture2D(tFx,q); float k=exp(-abs(vp(q).z-z)*(9./(1.+.3*-z)))+1e-4, w=fract(f.a); A+=floor(f.a)/64.*k; R+=f.rgb*w*k; W+=w*k; H+=step(.02,w)*k; sw+=k; }
+  float z=-P[3][2]/(d*2.-1.+P[2][2]), kz=9./(1.+.3*-z), sw=0., A=0., W=0., H=0.; vec3 R=vec3(0.); vec2 b=(floor(u/hp-.5)-1.+.5)*hp;
+  for(int y=0;y<4;y++) for(int x=0;x<4;x++){ vec2 q=b+vec2(float(x),float(y))*hp; vec4 f=texture2D(tFx,q); float k=exp(-abs(vz(q)-z)*kz)+1e-4, w=fract(f.a); A+=floor(f.a)/64.*k; R+=f.rgb*w*k; W+=w*k; H+=step(.02,w)*k; sw+=k; }
   A=mix(1.,A/sw,ao); H=smoothstep(.25,.7,H/sw); W*=H/sw; R*=H/sw; /* lone hits are noise */ float l=dot(c.rgb,vec3(.3,.6,.1)); A=mix(A,1.,smoothstep(.8,2.,l));
   gl_FragColor=vec4(c.rgb*A*(1.-W)+R,c.a);
 }`;
