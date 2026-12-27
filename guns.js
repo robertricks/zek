@@ -3,16 +3,22 @@
 const { sin, exp, tanh, random, PI, floor, min, max } = Math, W2 = PI * 2, rr = (a, b) => a + random() * (b - a), nz = () => random() * 2 - 1;
 const fade = (a, sr, ms = 12) => { const n = min(a.length, sr * ms / 1000 | 0); for (let i = 0; i < n; i++) a[a.length - 1 - i] *= i / n; return a; };
 
-// One round: supersonic crack, chewed-up blast, chest thump, then the bolt slamming home.
+// One round: supersonic crack, chewed-up blast, a shove in the chest, then the bolt slamming home.
 export function shot(sr) {
-  const a = new Float32Array(sr * .17 | 0), f0 = rr(.92, 1.08), td = rr(.021, .027), R = [1130, 1870, 2950, 4310].map(f => f * rr(.94, 1.06)); let lp = 0, p = 0, p2 = 0, ph = 0, hold = 0;
+  const a = new Float32Array(sr * .2 | 0), f0 = rr(.94, 1.06), td = rr(.021, .027), R = [1130, 1870, 2950, 4310].map(f => f * rr(.94, 1.06)); let lp = 0, p = 0, p2 = 0, ph = 0, hold = 0;
   for (let i = 0; i < a.length; i++) {
-    const t = i / sr, w = nz(); if (i % 9 === 0) hold = nz(); lp += (w - lp) * (.62 * exp(-t / .02) + .07); ph += W2 * (58 + 175 * exp(-t / .011)) * f0 / sr;
-    let x = (w - p) * exp(-t / .0032) * 1.5 + lp * exp(-t / .03) * 3 + sin(ph) * exp(-t / .036) * 1.05 + hold * exp(-t / .045) * 1.1; p = w;
-    if (t > td) { const u = t - td; x += (sin(W2 * R[0] * u) + sin(W2 * R[1] * u) * .8 + sin(W2 * R[2] * u) * .6 + sin(W2 * R[3] * u) * .4) * exp(-u / .008) * .42 + w * exp(-u / .003) * .5; }
-    x = (tanh(x * 3.1 + .18) - .178) * .8 + (hold * .22 + (w - p2) * .12) * exp(-t / .038); p2 = w; a[i] = x * min(1, t / .0004) * exp(-max(0, t - .05) / .045) * .92;
+    const t = i / sr, w = nz(); if (i % 9 === 0) hold = nz(); lp += (w - lp) * (.5 * exp(-t / .02) + .06); ph += W2 * (56 + 190 * exp(-t / .012)) * f0 / sr;
+    let x = (w - p) * exp(-t / .0032) * 1.3 + lp * exp(-t / .034) * 3 + sin(ph) * exp(-t / .055) * 2 + sin(ph * 2) * exp(-t / .03) * .5 + hold * exp(-t / .04) * .9; p = w;
+    if (t > td) { const u = t - td; x += (sin(W2 * R[0] * u) + sin(W2 * R[1] * u) * .8 + sin(W2 * R[2] * u) * .6 + sin(W2 * R[3] * u) * .4) * exp(-u / .008) * .32 + w * exp(-u / .003) * .4; }
+    x = (tanh(x * 2.8 + .18) - .178) * .84 + (hold * .18 + (w - p2) * .1) * exp(-t / .034); p2 = w; a[i] = x * min(1, t / .0004) * exp(-max(0, t - .06) / .05) * .92;
   }
-  return fade(a, sr);
+  return fade(a, sr, 20);
+}
+// The thump underneath a big gun: a falling low note with enough grit on it to be heard on a phone.
+export function thud(sr) {
+  const n = sr * .5 | 0, a = new Float32Array(n), f = rr(.96, 1.05); let ph = 0, lp = 0;
+  for (let i = 0; i < n; i++) { const t = i / sr; ph += W2 * (43 + 135 * exp(-t / .02)) * f / sr; lp += (nz() - lp) * .03; a[i] = tanh((sin(ph) * exp(-t / .12) * 1.6 + sin(ph * 2 + .4) * exp(-t / .07) * .55 + sin(ph * 3) * exp(-t / .04) * .3 + lp * exp(-t / .07) * 6) * 1.5) * min(1, t / .0012); }
+  return fade(a, sr, 60);
 }
 // A resonant filter, one sample at a time.
 const svf = q => { let l = 0, b = 0; return (x, f) => { l += f * b; const h = x - l - q * b; b += f * h; return [l, b, h]; }; }, cf = (hz, sr) => 2 * sin(PI * min(hz, sr / 6.5) / sr);

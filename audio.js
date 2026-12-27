@@ -47,9 +47,9 @@ function noise(d = .2, vol = .3, f = 1200, { type = 'lowpass', to, at = 0, bus, 
 }
 // Gunfire has its own path: a fast limiter straight to the output, so it stays loud and rough without clipping.
 // The takes are made one at a time in quiet moments after the first click; loadGuns() finishes whatever is still missing.
-let kit = null; const takes = {}, WANT = [['shot', 7], ['ping', 8], ['tail', 1], ['hull', 1], ['cannon', 2], ['blast', 4]];
+let kit = null; const takes = {}, WANT = [['shot', 7], ['ping', 8], ['thud', 3], ['tail', 1], ['hull', 1], ['cannon', 2], ['blast', 4]];
 // Every take is brought to the same loudness, judged by its loudest twentieth of a second.
-const LEVEL = { shot: .5, ping: .42, tail: .3, hull: .46, cannon: .6, blast: .56 }, even = (L, sr, to) => { const n = sr * .05 | 0; let top = 1e-6, pk = 1e-6; for (const d of L) { let e = 0; for (let i = 0; i < d.length; i++) { e += d[i] * d[i]; if (i >= n) e -= d[i - n] ** 2; if (e > top) top = e; if (Math.abs(d[i]) > pk) pk = Math.abs(d[i]); } } const k = Math.min(to / Math.sqrt(top / n), 1 / pk); for (const d of L) for (let i = 0; i < d.length; i++) d[i] *= k; };
+const LEVEL = { shot: .5, thud: .5, ping: .42, tail: .3, hull: .46, cannon: .6, blast: .56 }, even = (L, sr, to) => { const n = sr * .05 | 0; let top = 1e-6, pk = 1e-6; for (const d of L) { let e = 0; for (let i = 0; i < d.length; i++) { e += d[i] * d[i]; if (i >= n) e -= d[i - n] ** 2; if (e > top) top = e; if (Math.abs(d[i]) > pk) pk = Math.abs(d[i]); } } const k = Math.min(to / Math.sqrt(top / n), 1 / pk); for (const d of L) for (let i = 0; i < d.length; i++) d[i] *= k; };
 function makeTake() {
   const j = WANT.find(([n, c]) => (takes[n] || (takes[n] = [])).length < c); if (!j) return false; const [n] = j, sr = n === 'shot' || n === 'ping' ? ac.sampleRate : 24000, c = n === 'ping' ? Guns.ping(sr, takes.ping.length > 5) : Guns[n](sr), L = Array.isArray(c) ? c : [c]; even(L, sr, LEVEL[n]); const b = ac.createBuffer(L.length, L[0].length, sr); L.forEach((d, i) => b.copyToChannel(d, i)); takes[n].push(b); return true;
 }
@@ -57,11 +57,11 @@ const warmGuns = () => { const go = () => { if (makeTake()) setTimeout(next, 220
 export function loadGuns() {
   if (kit || !ac) return kit; while (makeTake());
   const lim = ac.createDynamicsCompressor(), out = ac.createGain(), inp = ac.createGain(); lim.threshold.value = -9; lim.ratio.value = 14; lim.knee.value = 4; lim.attack.value = .001; lim.release.value = .07; out.gain.value = .8; inp.connect(lim); lim.connect(out); out.connect(mix);
-  return kit = { inp, ...takes };
+  const low = ac.createGain(); low.connect(mix); return kit = { inp, low, ...takes };
 }
-function clip(name, vol = 1, { rate = 1, vary = .06, pan = 0, at = 0, cut = 0, wet = 0 } = {}) {
+function clip(name, vol = 1, { rate = 1, vary = .06, pan = 0, at = 0, cut = 0, wet = 0, low = false } = {}) {
   if (!ac || !loadGuns()) return; const L = kit[name], s = ac.createBufferSource(), g = ac.createGain(), t = clk() + at; s.buffer = L[Math.floor(Math.random() * L.length)]; s.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * vary); g.gain.value = vol * lvl; let n = s;
-  if (cut) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; n.connect(f); n = f; } if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); n.connect(p); n = p; } n.connect(g); g.connect(kit.inp); if (wet) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); w.connect(verb); } s.start(t);
+  if (cut) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; n.connect(f); n = f; } if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); n.connect(p); n = p; } n.connect(g); g.connect(low ? kit.low : kit.inp); if (wet) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); w.connect(verb); } s.start(t);
 }
 // The electric motor behind the barrels: a snarl that climbs with their speed. set(speed 0..1, firing)
 export function gunMotor() {
@@ -127,11 +127,16 @@ export const sfx = {
   horn: () => { tone(370, .35, 'sawtooth', .16); tone(466, .35, 'sawtooth', .16); },
   engine: () => { tone(70, 1.4, 'sawtooth', .3, { to: 190 }); noise(1.2, .2, 300, { to: 900 }); },
   jet: () => { noise(3.4, .55, 300, { type: 'bandpass', to: 2600, q: .7, atk: 1.2 }); tone(140, 3, 'sawtooth', .08, { to: 520 }); },
-  gat: () => clip('shot', .95 + Math.random() * .15, { vary: .07 }),
+  gat: (at = 0) => { clip('shot', 1.35 + Math.random() * .15, { vary: .06, at }); if (beat++ % 2 === 0) clip('thud', 1.25, { vary: .05, at, low: true }); }, // every other round hits you in the chest
   gatTail: () => clip('tail', .9, { vary: .04, wet: .5 }),
   ping: (pan = 0) => clip('ping', .8 + Math.random() * .3, { vary: .13, pan, wet: .12 }),
-  blast: (size = 1, pan = 0) => { clip('blast', Math.min(1.5, 1.05 * size), { rate: 1.16 - size * .2, pan: pan * .7, wet: .45 }); clip('ping', .45 * size, { rate: .4, pan, vary: .1 }); if (size > 1.2) clip('blast', .5, { rate: .72, pan: -pan * .5, at: .19, cut: 900, wet: .7 }); },
-  cannon: () => { clip('cannon', 1.1, { vary: .04, wet: .35 }); },
+  blast: (size = 1, pan = 0) => { clip('blast', Math.min(1.5, 1.05 * size), { rate: 1.16 - size * .2, pan: pan * .7, wet: .45 }); clip('ping', .45 * size, { rate: .4, pan, vary: .1 }); clip('thud', 1.9 * Math.min(1.4, size), { rate: .78 - size * .12, low: true }); if (size > 1.2) clip('blast', .5, { rate: .72, pan: -pan * .5, at: .19, cut: 900, wet: .7 }); },
+  cannon: () => { clip('cannon', 1.25, { vary: .04, wet: .4 }); clip('thud', 2.6, { rate: .62, low: true }); clip('thud', 1.3, { rate: .5, at: .11, low: true }); clip('blast', .5, { rate: .62, cut: 700, wet: .8, at: .05 }); },
+  crumble: (pan = 0) => { clip('blast', .7, { rate: .9, pan, cut: 1300, wet: .4 }); clip('thud', 1.8, { rate: .7, low: true }); for (let i = 0; i < 9; i++) { const at = .04 + Math.random() * .7; noise(.05 + Math.random() * .08, .5, 500 + Math.random() * 1800, { type: 'bandpass', q: 1.6, at }); tone(130 + Math.random() * 260, .07, 'triangle', .4, { at, to: 70 }); } },
+  crash: () => { clip('blast', 1.1, { rate: 1, wet: .5 }); clip('thud', 2.6, { rate: .6, low: true }); clip('thud', 1.4, { rate: .8, at: .16, low: true }); for (let i = 0; i < 16; i++) { const at = Math.random() * 1.1; noise(.06, .9, 700 + Math.random() * 3200, { type: 'bandpass', q: 2, at }); tone(1800 + Math.random() * 2600, .18, 'sine', .09, { at }); } },
+  mech: () => { clip('thud', 2.2, { rate: .5, low: true }); clip('hull', .5, { rate: .6, wet: .6 }); tone(52, 1.5, 'sawtooth', .5, { to: 88, atk: .12 }); tone(53.4, 1.5, 'square', .25, { to: 90, atk: .12 }); noise(1.4, .3, 380, { type: 'bandpass', q: 3, to: 1300, atk: .2 }); clip('thud', 1.6, { rate: .6, at: 1.4, low: true }); },
+  charge: () => { tone(70, 2.8, 'sawtooth', .25, { to: 620, atk: .4 }); tone(141, 2.8, 'sine', .4, { to: 1250, atk: .4 }); noise(2.8, .2, 500, { type: 'bandpass', q: 3, to: 5200, atk: 1.6 }); },
+  beam: () => { noise(.8, .8, 1900, { type: 'bandpass', q: .6, to: 500 }); tone(110, .8, 'sawtooth', .5, { to: 44 }); tone(1500, .7, 'square', .1, { to: 240 }); clip('thud', 2.2, { rate: .6, low: true }); },
   dirt: (pan = 0) => { clip('blast', .5, { rate: 1.5, pan, cut: 2200, wet: .3 }); noise(.5, .16, 2400, { type: 'bandpass', to: 700, at: .05 }); },
   rip: () => { for (let i = 0; i < 7; i++) noise(.035, .3, 1500 + i * 420, { type: 'bandpass', q: 1.4, at: i * .02 }); tone(520, .16, 'triangle', .3, { to: 130 }); },
   clamp: () => { noise(.03, .5, 2600); tone(210, .11, 'triangle', .5, { to: 90 }); tone(1240, .16, 'sine', .1, { at: .02 }); noise(.16, .12, 5200, { type: 'highpass', at: .04 }); },
@@ -154,8 +159,8 @@ export const sfx = {
   bell: () => { for (let i = 0; i < 3; i++) { tone(1300, .8, 'sine', .3, { at: i * .28 }); tone(2590, .5, 'sine', .14, { at: i * .28 }); } },
 };
 // Measured levels: how far each sound is turned up or down so that all of its kind come out equally loud.
-const LV = { tick: 1.7, key: 2.5, chalk: 2, beep: 3, lock: 2.3, hit: 7.6, pour: 5.5, kibble: 4.4, sizzle: 1.2, chop: 2.6, squeak: 2.7, zap: 3.4, thunk: 1.3, gulp: .93, dart: 1, breathIn: 2, breathOut: .98, plug: 1.1, bonk: 1.7, clamp: 1.7, rip: 2.5, dash: 2.2, whoosh: 2.4, splash: 1.5, steam: .45, stepper: 4.8, buzz: 16, go: .89, good: 1, coin: 1, cash: .98, ice: .83, magic: .94, bad: 1.9, ring: 1.2, hang: 1.2, quack: 1.6, bark: 1.8, horn: 2.3, fire: 3.5, inflate: .88, rocket: 2.8, alarm: 2.1, spin: 2.8, gunUp: 1.8, fall: .58, jet: 1.8, engine: 1.2, crack: .69, clink: .44, drop: .51, node: .65, star: .48, bell: .47, choir: .95, cheer: 1.4, fanfare: 1.6, power: 1.1, death: 1.5, slam: 1.5, table: .78, dartHit: .71, drum: .61, boom: 1.1, bull: .6, ton80: .66, hull: .2, blast: .25, cannon: .28, farBlast: .29, dirt: .34, gat: .34, ping: .31, gatTail: .28 };
-const DUCK = { slam: .5, boom: .9, blast: .7, farBlast: .4, hull: .6, cannon: .45, gat: .16, bull: 1.6, ton80: 1.8, fanfare: 1, alarm: 1, crash: 1 }; // the music steps back for these
+let beat = 0; const LV = { crumble: .34, crash: .34, mech: .4, charge: .8, beam: .5, tick: 1.7, key: 2.5, chalk: 2, beep: 3, lock: 2.3, hit: 7.6, pour: 5.5, kibble: 4.4, sizzle: 1.2, chop: 2.6, squeak: 2.7, zap: 3.4, thunk: 1.3, gulp: .93, dart: 1, breathIn: 2, breathOut: .98, plug: 1.1, bonk: 1.7, clamp: 1.7, rip: 2.5, dash: 2.2, whoosh: 2.4, splash: 1.5, steam: .45, stepper: 4.8, buzz: 16, go: .89, good: 1, coin: 1, cash: .98, ice: .83, magic: .94, bad: 1.9, ring: 1.2, hang: 1.2, quack: 1.6, bark: 1.8, horn: 2.3, fire: 3.5, inflate: .88, rocket: 2.8, alarm: 2.1, spin: 2.8, gunUp: 1.8, fall: .58, jet: 1.8, engine: 1.2, crack: .69, clink: .44, drop: .51, node: .65, star: .48, bell: .47, choir: .95, cheer: 1.4, fanfare: 1.6, power: 1.1, death: 1.5, slam: 1.5, table: .78, dartHit: .71, drum: .61, boom: 1.1, bull: .6, ton80: .66, hull: .2, blast: .25, cannon: .28, farBlast: .29, dirt: .34, gat: .34, ping: .31, gatTail: .28 };
+const DUCK = { slam: .5, boom: .9, blast: .7, farBlast: .4, hull: .6, cannon: .45, beam: .6, mech: .5, crumble: .4, gat: .16, bull: 1.6, ton80: 1.8, fanfare: 1, alarm: 1, crash: 1 }; // the music steps back for these
 for (const k of Object.keys(sfx)) { const f = sfx[k]; sfx[k] = (...a) => { const was = lvl; lvl = LV[k] ?? 1; if (DUCK[k] && duckBus) { const t = ac.currentTime, g = duckBus.gain; g.cancelScheduledValues(t); g.setTargetAtTime(.5, t, .025); g.setTargetAtTime(1, t + DUCK[k], .3); } try { return f(...a); } finally { lvl = was; } }; }
 // The tank's diesel: chugs at rest, digs in when it moves. set(speed 0..1)
 export function tankMotor() {

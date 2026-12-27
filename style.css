@@ -212,7 +212,7 @@ body:has(.phone) #net,body:has(canvas.panel) #net{opacity:0}
 /* a phone held sideways: everything slims down and moves off the action */
 @media (max-height:520px) and (min-width:521px){
  body:has(.topbox) #net{opacity:0}
- .topbox{top:8px!important;width:280px;font-size:14px;padding:6px 12px 8px}.topbox .meter{margin-top:4px}
+ .topbox{top:8px!important;left:auto;right:max(378px,calc(50% - 130px));transform:none;width:min(260px,calc(100vw - 390px));font-size:14px;padding:6px 12px 8px}.topbox .meter{margin-top:4px}
  .topbox:has(.dsc){left:auto;right:12px;top:58px!important;transform:none;width:226px}
  .dsc b{font-size:20px}.dsc>div{font-size:12px;padding:2px 8px;border-width:2px}.dsl{margin-top:5px;gap:5px}.dsl i{height:20px;line-height:20px;font-size:13px}
  .agenda{top:100px!important;padding:7px 14px;font-size:15px;width:min(620px,90vw)}.agenda b{font-size:13px;margin-bottom:1px}
