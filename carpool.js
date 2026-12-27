@@ -46,17 +46,18 @@ export function makeCarl({ env = 'studio', shine = 1 } = {}) {
   c.set(.03); return c;
 }
 
+export const seatCarl = (carl, car) => { carl.root.scale.setScalar(1.1); carl.root.position.set(-.36, 1.012, -.2); car.add(carl.root); };
 const squeak = (n = 2) => { for (let i = 0; i < n; i++) sfx.squeak(i * .11); };
 // The bit itself. Everything happens inside the parked car `v`.
 export async function hovLane(v) {
-  const z = makeZek(); z.root.scale.setScalar(.58); z.root.position.set(.36, .645, -.215); z.pose('drive', 1); z.setFace('w'); v.add(z.root); const carl = makeCarl(); carl.root.position.set(-.36, 1.178, -.03); v.add(carl.root);
+  const z = makeZek(); z.root.scale.setScalar(.58); z.root.position.set(.36, .645, -.215); z.pose('drive', 1); z.setFace('w'); v.add(z.root); const carl = makeCarl(); seatCarl(carl, v);
   const dome = new THREE.PointLight(0xffe6c4, .16, 2.6, 1.2); dome.position.set(0, 1.62, .75); v.add(dome);
   // film it like a car commercial: the windshield and the dash screen come out while the camera sits on the hood
   const out = [], bx = new THREE.Box3(), bc = V(), bs = V(); v.updateMatrixWorld(true); v.traverse(o => { if (!o.isMesh || !o.visible) return; for (let q = o; q; q = q.parent) if (q === z.root || q === carl.root) return; bx.setFromObject(o); bx.getCenter(bc); bx.getSize(bs); v.worldToLocal(bc); if (bc.z > .3 && bc.z < 1.05 && bc.y > 1.26 && bs.z < 1 && Math.abs(bc.x) < .8) out.push(o); }); out.forEach(o => { o.visible = false; }); const hoseM = new THREE.MeshPhysicalMaterial({ color: 0xdff3ff, transparent: true, opacity: .6, roughness: .12, clearcoat: 1 }); let hose = null, on = 0;
   onUpdate(dt => { z.update(dt); carl.update(dt); if (hose) { hose.geometry.dispose(); v.remove(hose); hose = null; } if (on) { v.updateMatrixWorld(true); const a = v.worldToLocal(z.head.localToWorld(V(0, -.17, .5))), b = v.worldToLocal(carl.valve.localToWorld(V(0, .022, 0))), m = a.clone().lerp(b, .5); m.y -= .05; m.z += .05; hose = M(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a, m, b]), 18, .0065, 8), hoseM, 0, 0, 0, v); hose.castShadow = false; } });
   const turn = (y, d = .3) => { const a = z.headY || 0; return tween(d, k => { z.headY = lerp(a, y, k); }, ease.soft); };
-  const two = () => shot([0, 1.58, 1.2], [0, 1.4, -.1], 50); two(); await wait(.5); await say('zek', 'Time to use the HOV lane.', { char: z, face: 'smug' });
-  turn(-.75); sfx.thunk(); shot([-.1, 1.78, .72], [-.36, 1.22, .05], 40); squeak(1); await camTo([-.2, 1.7, .62], [-.36, 1.22, .05], 38, 1.1, ease.soft);
+  const two = () => shot([0, 1.63, 1], [0, 1.29, -.16], 54); two(); await wait(.5); await say('zek', 'Time to use the HOV lane.', { char: z, face: 'smug' });
+  turn(-.75); sfx.thunk(); shot([-.12, 1.52, .4], [-.36, 1.04, -.08], 50); squeak(1); await camTo([-.22, 1.46, .34], [-.36, 1.04, -.08], 46, 1.1, ease.soft);
   two(); await turn(-.8, .25); z.setFace('o'); on = 1; let i = 0;
   for (const p of [.24, .47, .72, 1.04]) { // in through the nose, out through the hose
     sfx.breathIn(); await tween(.32, k => { z.headX = -.13 * k; z.head.scale.setScalar(1 + .05 * k); }, ease.soft); sfx.breathOut(++i); carl.to = p; carl.nudge(i % 2 ? .5 : -.5); await tween(.46, k => { z.headX = lerp(-.13, .1, k); z.head.scale.setScalar(1.05 - .07 * k); }, ease.out); if (i < 4) squeak(1);
