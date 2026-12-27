@@ -30,26 +30,119 @@ export function chute() { // a ribbed canopy and its lines; the man underneath i
   g.visible = false; return quiet(g);
 }
 
-// Tracking warheads double as debris in the reactor rupture.
+// Two ranks of swept fins and a recessed seeker. The bright dart in the
+// nozzle stays narrow even at full thrust so silhouettes read against cloud.
 export function warhead() {
-  const g=grp(), casing=phys(0xe6eaf2), carbon=phys(0x272a39),
-    band=phys(0xd92114), seeker=glow(0xff4012,6);
-  loft([[2.46,.036,.036,.036,1,0],[2.04,.24,.24,.24,1,0],
-    [1.43,.34,.34,.34,1,0],[-1.91,.34,.34,.34,1,0]],casing,g,{N:12,seg:16});
-  for(const [z,r,len,m] of [[1.56,.35,.25,band],[.98,.35,.15,carbon],[-1.81,.37,.33,carbon],
-      [-2.04,.28,.15,seeker],[1.9,.286,.08,seeker]])
-    cyl(r,r,len,m,0,0,z,g,18).rotation.x=Math.PI/2;
-  sph(.2,seeker,0,0,2.31,g);
+  const g=grp(), casing=phys(0xf3ecda,{metalness:.28}), carbon=phys(0x111c2b),
+    band=phys(0xe32117), seeker=glow(0xff4511,4);
+  const collar=(z,r,len,m)=>{
+    cyl(r,r,len,m,0,0,z,g,16).rotation.x=Math.PI/2;
+  };
+  loft([[2.22,.16,.16,.16,1,0],[1.86,.27,.27,.27,1,0],
+    [1.34,.36,.36,.36,1,0],[-1.66,.36,.36,.36,1,0],
+    [-1.96,.27,.27,.27,1,0]],casing,g,{N:10,seg:16});
+  for(const [z,r,len,m] of [[2.13,.216,.15,carbon],[1.69,.32,.12,band],
+    [1.11,.37,.12,carbon],[.87,.375,.23,band],[-.86,.37,.09,carbon],
+    [-1.52,.37,.51,band],[-1.89,.33,.25,carbon],[-2.04,.29,.14,seeker]])
+    collar(z,r,len,m);
+  sph(.165,seeker,0,0,2.25,g);
   for(let i=0;i<4;i++) {
     const mount=grp(0,0,0,g);
-    mount.rotation.z=i*Math.PI/2+Math.PI/4;
-    block([[.27,.21],[.83,1.01],[.83,1.78],[.27,1.59]],.065,band,mount).rotation.x=-Math.PI/2;
-    block([[.27,-1.05],[.61,-.24],[.27,-.29]],.042,carbon,mount).rotation.x=-Math.PI/2;
+    mount.rotation.z=i*TAU/4+Math.PI/4;
+    // Local +Y rotates towards the exhaust (-Z).
+    block([[.31,.46],[.95,1.53],[.95,1.96],[.31,1.77]],.07,.012,carbon,mount).rotation.x=-Math.PI/2;
+    block([[.74,1.2],[.97,1.53],[.97,1.97],[.74,1.91]],.079,.012,band,mount).rotation.x=-Math.PI/2;
+    block([[.32,-.81],[.64,-.12],[.32,-.22]],.045,.009,carbon,mount).rotation.x=-Math.PI/2;
+    box(.094,.09,1.71,carbon,.345,0,-.16,mount);
+    box(.064,.065,.57,seeker,.4,0,-.51,mount);
   }
-  jetFlame(g,0,0,-3.52,.35,3.05,false,0xff8621,.9);
-  jetFlame(g,0,0,-2.98,.22,1.96,false,0xffffee,1);
-  fuse(g);
+  const plume=grp(0,0,-2.03,g);
+  plume.name='exhaust';
+  jetFlame(plume,0,0,-2.17,.37,4.43,false,0xff5912,.79);
+  jetFlame(plume,0,0,-1.23,.24,2.56,false,0xffefbc,1);
+  fuse(g,[plume]);
   return quiet(g);
+}
+
+// The inner light rolls across the reactor surface. Keep a dark edge
+// between the incandescent filaments and the rotating mechanical rings.
+function reactorMaterial(){
+  return new THREE.ShaderMaterial({
+    uniforms:{time:{value:0},charge:{value:0},heat:{value:0}},
+    vertexShader:`
+      varying vec3 eye, n;
+      void main(){
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        n=normalMatrix*normal;
+        eye=-p.xyz;
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader:`
+      uniform float time,charge,heat;
+      varying vec3 eye,n;
+      void main(){
+        vec3 N=normalize(n);
+        float f=clamp(dot(N,normalize(eye)),0.,1.);
+        float r=sqrt(max(0.,1.-f*f));
+        float a=atan(N.y,N.x+.0001);
+        float swirl=cos(5.*a+r*13.-time*6.+sin(r*10.+time*3.));
+        float filaments=pow(.5+.5*swirl,4.);
+        float shell=1.-smoothstep(.018,.10,abs(r-.82));
+        float center=1.-smoothstep(.17,.51+charge*.16,r);
+        vec3 arc=mix(vec3(1.,.27,.018),vec3(1.,.032,.009),heat);
+        vec3 color=arc*(.16+1.7*filaments+2.5*shell)+vec3(3.,2.2,1.35)*center;
+        gl_FragColor=vec4(color*(1.+charge*1.2),1.);
+      }`
+  });
+}
+
+// Travelling plasma streamers and pressure waves share the same axis
+// and length as the actual shot. Railgun sights use a separate thin line.
+function laser(){
+  const group=grp();
+  const tube=new THREE.CylinderGeometry(1,1,1,24,1,true);
+  tube.rotateX(Math.PI/2);
+  const light=(color,opacity=1)=>new THREE.MeshBasicMaterial({
+    color,transparent:true,opacity,blending:THREE.AdditiveBlending,depthWrite:false
+  });
+  const center=M(tube,light(0xffe7ad),0,0,0,group);
+  center.scale.set(.39,.39,1);
+  const sheath=M(tube,new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    uniforms:{age:{value:0}},
+    vertexShader:`
+      varying vec2 coord;
+      void main(){
+        coord=uv;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 coord;
+      uniform float age;
+      void main(){
+        float z=coord.y;
+        float phase=6.283185*(coord.x*3.-z*4.+age*5.);
+        float strand=pow(.5+.5*sin(phase+sin(z*34.+age*30.)),6.);
+        float wave=pow(.5+.5*cos(18.85*(z-age*2.7)),9.);
+        gl_FragColor=vec4(1.,.013+.18*strand,.022+.06*wave,.6+strand+wave);
+      }`
+  }),0,0,0,group);
+  const halo=M(tube,light(0xff2613,.21),0,0,0,group);
+  const shock=new THREE.TorusGeometry(1,.034,5,40), flash=light(0xffab56);
+  const rings=Array.from({length:3},()=>M(shock,flash,0,0,0,group));
+  group.pulse=(age,width,length)=>{
+    sheath.material.uniforms.age.value=age;
+    const haloWidth=1.54+.11*Math.sin(age*85);
+    halo.scale.set(haloWidth,haloWidth,1);
+    group.scale.set(width,width,length);
+    for(let i=0;i<rings.length;i++){
+      const t=(age*2.7+i/3)%1, r=1.26+1.4*t;
+      rings[i].position.z=t-.5;
+      rings[i].scale.set(r,r,r*width/length);
+    }
+  };
+  group.visible=false;
+  return quiet(group);
 }
 
 // Bend every layer in the plate's own frame. Individual bolts, vents and
@@ -286,21 +379,30 @@ export function makeHeadwinds(scene) {
     const a=i*TAU/8;
     const strut=grp(0,0,0,cage);
     strut.rotation.z=a;
-    box(.24,.22,.19,graphite,0,.96,0,strut);
+    box(.31,.26,.18,graphite,0,.96,0,strut);
+    for(const k of [-1,1]) box(.052,.22,.23,gold,k*.115,.96,0,strut);
     box(.08,.14,.21,blue,0,.96,0,strut);
   }
   fuse(cage);
   const shutters=[-1,1].map(s=>{
     const gate=grp(0,0,2.07,hull);
-    plate(gate,s,[[.03,1],[.62,.94],[1,.44],[1,-.47],[.56,-.94],[.03,-1]],.14,navy,0);
+    // Sight glass remains visible while the heavy doors are shut.
+    plate(gate,s,[[.03,1],[.62,.94],[1,.44],[1,-.47],[.56,-.94],[.03,-1],
+      [.03,-.49],[.36,-.34],[.51,0],[.36,.34],[.03,.49]],.14,navy,0);
+    plate(gate,s,[[.12,-.72],[.7,-.42],[.72,-.29],[.12,-.58]],.045,steel,.1);
+    for(const k of [-1,1]) face(gate,s*.83,k*.26,.115,.065,.09,gold,6);
     plate(gate,s,[[.12,.72],[.72,.38],[.72,.2],[.12,.51]],.045,hot,.1);
     return fuse(gate);
   });
-  ring(core,.68,.048,plasma);
-  const orb = M(new THREE.IcosahedronGeometry(.47,1),plasma,0,0,0,core);
+  ring(core,.63,.07,graphite,.26);
+  ring(core,.57,.024,plasma,.3);
+  const orb=M(new THREE.SphereGeometry(.535,28,18),reactorMaterial(),0,0,.13,core);
   for (let i=0; i<12; i++) {
-    const a=i*TAU/12;
-    box(.21,.16,.21,i%3 ? steel : white, .79*Math.sin(a),.79*Math.cos(a),0,core).rotation.z=-a;
+    const rib=grp(0,0,0,core);
+    rib.rotation.z=i*TAU/12;
+    box(.22,.29,.21,i%3 ? steel : gold,0,.76,.17,rib).rotation.z=.36;
+    box(.075,.18,.035,graphite,0,.76,.29,rib).rotation.z=.36;
+    if(i%3===0) box(.096,.22,.08,blue,0,.78,.33,rib).rotation.z=.36;
   }
   fuse(core,[orb]);
   const waist = grp(0,1.45,0,body);
@@ -556,14 +658,34 @@ export function makeHeadwinds(scene) {
     }
     fuse(piston);
     const hand=grp(0,-2.43,0,elbow);
-    rbox(1.59,1.16,1.32,.16,graphite,0,-.4,0,hand,2);
+    // Four curled, individually sprung fingers. The brass striking
+    // edges close around a recessed driver when the fist winds up.
+    rbox(1.65,1.06,1.47,.16,graphite,0,-.4,0,hand,2);
+    const fingers=[];
     for(let i=0;i<4;i++){
-      const x=(i-1.5)*.39;
-      rbox(.34,.81,.55,.069,steel,x,-.68,.54,hand,2);
-      rbox(.365,.46,.88,.07,navy,x,-1.02,.29,hand,2);
-      box(.29,.084,.32,gold,x,-1.26,.48,hand);
+      const x=(i-1.5)*.419, kn=grp(x,-.51,.58,hand);
+      fingers.push(kn);
+      const length=(i===0 || i===3) ? .88 : 1;
+      kn.scale.y=length;
+      rbox(.383,.81,.53,.072,steel,0,-.23,.095,kn,2);
+      rbox(.39,.41,.65,.06,navy,0,-.73,-.012,kn,2);
+      box(.307,.14,.06,graphite,0,-.34,.365,kn);
+      box(.25,.053,.065,gold,0,-.32,.39,kn);
+      box(.36,.09,.43,gold,0,-.93,.032,kn);
+      face(kn,0,-.71,.322,.11,.052,steel,8);
+      face(kn,0,-.71,.358,.056,.035,graphite,6);
+      fuse(kn);
     }
-    rbox(.45,.89,.71,.11,steel,-s*.79,-.48,.05,hand,2).rotation.z=-s*.36;
+    // The inside of the palm faces the cockpit during the backswing.
+    plate(hand,s,[[-.74,-.04],[.58,-.04],[.78,-.51],[.41,-.94],[-.66,-.92]],.13,steel,-.72);
+    for(let j=0;j<3;j++) box(.92,.094,.065,graphite,0,-.29-j*.19,-.82,hand);
+    for(const k of [-1,1]) face(hand,.58*k,-.31,-.82,.072,.09,gold,6);
+    const thumb=grp(-s*.8,-.46,-.08,hand);
+    thumb.rotation.z=-s*.48;
+    rbox(.53,.82,.8,.12,steel,0,0,0,thumb,2);
+    rbox(.48,.47,.74,.07,navy,0,-.55,0,thumb,2);
+    face(thumb,0,0,.42,.168,.095,gold,10);
+    face(thumb,0,0,.48,.104,.07,graphite,6);
     const glove=skin(hand,'Gauntlet',s,7,-.72,1.56,.65);
     plate(glove,s,[[-.88,.22],[.88,.22],[.7,-.69],[0,-.84],[-.75,-.68]],.25,red,.78);
     const knuckle=plasma.clone();
@@ -576,14 +698,26 @@ export function makeHeadwinds(scene) {
     }
     fuse(glove);
     socket(glove,0,-.32,.84,1.02,.67);
-    for(let i=0;i<8;i++) {
-      const theta=i*TAU/8;
-      box(.38,.31,.24,steel,.67*Math.sin(theta),-1.18,.67*Math.cos(theta)-.12,hand).rotation.y=theta;
+    // The business end points down the local arm axis, towards the
+    // gunner during a punch. Alternate insulated pads with contact rails.
+    const driver=grp(0,-1.23,-.227,hand);
+    driver.rotation.x=Math.PI/2;
+    face(driver,0,0,0,.79,.23,graphite,12);
+    face(driver,0,0,.11,.66,.12,steel,12);
+    face(driver,0,0,.19,.54,.09,graphite,12);
+    ring(driver,.442,.046,knuckle,.247);
+    face(driver,0,0,.25,.31,.08,gold,8);
+    face(driver,0,0,.30,.245,.06,knuckle,8);
+    face(driver,0,0,.36,.147,.08,graphite,8);
+    face(driver,0,0,.42,.096,.05,knuckle,8);
+    for(let i=0;i<8;i++){
+      const pad=grp(0,0,0,driver);
+      pad.rotation.z=i*TAU/8;
+      box(.37,.29,.22,i%2?navy:steel,0,.68,.16,pad);
+      box(.225,.09,.035,i%2?gold:graphite,0,.682,.293,pad);
     }
-    cyl(.65,.6,.22,red,0,-.99,-.14,hand,8);
-    cyl(.51,.51,.24,steel,0,-1.07,-.14,hand,8);
-    cyl(.36,.36,.28,knuckle,0,-1.11,-.14,hand,8);
-    fuse(hand,[glove]); fuse(elbow,[piston,hand,bracer]); fuse(arm,[elbow,bicep]);
+    fuse(driver);
+    fuse(hand,[glove,driver,...fingers]); fuse(elbow,[piston,hand,bracer]); fuse(arm,[elbow,bicep]);
     // Telescoping leg spar. The knee and the boot retain their own
     // pivots so the extra reach never stretches the foot or its exhaust.
     const thigh=grp(s*.84,-1.47,0,waist), shin=grp(0,-2.64,0,thigh);
@@ -630,16 +764,13 @@ export function makeHeadwinds(scene) {
     elbow.scale.set(1.16,1.02,1.15);
     hand.scale.setScalar(1.23);
     return {s,wing,rail,gun,coil,pod,ok,bad,fan,impeller,exhaust,arm,elbow,piston,hand,thigh,shin,boot,jet,
-      shoulder,trim,pauldron,lip,shroud,backup,knuckle,kick:0,loss:0};
+      shoulder,trim,pauldron,lip,shroud,backup,knuckle,driver,fingers,kick:0,loss:0};
 
   });
   fuse(hull,[core,cage,...skins,...shutters,...sides.flatMap(a=>[a.shoulder,a.trim])]);
   hull.scale.set(1.12,1.07,1);
   head.scale.setScalar(.92);
-  const beam = M(new THREE.CylinderGeometry(1,1,1,20,1,true),new THREE.MeshBasicMaterial({
-    color:0xff3a25,transparent:true,opacity:.85,blending:THREE.AdditiveBlending,depthWrite:false,side:2
-  }));
-  beam.geometry.rotateX(Math.PI/2); beam.visible=false;
+  const beam=laser();
   const ease=(v,a,b)=>{const k=clamp((v-a)/(b-a),0,1); return k*k*(3-2*k);};
   const plates=[sides[0].shoulder,sides[1].shoulder,sides[0].pauldron,sides[1].pauldron];
   plates.forEach((p,i)=>{
@@ -651,7 +782,7 @@ export function makeHeadwinds(scene) {
   for(const a of sides) {
     a.wing.userData.armor={sign:a.s,hits:0,limit:16,hinge:4.4,width:4.88,curl:.86,bend:0};
   }
-  const down=V(0,-1,0), destination=V(), aimArm=new THREE.Quaternion();
+  const rollPivot=V(), down=V(0,-1,0), destination=V(), aimArm=new THREE.Quaternion();
   const rig={
     target:V(0,.4,4), windup:0, coil:0,
     scar:armorWear(root,scene), plates, buckle,
@@ -718,6 +849,13 @@ export function makeHeadwinds(scene) {
         this.lean+.1*firingSide*coil+.055*idle*lift+.31*this.sway,'YXZ');
       body.position.y=.29*idle-.48*lock+lift*(strain*.63-.47*lunge-.42*stagger);
       body.position.z=lift*(1.65*lunge-1.18*coil-.52*strain-.42*stagger-.095*this.kick);
+      // Roll around the jet spine, not the hip pivot of the folded mech.
+      body.position.x=0;
+      if(split<1) {
+        rollPivot.set(0,3.15,0).applyQuaternion(body.quaternion);
+        rollPivot.y-=3.15;
+        body.position.addScaledVector(rollPivot,split-1);
+      }
       hull.position.z=-.14*this.kick;
       cage.rotation.z-=dt*(1.5+strain*5+this.loss*4);
       head.position.y=2.67+lift*3.29;
@@ -743,8 +881,10 @@ export function makeHeadwinds(scene) {
         g.visible=split>.17;
       });
       core.rotation.z+=dt*(1.8+this.charge*3);
-      orb.rotation.y=t*2;
-      orb.scale.setScalar(.85+.24*this.open+.54*this.charge);
+      orb.material.uniforms.time.value=t+strain*2;
+      orb.material.uniforms.charge.value=strain+this.kick*.43;
+      orb.material.uniforms.heat.value=this.loss;
+      orb.scale.setScalar(.84+.23*this.open+.27*strain+.06*this.kick);
       plasma.emissiveIntensity=2+this.open*2+strain*6+.6*Math.sin(6*t)+this.kick*5;
       if (this.loss>.55) plasma.emissive.setRGB(1,.12+.12*Math.sin(t*28),.025);
       this.hurt=Math.max(0,this.hurt-dt*5);
@@ -753,8 +893,15 @@ export function makeHeadwinds(scene) {
         const {s}=a;
         const active=this.hand===sides.indexOf(a), punch=active?lunge:0;
         const cocked=active?attack:0, guard=active?0:coil;
-        a.knuckle.emissiveIntensity=1.6+(active?coil*9+punch*15:0);
-        a.knuckle.emissive.setRGB(.04+cocked*.96,.56,.98-.9*cocked);
+        a.knuckle.emissiveIntensity=1.5+(active?coil*3.5+punch*3.7:0);
+        a.driver.rotation.z+=dt*s*(.74+cocked*8);
+        a.driver.position.y=-1.23-.29*punch;
+        for(let i=0;i<4;i++){
+          const grip=ease(cocked,.075*i,.68+.075*i);
+          a.fingers[i].rotation.x=lerp(-.21,.4,grip);
+          a.fingers[i].position.x=(i-1.5)*lerp(.451,.411,grip);
+        }
+        a.knuckle.emissive.setRGB(.04+cocked*.96,.56-.3*cocked,.98-.97*cocked);
         a.kick=damp(a.kick,0,16,dt);
         const swing=s*Math.sin(t*2.25+.4);
         const extend=ease(f,.17,.39);

@@ -8,6 +8,9 @@ async function test() {
   try {
     const page = await browser.newPage({ viewport: { width:1280, height:720 } });
     const errors = [];
+    page.on('console', msg=>{
+      if (msg.type()==='error' && /shader|WebGLProgram/i.test(msg.text())) errors.push(msg.text());
+    });
     page.on('pageerror', e => errors.push(e.message));
     const url = new URL('?scene=14&boss=headwinds&doc=1', process.argv[2]);
     async function start() {
@@ -30,11 +33,13 @@ async function test() {
       assert.ok(bounds && bounds.x+bounds.width<width*.26 && bounds.height<145, 'HUD covers firing lane');
     }
     const motion=await page.evaluate(async () => {
-      const { G, C, step, toScreen } = await import('./core.js');
+      const { THREE, G, C, step, toScreen } = await import('./core.js');
       const { battle:b, RK, E } = G.scene.userData.dog;
       // Leave the gun idle through four passes, including a damage roll.
       // Check world-space paths separately from camera following and shake.
       let previous;
+      const maneuvers=new Set();
+      let nearest=Infinity, farthest=0;
       const peak = {}, bounds = {left:1,right:0,top:1,bottom:0};
       function sample(frame) {
         const pose = {
@@ -54,6 +59,10 @@ async function test() {
         if (i<560 && b.gust) G.keys.add(b.gust.side>0?'KeyA':'KeyD');
         step(1/60);
         sample(i);
+        maneuvers.add(b.maneuver);
+        const depth=b.radius*Math.cos(b.a);
+        nearest=Math.min(nearest,depth);
+        farthest=Math.max(farthest,depth);
         if(i<540) {
           const p=toScreen(E[0].p.clone().lerp(E[1].p,.5));
           bounds.left=Math.min(bounds.left,p.x/innerWidth);
@@ -61,13 +70,36 @@ async function test() {
           bounds.top=Math.min(bounds.top,p.y/innerHeight);
           bounds.bottom=Math.max(bounds.bottom,p.y/innerHeight);
         }
-        if (i===94 && RK.filter(m=>m.on).length!==3) throw Error('Missing opening salvo');
+        if (i===94) {
+          const active=RK.filter(m=>m.on);
+          if (active.length!==3) throw Error('Missing opening salvo');
+          // Measure in rocket space. A bare cylinder can still fly on the
+          // correct heading if the fins fail to attach to the model.
+          const bounds=new THREE.Box3(), v=new THREE.Vector3();
+          const rocket=active[0].o;
+          rocket.updateWorldMatrix(true,true);
+          const inverse=rocket.matrixWorld.clone().invert();
+          rocket.traverseVisible(o=>{
+            if(!o.isMesh) return;
+            const p=o.geometry.attributes.position;
+            for(let j=0;j<p.count;j++){
+              bounds.expandByPoint(v.fromBufferAttribute(p,j).applyMatrix4(o.matrixWorld).applyMatrix4(inverse));
+            }
+          });
+          if(Math.min(bounds.max.x,-bounds.min.x,bounds.max.y,-bounds.min.y)<.65) {
+            throw Error('Missing missile fins');
+          }
+        }
         if (i%60===0) await new Promise(r=>setTimeout(r,0));
       }
-      return {peak,bounds,passes:b.seq};
+      return {peak,bounds,passes:b.seq,maneuvers:[...maneuvers],nearest,farthest};
     });
     console.log(motion);
     assert.ok(motion.passes>=4);
+    for (const move of ['skim','knife-edge','pull-up','charge','break','dive','roll','rake','climb','hook','slash']) {
+      assert.ok(motion.maneuvers.includes(move), 'Missing maneuver '+move);
+    }
+    assert.ok(motion.nearest<65 && motion.farthest>92, 'No depth change between the rush and retreat');
     const {left,right,top,bottom}=motion.bounds;
     assert.ok(left<.28 && right>.72 && top<.36 && bottom>.54,'Interceptor stays too central');
     assert.ok(left>.08 && right<.92 && top>.14 && bottom<.8,'Pass leaves the firing sector');
