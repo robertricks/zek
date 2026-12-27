@@ -57,6 +57,42 @@ export function person(ace) {
   } return g;
 }
 
+// Build the breakaway panels once on the parachutist template. All six
+// copies share the original suit's vertex data, including the pack and straps.
+export function parachutist() {
+  const man = person(false), torso = man.getObjectByName('torso');
+  const pieces = new THREE.Group();
+  pieces.name = 'panels';
+  pieces.visible = false;
+  man.add(pieces);
+  for (let row = 0; row < 4; row++) for (const side of [-1, 1]) {
+    const piece = new THREE.Group();
+    piece.position.set(side * .09, -.035 + row * .165, 0);
+    pieces.add(piece);
+  }
+  for (const mesh of torso.children) {
+    const geo = mesh.geometry, pos = geo.attributes.position;
+    const indices = pieces.children.map(() => []);
+    // The merged torso is triangle soup. Stagger the seams across the vest.
+    for (let i = 0; i < pos.count; i += 3) {
+      const x = (pos.getX(i) + pos.getX(i+1) + pos.getX(i+2)) / 3;
+      const y = (pos.getY(i) + pos.getY(i+1) + pos.getY(i+2)) / 3;
+      const row = Math.max(0, Math.min(3, Math.floor((y + .12 + x * .16) / .165)));
+      indices[2 * row + (x > .025 * Math.sin(y * 23) ? 1 : 0)].push(i, i+1, i+2);
+    }
+    indices.forEach((list, i) => {
+      if (!list.length) return;
+      const g = new THREE.BufferGeometry();
+      for (const [key, a] of Object.entries(geo.attributes)) g.setAttribute(key, a);
+      g.setIndex(list);
+      const panel = new THREE.Mesh(g, mesh.material), piece = pieces.children[i];
+      panel.position.copy(piece.position).negate();
+      piece.add(panel);
+    });
+  }
+  return man;
+}
+
 // ---------- the ragdoll ----------
 // Points: 0 pelvis 1 neck 2 head | 3 4 5 left shoulder elbow wrist | 6 7 8 right | 9 10 11 left hip knee ankle | 12 13 14 right
 const RP = [[0, 0, 0], [0, .47, 0], [0, .68, .01], [-.19, .4, 0], [-.21, .12, 0], [-.21, -.13, 0], [.19, .4, 0], [.21, .12, 0], [.21, -.13, 0], [-.095, -.07, 0], [-.1, -.475, .015], [-.1, -.88, 0], [.095, -.07, 0], [.1, -.475, .015], [.1, -.88, 0]];
@@ -72,12 +108,56 @@ export function ragdoll(man, size = 1) {
   const frame = (o, at, y, f) => { by.copy(y).normalize(); bx.crossVectors(by, f); if (bx.lengthSq() < 1e-6) bx.set(1, 0, 0); bx.normalize(); bz.crossVectors(bx, by); o.quaternion.setFromRotationMatrix(m4.makeBasis(bx, by, bz)); o.position.copy(at); };
   const pull = (a, b, want, half) => { if (gone.size && (gone.has(a) || gone.has(b))) return; const wa = pins.has(a) ? 0 : MASS[a], wb = pins.has(b) ? 0 : MASS[b]; if (!(wa + wb)) return; q1.subVectors(X[b], X[a]); const d = q1.length() || 1e-4; if (half && d >= want) return; const e = (d - want) / d / (wa + wb); X[a].addScaledVector(q1, e * wa); X[b].addScaledVector(q1, -e * wb); };
   const gone = new Set(), off = new Set(), caps = [], bits = [];
-  const mend = () => { gone.clear(); off.clear(); caps.forEach(o => o.removeFromParent()); caps.length = bits.length = 0; };
+  const panels = man.getObjectByName('panels');
+  const origins = panels?.children.map(o => o.position.clone().multiplyScalar(size));
+  const mend = () => {
+    R.broken = false;
+    R.breakAge = 0;
+    part[0].visible = true;
+    if (panels) panels.visible = false;
+    for (const o of part) o.scale.setScalar(size);
+    gone.clear(); off.clear(); caps.forEach(o => o.removeFromParent()); caps.length = bits.length = 0;
+  };
   const R = {
-    X, V: W, pins, bits, gone, limp: false, t: 0,
+    X, V: W, pins, bits, gone, limp: false, t: 0, broken: false, breakAge: 0,
+    // Pick the closest remaining joint to the sight line, including a
+    // midpoint on the vest so center hits don't always strike a shoulder.
+    target(origin, ray) {
+      const at = X[0].clone().lerp(X[1], .5);
+      const miss = p => q1.subVectors(p, origin).cross(ray).lengthSq();
+      let best = miss(at);
+      X.forEach((p, i) => {
+        if (gone.has(i)) return;
+        const d = miss(p);
+        if (d < best) { best = d; at.copy(p); }
+      });
+      return at;
+    },
+    breakApart(dir) {
+      if (!panels || R.broken) return;
+      pins.clear();
+      // Release only the parts still connected. Earlier hits keep their momentum.
+      for (const j of [2, 4, 7, 10, 13]) R.sever(j, dir, 3);
+      R.broken = true;
+      const torso = part[0], center = X[0].clone().lerp(X[1], .5);
+      torso.visible = false;
+      panels.visible = true;
+      panels.children.forEach((o, i) => {
+        const q = torso.quaternion.clone();
+        const p = origins[i].clone().applyQuaternion(q).add(torso.position);
+        const radial = p.clone().sub(center).normalize();
+        const v = W[0].clone().lerp(W[1], .5).clampLength(0, 9)
+          .addScaledVector(dir, rand(2, 7)).addScaledVector(radial, rand(3, 8));
+        v.z += rand(-3, 3);
+        bits.push({ p, q, v, w: V(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(),
+          s: rand(11, 26), t: 0, set: [{ o, d: V(), r: new THREE.Quaternion() }] });
+      });
+      R.draw();
+      return center;
+    },
     // takes a limb (or the helmet) off at joint j and sends it flying; returns where it tore, or null
     sever(j, dir, power) {
-      if (gone.has(j) || !CUTS[j]) return null; const c = CUTS[j], list = c.parts.filter(p => !off.has(p)); if (!list.length) return null; const root = part[list[0]], at = root.position.clone(), inv = root.quaternion.clone().invert();
+      if (R.broken || gone.has(j) || !CUTS[j]) return null; const c = CUTS[j], list = c.parts.filter(p => !off.has(p)); if (!list.length) return null; const root = part[list[0]], at = root.position.clone(), inv = root.quaternion.clone().invert();
       for (const [p, x, y, z, r, u] of c.ends) { if (off.has(p) && !list.includes(p)) continue; const o = new THREE.Mesh(torn(), kit().cloth); o.position.set(x, y, z); o.scale.setScalar(r); o.rotation.z = Math.abs(u) === 2 ? -u / 2 * Math.PI / 2 : u < 0 ? Math.PI : 0; part[p].add(o); caps.push(o); }
       for (const p of list) off.add(p); for (const i of c.gone) { gone.add(i); pins.delete(i); }
       const v = W[c.gone[0]].clone().multiplyScalar(.5).addScaledVector(dir, power).add(V(rand(-7, 7), rand(3, 10), rand(-7, 7))); bits.push({ p: at.clone(), q: root.quaternion.clone(), v, w: V(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(), s: rand(9, 18), t: 0, set: list.map(p => ({ o: part[p], d: part[p].position.clone().sub(at).applyQuaternion(inv), r: inv.clone().multiply(part[p].quaternion) })) }); return at;
@@ -88,7 +168,10 @@ export function ragdoll(man, size = 1) {
     hit(at, dir, power, spin = 0) { let b = 0, d = 1e9; X.forEach((x, i) => { if (gone.has(i)) return; const e = x.distanceToSquared(at) * rand(.7, 1.4); if (e < d) { d = e; b = i; } }); const a = q1.subVectors(X[b], X[0]).cross(dir).add(dv.set(rand(-.3, .3), rand(-.3, .3), rand(-.3, .3))).normalize().multiplyScalar(spin).clone(); X.forEach((x, i) => { W[i].addScaledVector(dir, power * (i === b ? 1 : .15 + .4 * Math.exp(-x.distanceTo(X[b]) / (size * .4)))); if (spin) W[i].add(dv.copy(a).cross(q1.subVectors(x, X[0]))); }); return b; },
     free(spin = 6) { R.limp = true; pins.clear(); const a = V(rand(-1, 1), rand(-.4, .4), rand(-1, 1)).normalize().multiplyScalar(spin); X.forEach((x, i) => W[i].add(q1.subVectors(x, X[0]).cross(a))); },
     step(dt, { g = 14, wind = null, drag = .5, gust = 0 } = {}) {
-      if (dt <= 0) return; R.t += dt; const n = Math.ceil(dt / .0125), h = dt / n;
+      if (dt <= 0) return;
+      R.t += dt;
+      if (R.broken) R.breakAge += dt;
+      const n = R.broken ? 0 : Math.ceil(dt / .0125), h = dt / (n || 1);
       for (let s = 0; s < n; s++) {
         X.forEach((x, i) => { const v = W[i]; O[i].copy(x); v.y -= g * h; if (wind) v.addScaledVector(q1.subVectors(wind, v), Math.min(1, drag * h * (i % 3 === 2 ? 1.5 : 1))); if (gust) { const t = R.t * 5 + nz[i]; v.x += Math.sin(t * 1.7) * gust * h; v.y += Math.sin(t * 2.3 + 1) * gust * h; v.z += Math.cos(t * 1.9) * gust * h; } x.addScaledVector(v, h); }); for (const [i, p] of pins) X[i].copy(p);
         for (let k = 0; k < 5; k++) { STIFF.forEach(([a, b], i) => pull(a, b, len[i])); for (const [a, b, m] of APART) pull(a, b, m * size, true);
@@ -98,7 +181,15 @@ export function ragdoll(man, size = 1) {
       for (const b of bits) { b.t += dt; b.v.y -= g * 1.15 * dt; if (wind) b.v.addScaledVector(q1.subVectors(wind, b.v), Math.min(1, .35 * dt)); b.p.addScaledVector(b.v, dt); b.q.premultiply(qt.setFromAxisAngle(b.w, b.s * dt)); } R.draw();
     },
     front(o) { bx.subVectors(X[6], X[3]); by.subVectors(X[1], X[0]); return o.crossVectors(bx, by).normalize(); },
-    draw() { for (const b of bits) for (const e of b.set) { e.o.position.copy(e.d).applyQuaternion(b.q).add(b.p); e.o.quaternion.copy(b.q).multiply(e.r); } R.front(fw); up.subVectors(X[1], X[0]).normalize(); frame(part[0], X[0], up, fw); if (!off.has(1)) frame(part[1], dn.copy(X[1]).addScaledVector(up, .04 * size), dv.subVectors(X[2], X[1]), fw); for (const [p, a, b] of BONE) { if (off.has(p)) continue; dv.subVectors(X[a], X[b]).normalize(); frame(part[p], X[a], dv, Math.abs(dv.dot(fw)) > .97 ? up : fw); } },
+    draw() {
+      const fade = R.broken ? Math.max(0, 1 - Math.max(0, R.breakAge - .14) / .36) : 1;
+      for (const b of bits) for (const e of b.set) {
+        e.o.position.copy(e.d).multiplyScalar(fade).applyQuaternion(b.q).add(b.p);
+        e.o.quaternion.copy(b.q).multiply(e.r);
+        e.o.scale.setScalar(size * fade);
+      }
+      if (R.broken) return;
+      R.front(fw); up.subVectors(X[1], X[0]).normalize(); frame(part[0], X[0], up, fw); if (!off.has(1)) frame(part[1], dn.copy(X[1]).addScaledVector(up, .04 * size), dv.subVectors(X[2], X[1]), fw); for (const [p, a, b] of BONE) { if (off.has(p)) continue; dv.subVectors(X[a], X[b]).normalize(); frame(part[p], X[a], dv, Math.abs(dv.dot(fw)) > .97 ? up : fw); } },
   }; return R;
 }
 // strapped into a cockpit, hands on the throttle and the stick
