@@ -291,6 +291,13 @@ body:has(.phone) #net,body:has(canvas.panel) #net{opacity:0}
 .flight-hud .gauge,.flight-hud .telegraph{height:5px;margin:3px 0 7px;background:#ffffff24;overflow:hidden;border-radius:1px}
 .flight-hud .gauge{color:#5df498;mask-image:repeating-linear-gradient(90deg,black 0 calc(10% - 1px),transparent calc(10% - 1px) 10%)}
 .flight-hud .gauge.enemy{color:#ff8548}
+.flight-hud .readout.enemy .critical{
+  color:white;background:#b90e32;padding:0 4px;border-radius:2px;
+  letter-spacing:0;white-space:nowrap
+}
+.flight-hud .gauge.enemy.critical{color:#ff4058;background:#ff40583d}
+.flight-hud .gauge.enemy.critical i{animation:reactor-low .78s ease-in-out infinite alternate}
+@keyframes reactor-low{to{background:#ffb3b7}}
 .flight-hud .gauge.critical:not(.enemy){color:#ff4b3a}
 .flight-hud i{display:block;transform-origin:left;height:100%;background:currentColor}
 .flight-hud .telegraph{height:3px;margin:5px 0}

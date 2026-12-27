@@ -1,12 +1,14 @@
 // Terrorist planes box in Zek Force One, a gatling turret rises out of the roof, and Zek shoots back.
 // Everything lives in the jet's own frame: the sky moves, the jet stays near the origin with its nose along +z.
-import { THREE, V, G, C, FX, TAU, ease, rand, pick, clamp, lerp, damp, cam, toScreen, shot, camTo, onUpdate, tween, wait, onEnd, cine, hint, say, reveal, minigame, pop, shake, hitstop, music, sfx } from './core.js';
+import { THREE, V, G, C, FX, TAU, ease, rand, pick, clamp, lerp, damp, cam, shot, camTo, onUpdate, tween, wait, onEnd, cine, hint, say, reveal, minigame, pop, shake, hitstop, music, sfx } from './core.js';
 import { loadGuns, gunMotor, startBurst, shotInterval } from './audio.js';
 import * as K from './models.js';
 import { fighter, chute, warhead, makeHeadwinds } from './raiders.js';
 import { parachutist, ragdoll } from './pilots.js';
 const { mat, glow, box, rbox, cyl, sph, plane, tex, grp, sign, tube, M, fuse } = K;
 const COARSE = matchMedia('(pointer:coarse)').matches, UP = V(0, 1, 0), RED = 0xc81e1e;
+const lowHealth = fraction => fraction>0 && fraction<=.25;
+const corners = [[-1,-1],[1,-1],[1,1],[-1,1]];
 const asChar = (o, y, z = 0) => ({ root: o, head: grp(0, y, z, o) });
 
 const rocket = () => { const g = grp(), b = cyl(.17, .17, 2, mat(0xe8eaee, { roughness: .4 }), 0, 0, 0, g, 14); b.rotation.x = Math.PI / 2; const n = M(new THREE.ConeGeometry(.17, .5, 14), mat(RED), 0, 0, 1.25, g); n.rotation.x = Math.PI / 2; for (let i = 0; i < 2; i++) box(.8, .02, .4, mat(RED), 0, 0, -.8, g).rotation.z = i * Math.PI / 2; const f = sph(.24, glow(0xffb04a, 6), 0, 0, -1.15, g, 1, 1, 1.9); g.traverse(o => { o.castShadow = false; }); g.visible = false; f.castShadow = false; return g; };
@@ -548,7 +550,15 @@ export function makeDogfight(s, J, fly) {
         r.step(dt, { g: 17, wind: tmp.set(0, -6, -15), drag: .5, gust: 26 }); dir.set(0, 0, -15).sub(r.V[1]).normalize(); if (dir.lengthSq() < .5) dir.copy(UP); c.quaternion.slerp(qu.setFromUnitVectors(UP, dir), 1 - Math.exp(-7 * dt)); const k = canopySize * (.16 + .84 * Math.exp(-u.t * 7)) * (1 + Math.sin(u.t * 31) * .16); c.scale.set(k, canopySize * (1 + Math.min(.35, u.t)), k * (1 + Math.sin(u.t * 23) * .2)); c.position.copy(r.X[1]); pc.p.lerpVectors(r.X[0], r.X[1], .5); if (u.t > fallWindow + .7) c.visible = u.man.visible = false; continue; }
       c.position.y -= 1.9 * dt; c.position.z -= 6.5 * dt; c.rotation.set(Math.sin(u.t * 1.7) * .1, 0, Math.sin(u.t * 2.4) * .22 + Math.sin(u.t * 26) * .3 * u.jolt); c.scale.setScalar(canopySize * Math.min(1, u.t * 3)); hang(c, false); r.step(dt, { g: 12, wind: tmp.set(0, 0, -11), drag: .7, gust: 9 }); pc.p.lerpVectors(r.X[0], r.X[1], .5); if (u.t > 7) c.visible = u.man.visible = false; }
     for (const q of TR) if (q.k < 1) { q.k += dt * 430 / q.d; q.o.visible = q.k < 1; q.o.position.lerpVectors(q.a, q.b, Math.min(1, q.k)); }
-    CA.forEach((c, i) => { if (c.p.y > -40) { c.v.y -= 12 * dt; c.v.z -= 22 * dt; c.p.addScaledVector(c.v, dt); c.r += dt * 17; } cs.setMatrixAt(i, mx.compose(c.p, qu.setFromEuler(eu.set(c.r, c.r * .7, i)), one)); }); cs.instanceMatrix.needsUpdate = true;
+    cs.count=0;
+    for(let i=0;i<CN;i++) {
+      const c=CA[i];
+      if(c.p.y<=-40) continue;
+      c.v.y-=12*dt; c.v.z-=22*dt; c.p.addScaledVector(c.v,dt); c.r+=dt*17;
+      cs.setMatrixAt(cs.count++,mx.compose(c.p,qu.setFromEuler(eu.set(c.r,c.r*.7,i)),one));
+    }
+    cs.visible=cs.count>0;
+    if(cs.visible) cs.instanceMatrix.needsUpdate=true;
   };
   onUpdate(step);
   const fire = to => { // one round: flash, tracer, brass
@@ -585,13 +595,16 @@ export function makeDogfight(s, J, fly) {
     const telegraph=box.querySelector('.telegraph i'), status=box.querySelector('.counter');
     const gauge = selector => {
       const track=box.querySelector(selector), fill=track.firstChild, value=track.previousElementSibling.lastElementChild;
+      const enemy=track.classList.contains('enemy');
       let last=100;
       return percent => {
         if (last===percent) return;
         last=percent;
         fill.style.transform='scaleX('+percent/100+')';
-        value.textContent=Math.ceil(percent)+'%';
-        track.classList.toggle('critical', percent<40);
+        const low=enemy && lowHealth(percent/100);
+        value.textContent=(low?'LOW ':'')+Math.ceil(percent)+'%';
+        track.classList.toggle('critical', enemy ? low : percent<40);
+        if(enemy) value.classList.toggle('critical',low);
       };
     };
     const hullGauge=gauge('.gauge'), bossGauge=big && gauge('.gauge.enemy');
@@ -630,7 +643,8 @@ export function makeDogfight(s, J, fly) {
       all.remove(...parked);
       // Only objects above the roof can cast onto the visible gun station.
       // Keep the gunner and barrel shadows live during banks and rolls.
-      const casters=[];
+      const casters=[], shades=T.z.shades;
+      const shadesVisible=shades.visible;
       const silhouettes=new Set();
       T.R.updateWorldMatrix(true,true);
       T.R.traverse(o=>{
@@ -638,13 +652,14 @@ export function makeDogfight(s, J, fly) {
         const g=o.geometry;
         if(!g.boundingSphere) g.computeBoundingSphere();
         // Skip fasteners and trim below the size of a hand.
-        if(g.boundingSphere.radius*o.matrixWorld.getMaxScaleOnAxis()>=.19) silhouettes.add(o);
+        if(g.type!=='TubeGeometry' && g.boundingSphere.radius*o.matrixWorld.getMaxScaleOnAxis()>=.26) silhouettes.add(o);
       });
       J.traverse(o=>{
         if(o.castShadow && !silhouettes.has(o)){ casters.push(o); o.castShadow=false; }
       });
       mg.offs.push(()=>{
         all.add(...parked);
+        shades.visible=shadesVisible;
         for(const o of casters) o.castShadow=true;
       });
       for (const b of BT.slice(0,2)) { b.st='fly'; b.hp=b.max; }
@@ -1210,6 +1225,7 @@ export function makeDogfight(s, J, fly) {
       }
     };
     const next = () => { wave++; if (wave === 1) { yell('MORE OF THEM', '#ff6a4a'); sfx.alarm(); const b = vy; send([[5, b - .5, 44, 7], [6, b + .45, 52, 11], [7, b + 1.9, 46, 5], [8, b - 2.2, 48, 9]]); } else if (wave === 2) { yell('THEIR LEADER', '#ff3b2a'); sfx.alarm(); const b = vy; send([[11, b + .1, 46, 9], [9, b - 1.3, 44, 6], [10, b + 1.4, 48, 8]]); } else if (!over) { over = 3.2; tween(.35, q => { G.ts = lerp(.35, 1, q); }, ease.lin, true); yell('SKY IS CLEAR', '#3dff8b'); sfx.fanfare(); } };
+    const projection=V(), pivot=V();
     mg.update(dt => {
       const f = G.mouse, K2 = G.keys, down = (f.down || K2.has('Space')) && !(big && (B.act==='transform' || B.die)), on = !COARSE || f.down, kx = (K2.has('ArrowLeft') || K2.has('KeyA') ? 1 : 0) - (K2.has('ArrowRight') || K2.has('KeyD') ? 1 : 0), ky = (K2.has('ArrowUp') || K2.has('KeyW') ? 1 : 0) - (K2.has('ArrowDown') || K2.has('KeyS') ? 1 : 0);
       const nx = f.nx, ny = clamp(f.ny + (COARSE ? .16 : 0), -1, 1), e0 = Math.max(0, Math.abs(nx) - .3) / .7; // steer with the edge of the screen: +x on screen is -yaw
@@ -1249,6 +1265,12 @@ export function makeDogfight(s, J, fly) {
           C.look.lerp(tmp.set(H.root.position.x,7+B.y+4.9*H.form,H.root.position.z),arc);
           C.fov=54-arc*2;
         }
+        // The hood hides the lenses, frames and glints from behind.
+        // Bring them back as soon as the camera swings to the side.
+        const head=T.z.head;
+        head.getWorldDirection(dir);
+        tmp.setFromMatrixPosition(head.matrixWorld).sub(C.pos).normalize();
+        T.z.shades.visible=tmp.dot(dir)<.78;
       } else {
         vy += (on ? -Math.sign(nx) * e0 ** 1.4 * 2.5 : 0) * dt + kx * 2 * dt; vp = damp(vp, clamp((on ? ny * .3 : 0) + .1 + ky * .25, -.16, .5), 4, dt); view();
       }
@@ -1258,7 +1280,7 @@ export function makeDogfight(s, J, fly) {
         if (u.cut ? u.t < fallWindow : u.t > .35) test(q.p, u.cut ? 2.5 : 3.2, q);
       } }; scan(); if (!best && COARSE && on) { const r0 = ray.clone(); ray.set(nx, f.ny, .5).unproject(cam).sub(cam.position).normalize(); scan(); if (!best) ray.copy(r0); } // touching the plane itself counts too
       aim.copy(best ? best.p : tmp.copy(cam.position).addScaledVector(ray,big ? B.radius : 70));
-      const m = T.P.getWorldPosition(V()), ax = aim.x - m.x, az = aim.z - m.z, want = Math.atan2(ax, az), dy = Math.atan2(Math.sin(want - T.yaw), Math.cos(want - T.yaw)); T.yaw += dy * (1 - Math.exp(-16 * dt)); T.pitch = damp(T.pitch, clamp(Math.atan2(aim.y - m.y, Math.hypot(ax, az)), -.25, .8), 16, dt);
+      const m = T.P.getWorldPosition(pivot), ax = aim.x - m.x, az = aim.z - m.z, want = Math.atan2(ax, az), dy = Math.atan2(Math.sin(want - T.yaw), Math.cos(want - T.yaw)); T.yaw += dy * (1 - Math.exp(-16 * dt)); T.pitch = damp(T.pitch, clamp(Math.atan2(aim.y - m.y, Math.hypot(ax, az)), -.25, .8), 16, dt);
       T.spin = damp(T.spin, down ? 46 : 5, down ? 9 : 2.5, dt); pilotFocus -= dt;
       cool = down && T.spin > 24 && !roll ? cool - dt : Math.max(0, cool - dt);
       mark = Math.max(0, mark - dt * 6); if (hot && (!down || roll)) { hot = 0; firing?.(); firing = null; sfx.gatTail(); }
@@ -1369,8 +1391,47 @@ export function makeDogfight(s, J, fly) {
         c.strokeStyle='rgba(69,243,255,.78)'; c.lineWidth=14;
         c.strokeRect(0,0,W,SH);
       }
-      const blink = G.time % .24 < .14; c.lineCap = 'round'; const tag = (p, sz, col, w, hpK) => { tmp.copy(p).sub(cam.position); const vis = tmp.dot(fwd) > 0, q = toScreen(p), M0 = 30; if (vis && q.x > M0 && q.x < W - M0 && q.y > M0 && q.y < SH - M0) { const r = clamp(sz * SH * cam.projectionMatrix.elements[5] / 1.96 / tmp.length(), 13, SH * .22), l = r * .42; c.strokeStyle = col; c.lineWidth = w; c.beginPath(); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { c.moveTo(q.x + a * r, q.y + b * (r - l)); c.lineTo(q.x + a * r, q.y + b * r); c.lineTo(q.x + a * (r - l), q.y + b * r); } c.stroke(); if (hpK < 1) { c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(q.x - r, q.y + r + 7, r * 2, 5); c.fillStyle = col; c.fillRect(q.x - r, q.y + r + 7, r * 2 * hpK, 5); } return; }
-        const v = p.clone().applyMatrix4(cam.matrixWorldInverse), sd = v.x > 0 ? 1 : -1, x = sd > 0 ? W - 30 : 30, y = clamp(SH * .5 - v.y / v.length() * SH * .7, 150, SH - 110); c.fillStyle = col; c.strokeStyle = '#000'; c.lineWidth = 4; c.beginPath(); c.moveTo(x + sd * 16, y); c.lineTo(x - sd * 13, y - 18); c.lineTo(x - sd * 13, y + 18); c.closePath(); c.stroke(); c.fill(); };
+      const blink=G.time%.24<.14, pulse=.5+.5*Math.sin(G.time*8);
+      c.lineCap='round';
+      const tag=(p,sz,col,w,hpK)=>{
+        tmp.copy(p).sub(cam.position);
+        const q=projection.copy(p).project(cam), x=(1+q.x)*W/2, y=(1-q.y)*SH/2;
+        const low=lowHealth(hpK);
+        if(tmp.dot(fwd)>0 && x>30 && x<W-30 && y>30 && y<SH-30) {
+          const r=clamp(sz*SH*cam.projectionMatrix.elements[5]/1.96/tmp.length(),13,SH*.22), l=r*.42;
+          c.strokeStyle=col; c.lineWidth=w; c.beginPath();
+          for(const [a,b] of corners){
+            c.moveTo(x+a*r,y+b*(r-l));
+            c.lineTo(x+a*r,y+b*r);
+            c.lineTo(x+a*(r-l),y+b*r);
+          }
+          c.stroke();
+          if(hpK<1){
+            const top=Math.min(SH-14,Math.round(y+r+7)), left=Math.round(x-r);
+            const width=Math.round(2*r), fill=Math.max(2,Math.round(width*hpK));
+            c.fillStyle=low?'#300d1c':'#080e1fbf';
+            c.fillRect(left-1,top-1,width+2,7);
+            if(low){
+              // A fixed warning tab stays readable even on the last hit.
+              c.globalAlpha=.5+.5*pulse;
+              c.strokeStyle='#ff5360'; c.lineWidth=2;
+              c.strokeRect(left-1,top-1,width+2,7);
+              c.globalAlpha=1;
+              const tab=left+width+3;
+              c.fillStyle='#b90e32'; c.fillRect(tab,top-5,12,15);
+              c.fillStyle='#fff'; c.fillRect(tab+5,top-3,2,7); c.fillRect(tab+5,top+5,2,2);
+            }
+            c.fillStyle=low?'#ff4058':col;
+            c.fillRect(left,top,fill,5);
+          }
+          return;
+        }
+        const v=projection.copy(p).applyMatrix4(cam.matrixWorldInverse), sd=v.x>0?1:-1;
+        const edge=sd>0?W-30:30, h=clamp(SH*.5-v.y/v.length()*SH*.7,150,SH-110);
+        c.fillStyle=low?'#ff4058':col; c.strokeStyle='#000'; c.lineWidth=4;
+        c.beginPath(); c.moveTo(edge+sd*16,h); c.lineTo(edge-sd*13,h-18);
+        c.lineTo(edge-sd*13,h+18); c.closePath(); c.stroke(); c.fill();
+      };
       for (const e of E) if (e.st === 'fly') { const hot = e.ch > 0 && blink; tag(e.p, e.ace ? 5.4 : 4.2, hot ? '#ffffff' : e.ch > 0 ? '#ff2a1a' : '#ff6a4a', e.ch > 0 ? 5 : 2.5, e.hp / e.max); } if (big) for (const b of BT) if (b.st === 'fly') tag(b.p, b.size * (b.part>=4?1.1:1.25), b.part >= 3 || (b.part === 2 && B.act === 'beam') ? blink ? '#ffffff' : '#ff2a1a' : '#ffcf4a', b.part > 1 ? 5 : 3.5, b.hp / b.max); for (const q of PC) if (q.o.visible && q.hp > 0 && (!q.o.userData.cut || q.o.userData.t < fallWindow) && tmp.copy(q.p).sub(cam.position).dot(fwd) > 0) {
         const falling = q.o.userData.cut;
         tag(q.p, falling ? 2.5 : 3.4, '#ff9ad0', falling ? 1 : 2, q.hp / (falling ? freefallHits : canopyHits));

@@ -143,7 +143,8 @@ async function test() {
       const startTime=G.time;
       // Measure submitted work across shadow, scene and post passes.
       // Wall-clock timing depends on the GPU and other open windows.
-      const info=renderer.info, reset=info.autoReset, samples=[];
+      const info=renderer.info, reset=info.autoReset;
+      let samples=0, calls=0, triangles=0;
       let closest=Infinity, retreat=0;
       info.autoReset=false;
       let returned = false, lastForm = 0, transformStart, phaseTwo;
@@ -222,7 +223,11 @@ async function test() {
         if (frame%12===0) {
           info.reset();
           draw();
-          if (b.two && !b.die && G.mouse.down) samples.push(info.render.calls);
+          if (b.two && !b.die && G.mouse.down) {
+            samples++;
+            calls+=info.render.calls;
+            triangles+=info.render.triangles;
+          }
           await new Promise(r=>setTimeout(r,0));
         }
       }
@@ -230,8 +235,8 @@ async function test() {
       G.keys.clear();
       if(armor.some(p=>!p.userData.free)) throw Error('Armor remained attached to the destroyed rig');
       info.autoReset=reset;
-      const meanCalls=samples.reduce((sum,n)=>sum+n,0)/samples.length;
-      return { events:[...events], transformStart, phaseTwo, meanCalls, closest, retreat, returned, finished:!G.mgDone, transformed:b.form===1, plates:b.broken, gone:b.gone };
+      return { events:[...events], transformStart, phaseTwo, meanCalls:calls/samples, meanTriangles:triangles/samples,
+        closest, retreat, returned, finished:!G.mgDone, transformed:b.form===1, plates:b.broken, gone:b.gone };
     });
     console.log(result);
     for (const key of ['patrol','bank','track','crossfire','disarm','dodge','transform','dent','shear','shin','perfect','left coil','right coil','punch','follow-up','counter','beam','salvo','stripped','down']) {
@@ -242,7 +247,8 @@ async function test() {
     assert.equal(result.plates,26);
     assert.ok(result.gone);
     assert.ok(result.returned && result.transformed && result.finished);
-    assert.ok(result.meanCalls>0 && result.meanCalls<450, 'Excessive draw calls during mech fire');
+    assert.ok(result.meanCalls>0 && result.meanCalls<380, 'Excessive draw calls during mech fire');
+    assert.ok(result.meanTriangles>0 && result.meanTriangles<125000, 'Excessive triangles during mech fire');
     assert.ok(result.retreat>110 && result.closest<70, 'Missing mech retreat or lunge');
     assert.ok(result.transformStart<12, 'Turbine phase took too long');
     assert.ok(result.phaseTwo-result.transformStart<2.9, 'Airframe separation took too long');
@@ -253,6 +259,10 @@ async function test() {
     const pace=await page.evaluate(async()=>{
       const {G,step,toScreen}=await import('./core.js');
       const {battle:b,E}=G.scene.userData.dog;
+      const track=document.querySelector('.flight-hud .gauge.enemy');
+      const readout=document.querySelector('.flight-hud .readout.enemy').lastElementChild;
+      const total=E[0].max+E[1].max+E[2].max;
+      let warned=false;
       let begin;
       const attacks=new Set();
       for(let i=0;i<3600 && !b.die;i++){
@@ -272,13 +282,24 @@ async function test() {
           attacks.add(b.act);
         }
         step(1/60);
+        // Component bars have their own thresholds. The HUD follows the
+        // remaining combined health, even when the reactor is closed.
+        const percent=b.die?0:b.two?100*E[2].hp/total:100*(E[0].hp+E[1].hp+E[2].max)/total;
+        const low=percent>0 && percent<=25;
+        if(track.classList.contains('critical')!==low || readout.textContent.startsWith('LOW')!==low)
+          throw Error('Enemy health alert out of sync at '+percent+'%');
+        if(low && !warned){
+          if(getComputedStyle(track).color!=='rgb(255, 64, 88)') throw Error('Low health bar did not turn red');
+          warned=true;
+        }
         if(i%30===0) await new Promise(r=>setTimeout(r,0));
         else await Promise.resolve();
       }
-      return {seconds:G.time-begin,attacks:[...attacks],defeated:!!b.die};
+      return {seconds:G.time-begin,attacks:[...attacks],defeated:!!b.die,warned};
     });
     console.log(pace);
     assert.ok(pace.defeated && pace.attacks.includes('salvo'));
+    assert.ok(pace.warned, 'Never saw the enemy low health alert');
     assert.ok(pace.seconds>19 && pace.seconds<24,'Mech pace drifted from 21s target');
     assert.deepEqual(errors, []);
   } finally {

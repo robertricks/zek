@@ -15,7 +15,16 @@ const loft=(sections,...args)=>makeSkin(sections.slice().reverse(),...args);
 
 // ---------- shapes ----------
 const block = (P, t, b, m, p) => { const s = new THREE.Shape(); P.forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y)); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: t, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelSegments: 2 }); g.translate(0, 0, -t / 2); return M(g, m, 0, 0, 0, p); };
-const jetFlame = (p, x, y, z, r, len, down, col = 0xffa04a, op = .55) => { const f = M(new THREE.ConeGeometry(r, len, 18, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, side: 2 }), x, y, z, p); f.rotation.x = down ? Math.PI : -Math.PI / 2; f.castShadow = false; return f; };
+const jetFlame = (p, x, y, z, r, len, down, col = 0xffa04a, op = .55) => {
+  const material=new THREE.MeshBasicMaterial({color:col, transparent:true, opacity:op,
+    blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide});
+  // Additive front and back faces can be submitted together in either order.
+  material.forceSinglePass=true;
+  const f=M(new THREE.ConeGeometry(r,len,18,1,true),material,x,y,z,p);
+  f.rotation.x=down?Math.PI:-Math.PI/2;
+  f.castShadow=false;
+  return f;
+};
 
 // ---------- the way out ----------
 export function chute() { // a ribbed canopy and its lines; the man underneath is a ragdoll (pilots.js)
@@ -233,7 +242,12 @@ function armorWear(root,scene) {
   });
   const metal=new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,
     polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-3});
-  const spots=[], cast=new THREE.Raycaster(), surfaces=[];
+  const spots=[], cast=new THREE.Raycaster(), surfaces=[], hits=[];
+  // Reject rays against tight local bounds before testing the individual
+  // triangles of a fused part. buckle() refreshes these bounds after dents.
+  root.traverse(o=>{
+    if(o.isMesh && !o.material.transparent) o.geometry.computeBoundingBox();
+  });
   // Keep a lightweight transform on each moving surface. Submit all scars
   // in one draw after Three has updated both the rig and ejected plates.
   const limit=52, batch=new THREE.InstancedMesh(new THREE.PlaneGeometry(),metal,limit);
@@ -262,7 +276,8 @@ function armorWear(root,scene) {
       if(o.isMesh && !o.material.transparent) surfaces.push(o);
     });
     cast.set(origin,dir);
-    const hit=cast.intersectObjects(surfaces,false)[0];
+    hits.length=0;
+    const hit=cast.intersectObjects(surfaces,false,hits)[0];
     if(!hit) return;
     const {object,point,face}=hit;
     const p=object.worldToLocal(point.clone());
@@ -345,7 +360,7 @@ export function makeHeadwinds(scene) {
     o.rotation.x = Math.PI/2;
     return o;
   };
-  const ring = (p,r,w,m,z=0) => M(new THREE.TorusGeometry(r,w,8,40),m,0,0,z,p);
+  const ring = (p,r,w,m,z=0) => M(new THREE.TorusGeometry(r,w,6,r<.5?24:32),m,0,0,z,p);
   const plate = (p,side,pts,depth,m,z) => {
     const o = block(pts.map(([x,y]) => [x*side,y]),depth,.035,m,p);
     o.position.z = z;
