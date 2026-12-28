@@ -380,6 +380,7 @@ function hairShell(H, r, m, line, th, below) {
 }
 const LINE = { short: [[0, .56], [.55, .54], [.9, .44], [1.12, .16], [1.3, -.1], [1.42, .02], [1.58, .2], [1.78, .12], [1.98, -.3], [2.4, -.46], [3.15, -.5]], bob: [[0, .56], [.4, .5], [.75, .32], [.98, -.1], [1.15, -.42], [2, -.52], [3.15, -.55]], beard: [[0, -.6], [.35, -.58], [.62, -.42], [.9, -.18], [1.2, .02], [1.38, .1], [1.52, -.05], [1.7, -.6], [1.9, -1.4], [3.15, -1.4]] };
 const strand = (d, n, w = 0) => Math.sin(Math.atan2(d.x, d.y + .25) * n + d.z * w);
+export { rig, hairShell, mono, LINE, sstep, strand }; // for characters that live in their own files
 export function makePerson(kind) {
   const P = {
     ben: { skin: 0xe9b48c, top: 0x17181c, pants: 0x34486b, shoe: 0xf0f0f0, brow: '#4a2a14', hair: 0x5c3519, browT: 2, glasses: '#15100c' },

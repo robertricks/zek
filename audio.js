@@ -948,6 +948,26 @@ export const sfx = {
       noise(.084, .227 - .01 * i, 1750 + Math.random() * 1210, { at: .11 + i * .086 + Math.random() * .107, to: 770, pan: Math.random() - .5 });
     }
   },
+  // A very large man shouting "Wa-ki-pai": one voice through three moving formants, with the k and the p as bursts of breath.
+  wakipai: () => {
+    if (!ac) return;
+    const t = clk() + .02, out = ac.createGain(), throat = ac.createGain(), send = ac.createGain();
+    const ramp = (param, keys) => keys.forEach(([at, v], i) => i ? param.linearRampToValueAtTime(v, t + at) : param.setValueAtTime(v, t + at));
+    out.gain.value = .9 * lvl; out.connect(sfxBus); send.gain.value = .5; out.connect(send); send.connect(verb);
+    ramp(throat.gain, [[0, 0], [.05, .7], [.14, 1], [.3, .9], [.33, .02], [.385, .02], [.42, .95], [.6, .85], [.63, .02], [.69, .02], [.73, 1.1], [1.7, 1], [2.25, 0]]);
+    for (const [q, gain, keys] of [
+      [5, 1, [[0, 310], [.13, 760], [.3, 720], [.36, 300], [.6, 310], [.68, 480], [.76, 800], [1.3, 780], [1.65, 420], [2.2, 360]]],
+      [8, .8, [[0, 640], [.13, 1180], [.3, 1500], [.36, 2200], [.6, 2150], [.68, 1000], [.76, 1220], [1.3, 1260], [1.65, 1960], [2.2, 2000]]],
+      [9, .42, [[0, 2200], [.3, 2500], [.6, 2800], [.76, 2550], [2.2, 2700]]]]) {
+      const f = ac.createBiquadFilter(), g = ac.createGain(); f.type = 'bandpass'; f.Q.value = q; ramp(f.frequency, keys); g.gain.value = gain; throat.connect(f); f.connect(g); g.connect(out);
+    }
+    for (const [k, v] of [[1, .5], [1.009, .4], [.5, .3]]) {
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sawtooth'; g.gain.value = v; ramp(o.frequency, [[0, 118 * k], [.2, 168 * k], [.42, 196 * k], [.6, 190 * k], [.76, 236 * k], [1.3, 222 * k], [2.25, 138 * k]]); o.connect(g); g.connect(throat); o.start(t); o.stop(t + 2.3);
+    }
+    const rasp = ac.createBufferSource(), rg = ac.createGain(); rasp.buffer = noiseBuf; rasp.loop = true; rg.gain.value = .22; rasp.connect(rg); rg.connect(throat); rasp.start(t); rasp.stop(t + 2.3);
+    rasp.onended = () => { out.disconnect(); send.disconnect(); };
+    noise(.05, .5, 2300, { type: 'bandpass', q: 1.6, at: .385 }); noise(.045, .55, 900, { type: 'bandpass', q: .9, at: .69 });
+  },
   horn: (kind = 1, pan = 0, force = .75, inside = false) => {
     if (!ac) return;
     // Offset diaphragm attacks, a sustained blast and a short falling
@@ -1314,8 +1334,8 @@ export const sfx = {
   },
 };
 // Measured levels: how far each sound is turned up or down so that all of its kind come out equally loud.
-let beat = 0; const LV = { bellyHit: .8, bigBlast: .58, quake: .63, crumble: .34, crash: 0.28, mech: 0.31, charge: .8, beam: 0.78, tick: 1.7, key: 2.5, chalk: 2, beep: 3.6, lock: 2.8, hit: 5.9, pour: 5.5, kibble: 4.4, sizzle: 1.2, chop: 2.6, squeak: 2.7, zap: 3.4, thunk: 1.3, gulp: .93, dart: 1.19, breathIn: 2, breathOut: .98, plug: 1.1, bonk: 1.7, clamp: 1.7, rip: 2.5, dash: 2.7, whoosh: 3.1, splash: 1.5, steam: 0.58, stepper: 6, buzz: 16, go: .89, good: 1, coin: 1, cash: .98, ice: .83, magic: 1.2, bad: 1.9, ring: 1.2, hang: 1.2, quack: 1.28, bark: 1.8, horn: 2.3, fire: 3.5, inflate: .88, rocket: 2.45, alarm: 2.1, spin: 2.8, gunUp: 1.8, fall: .58, jet: 1.8, engine: 0.99, crack: .69, clink: 0.53, drop: .51, node: .65, star: .48, bell: 0.61, choir: .95, cheer: 1.85, fanfare: 1.6, power: 1.1, death: 0.93, slam: 1.2, table: .78, dartHit: .87, drum: .61, boom: 1.1, bull: .6, ton80: .66, hull: .2, blast: 0.2, cannon: 0.19, farBlast: .24, dirt: 0.55, gat: .30, ping: .28, gatTail: .28, thwack: .56, tear: .73, breakup: 0.72 };
-const DUCK = { bullGun:.18, bullHit:.13, dartHit: .105, bellyHit: .58, slam: .5, boom: .9, blast: .7, farBlast: .4, hull: .6, cannon: .45, beam: .6, mech: .5, crumble: .4, breakup: .24, bull: 1.6, ton80: 1.8, fanfare: 1, alarm: 1, crash: 1 }; // the music steps back for these
+let beat = 0; const LV = { bellyHit: .8, bigBlast: .58, quake: .63, crumble: .34, crash: 0.28, mech: 0.31, charge: .8, beam: 0.78, tick: 1.7, key: 2.5, chalk: 2, beep: 3.6, lock: 2.8, hit: 5.9, pour: 5.5, kibble: 4.4, sizzle: 1.2, chop: 2.6, squeak: 2.7, zap: 3.4, thunk: 1.3, gulp: .93, dart: 1.19, breathIn: 2, breathOut: .98, plug: 1.1, bonk: 1.7, clamp: 1.7, rip: 2.5, dash: 2.7, whoosh: 3.1, splash: 1.5, steam: 0.58, stepper: 6, buzz: 16, go: .89, good: 1, coin: 1, cash: .98, ice: .83, magic: 1.2, bad: 1.9, ring: 1.2, hang: 1.2, quack: 1.28, bark: 1.8, horn: 2.3, wakipai: 2.3, fire: 3.5, inflate: .88, rocket: 2.45, alarm: 2.1, spin: 2.8, gunUp: 1.8, fall: .58, jet: 1.8, engine: 0.99, crack: .69, clink: 0.53, drop: .51, node: .65, star: .48, bell: 0.61, choir: .95, cheer: 1.85, fanfare: 1.6, power: 1.1, death: 0.93, slam: 1.2, table: .78, dartHit: .87, drum: .61, boom: 1.1, bull: .6, ton80: .66, hull: .2, blast: 0.2, cannon: 0.19, farBlast: .24, dirt: 0.55, gat: .30, ping: .28, gatTail: .28, thwack: .56, tear: .73, breakup: 0.72 };
+const DUCK = { bullGun:.18, bullHit:.13, dartHit: .105, wakipai: 1.7, bellyHit: .58, slam: .5, boom: .9, blast: .7, farBlast: .4, hull: .6, cannon: .45, beam: .6, mech: .5, crumble: .4, breakup: .24, bull: 1.6, ton80: 1.8, fanfare: 1, alarm: 1, crash: 1 }; // the music steps back for these
 // Several destroyed objects can report the same impact on one frame.
 // Coalesce those calls before allocating nodes or restarting music ducking.
 const spacing = {
