@@ -447,7 +447,7 @@ function reactorBlast(parent){
 // keep their world transform and tumble about their own centre of mass.
 function shrapnel(parent) {
   const root=grp(0,0,0,parent), chunks=[];
-  const hot=Array.from({length:80},()=>({p:V(),v:V(),life:0}));
+  const hot=Array.from({length:80},()=>({p:V(),v:V(),life:0,size:1}));
   const streaks=new THREE.InstancedMesh(new THREE.ConeGeometry(.68,1,4).rotateX(-Math.PI/2),
     new THREE.MeshBasicMaterial({color:0xffb347,transparent:true,
       blending:THREE.AdditiveBlending,depthWrite:false}),hot.length);
@@ -456,12 +456,13 @@ function shrapnel(parent) {
   root.add(streaks);
   const axis=V(0,0,1), dir=V(), scale=V(), q=new THREE.Quaternion(), m=new THREE.Matrix4();
   let next=0;
-  function spark(p,n=5) {
+  function spark(p,n=5,size=1) {
     for(let i=0;i<n;i++) {
       const h=hot[next++%hot.length], a=rand(TAU), speed=rand(9,27);
       h.life=rand(.13,.32);
+      h.size=size;
       h.p.copy(p);
-      h.v.set(speed*Math.cos(a),speed*Math.sin(a),rand(-14,-4));
+      h.v.set(speed*Math.cos(a),speed*Math.sin(a),rand(-14,-4)).multiplyScalar(size);
     }
   }
   function eject(part,sign) {
@@ -491,10 +492,10 @@ function shrapnel(parent) {
     for (const h of hot) {
       if(h.life<=0 || (h.life-=dt)<=0) continue;
       h.p.addScaledVector(h.v,dt);
-      h.v.y-=26*dt;
+      h.v.y-=26*dt*h.size;
       const w=Math.min(1,h.life*7);
       q.setFromUnitVectors(axis,dir.copy(h.v).normalize());
-      scale.set(.085*w,.085*w,h.v.length()*.06*w);
+      scale.set(.085*w*h.size,.085*w*h.size,h.v.length()*.06*w);
       streaks.setMatrixAt(streaks.count++,m.compose(h.p,q,scale));
     }
     if(streaks.count) streaks.instanceMatrix.needsUpdate=true;
@@ -679,6 +680,19 @@ export function makeDogfight(s, J, fly) {
     return { o, exhaust, on:false, hp:2, p:V(), q:V(), d:V(), v:0, t:0 };
   });
   H.root.visible=false; all.add(H.root,H.beam);
+  // Recoil changes the camera after the simulation tick. Attach the tip
+  // to its final sightline, just in front of the lens, before drawing.
+  const beforeRender=s.onBeforeRender, beamEnd=V();
+  s.onBeforeRender=function(renderer,scene,camera){
+    beforeRender.call(this,renderer,scene,camera);
+    if(!H.beam.visible || camera!==cam) return;
+    beamEnd.set(0,0,-H.beam.reach).applyMatrix4(camera.matrixWorld);
+    const core=BT[2].p;
+    H.beam.position.lerpVectors(core,beamEnd,.5);
+    H.beam.scale.z=core.distanceTo(beamEnd);
+    H.beam.lookAt(beamEnd);
+    H.beam.updateMatrixWorld(true);
+  };
   const place = () => {
     H.root.position.set(Math.sin(B.a)*B.radius,
       B.y+1.1+4.9*H.form+Math.sin(t0.t*1.2)*1.2*(1-(B.hold||0)),Math.cos(B.a)*B.radius);
@@ -1572,19 +1586,16 @@ export function makeDogfight(s, J, fly) {
         T.fill=0;
         arcs.draw(H.clock,dt,B.act==='tempest',beamLift);
         C.fov+=H.discharge*5.4;
-        // The camera looks at C.look even during recoil and banking.
-        // Use that same point so the beam contacts the exact screen center.
         if(H.beam.visible && (beamAge+=dt)>=.68) H.beam.visible=false;
         if(H.beam.visible){
-          const q=BT[2].p, beamEnd=C.look;
           const power=1-ease.soft(clamp((beamAge-.32)/.36,0,1));
           T.fill=power*(26+19*Math.max(0,1-beamAge/.19));
           C.fov+=7*Math.max(0,1-beamAge/.24);
-          H.beam.pulse(beamAge,power,q.distanceTo(beamEnd),beamBlocked);
-          H.beam.position.lerpVectors(q,beamEnd,.5);
-          H.beam.lookAt(beamEnd);
-          if(beamAge===dt) debris.spark(beamEnd,64);
-          if(Math.random()<dt*45*power) FX.emit(beamEnd,{n:3,color:0xffac38,speed:17,size:.32,life:.24});
+          H.beam.pulse(beamAge,power,beamBlocked);
+          // Spray travels through the last few units toward the viewer.
+          const spray=tmp.lerpVectors(C.pos,C.look,.16);
+          if(beamAge===dt) debris.spark(spray,64,.26);
+          if(Math.random()<dt*45*power) FX.emit(spray,{n:3,color:0xffac38,speed:4,size:.066,life:.24});
         }
         // The airframe completes a full turn, the gunner horizon only rocks.
         C.roll=.2*B.bank+.082*Math.sin(fly.roll-B.bank);

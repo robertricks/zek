@@ -114,7 +114,7 @@ function laser(){
     uniforms,transparent:true,depthWrite:false,side:THREE.DoubleSide,
     vertexShader:`
       varying vec3 coord;
-      uniform float power;
+      uniform float power,age;
       void main(){
         vec3 a=(modelViewMatrix*vec4(0.,0.,-.5,1.)).xyz;
         vec3 b=(modelViewMatrix*vec4(0.,0., .5,1.)).xyz;
@@ -123,7 +123,7 @@ function laser(){
         vec4 clip=projectionMatrix*vec4(mix(a,b,uv.y),1.);
         // Interpolate the signed offset and width separately in screen
         // space. Ordinary UVs kink across the diagonal of a tapered quad.
-        float width=mix(.105,.206,uv.y)*power;
+        float width=mix(.105,.241+.078*smoothstep(.0,.09,age),uv.y)*power;
         coord=vec3(position.x*width,uv.y,width);
         gl_Position=clip/clip.w;
         gl_Position.xy+=normal*coord.x*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
@@ -139,7 +139,7 @@ function laser(){
         float filament=1.-smoothstep(.24,.32,d);
         vec3 heat=mix(vec3(1.,.006,.002),vec3(1.9,.29,.012),1.-smoothstep(.29,.47,d));
         heat+=vec3(2.4,2.,1.55)*filament+vec3(.67,.24,.02)*thread*(.72+.16*wave);
-        float a=(1.-smoothstep(.49,.98,d))*(1.-smoothstep(.89,1.,coord.y+.22*d*d));
+        float a=(1.-smoothstep(.49,.98,d))*(1.-smoothstep(.82,1.,coord.y+.35*d*d));
         a*=smoothstep(.0,.068,coord.y-.11*d*d);
         gl_FragColor=vec4(heat,a*a*min(1.,power*3.));
       }`
@@ -147,7 +147,8 @@ function laser(){
   stream.material.forceSinglePass=true;
   stream.frustumCulled=false;
   stream.renderOrder=2;
-  const corona=tex(256,256,c=>{
+  const corona=tex(768,768,c=>{
+    c.scale(3,3);
     const falloff=c.createRadialGradient(128,128,2,128,128,127);
     falloff.addColorStop(0,'#ffffff');
     falloff.addColorStop(.17,'#fffadb');
@@ -176,17 +177,20 @@ function laser(){
   source.material=flare.material.clone();
   source.position.z=-.5;
   group.add(source);
-  group.pulse=(age,power,length,blocked)=>{
+  group.pulse=(age,power,blocked)=>{
     uniforms.age.value=age;
     uniforms.power.value=power;
-    const kick=Math.max(0,1-age/.14);
-    const size=power*(10+6*kick+.38*Math.sin(age*65));
+    // Rush through the last few units, then hold just outside the lens.
+    // Scale the corona with depth so only the impact fills the view.
+    const rush=Math.min(1,age/.09);
+    group.reach=.82+2.3*(1-rush)**2;
+    const kick=Math.max(0,1-Math.abs(age-.09)/.105);
+    const size=group.reach*power*(.7+.45*kick+.022*Math.sin(age*65));
     flare.scale.set(size*1.28,size,1);
     if(blocked) flare.material.color.setRGB(.22,1.48,2.5);
     else flare.material.color.setRGB(1.8,1.05,.68);
     flare.material.rotation=age*.52;
     source.scale.setScalar(power*(24+4*kick));
-    group.scale.z=length;
   };
   group.visible=false;
   return quiet(group);

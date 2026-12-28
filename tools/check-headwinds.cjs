@@ -147,7 +147,7 @@ async function test() {
     }
     await start();
     const result = await page.evaluate(async () => {
-      const { G, C, step, draw, toScreen, renderer } = await import('./core.js');
+      const { G, C, cam, step, draw, toScreen, renderer } = await import('./core.js');
       const { battle:b, E:targets, RK, armor } = G.scene.userData.dog;
       const sky=G.scene.getObjectByName('Tempest sky'), burst=G.scene.getObjectByName('Tempest impact');
       const beam=G.scene.getObjectByName('Reactor beam');
@@ -267,8 +267,9 @@ async function test() {
         // Inspect the discharge on its own clock, including that case.
         if(b.act==='beam' && b.fired && !events.has('beam hit')){
           draw();
-          const hit=toScreen(beam.localToWorld(targets[2].p.clone().set(0,0,.5)));
-          if(!beam.visible || !hit.on || Math.hypot(hit.x-innerWidth/2,hit.y-innerHeight/2)>1 ||
+          const tip=beam.localToWorld(targets[2].p.clone().set(0,0,.5));
+          const hit=toScreen(tip);
+          if(!beam.visible || tip.distanceTo(cam.position)>3.2 || !hit.on || Math.hypot(hit.x-innerWidth/2,hit.y-innerHeight/2)>1 ||
             hit.y-toScreen(targets[2].p).y<innerHeight*.19)
             throw Error('Reactor beam missed the center or failed to extend past the core '+JSON.stringify(hit));
           events.add('beam hit');
@@ -316,14 +317,14 @@ async function test() {
     // Parry the punch and block the beam without editing HP.
     await start();
     const pace=await page.evaluate(async()=>{
-      const {G,step,toScreen,draw}=await import('./core.js');
+      const {G,cam,step,toScreen,draw}=await import('./core.js');
       const {battle:b,E}=G.scene.userData.dog;
       const beam=G.scene.getObjectByName('Reactor beam');
       const hull=()=>document.querySelector('.flight-hud .readout span').textContent;
       const track=document.querySelector('.flight-hud .gauge.enemy');
       const readout=document.querySelector('.flight-hud .readout.enemy').lastElementChild;
       const total=E[0].max+E[1].max+E[2].max;
-      let warned=false, dodges=0, punched=false, blocked=false;
+      let warned=false, dodges=0, punched=false, blocked=false, closeFrames=0;
       let begin;
       const attacks=new Set();
       for(let i=0;i<3600 && !b.die;i++){
@@ -352,10 +353,13 @@ async function test() {
         step(1/60);
         if(guarded && hp!==E[2].hp) throw Error('Reactor damaged during guarded '+act);
         if(act==='punch' && b.act==='open' && b.shield && b.bonus>0) punched=true;
-        if(beam.visible && !blocked){
+        if(beam.visible && b.firstStorm){
           draw();
-          if(!b.shield || hull()!==before) throw Error('Beam bypassed shield');
-          const p=toScreen(beam.localToWorld(E[2].p.clone().set(0,0,.5)));
+          if(!blocked && (!b.shield || hull()!==before)) throw Error('Beam bypassed shield');
+          const tip=beam.localToWorld(E[2].p.clone().set(0,0,.5));
+          const p=toScreen(tip);
+          if(!p.on || tip.distanceTo(cam.position)<=cam.near) throw Error('Beam clipped through the lens');
+          if(tip.distanceTo(cam.position)<1) closeFrames++;
           if(Math.hypot(p.x-innerWidth/2,p.y-innerHeight/2)>1) throw Error('Deflected beam missed center');
           blocked=true;
         }
@@ -372,12 +376,13 @@ async function test() {
         if(i%30===0) await new Promise(r=>setTimeout(r,0));
         else await Promise.resolve();
       }
-      return {seconds:G.time-begin,attacks:[...attacks],defeated:!!b.die,warned,dodges,punched,blocked};
+      return {seconds:G.time-begin,attacks:[...attacks],defeated:!!b.die,warned,dodges,punched,blocked,closeFrames};
     });
     console.log(pace);
     assert.ok(pace.defeated && pace.attacks.includes('salvo'));
     assert.ok(pace.warned, 'Never saw the enemy low health alert');
     assert.ok(pace.punched && pace.blocked,'Sustained fire skipped the opening punch or laser');
+    assert.ok(pace.closeFrames>=25,'Beam did not sustain contact near the camera');
     assert.equal(pace.dodges,3,'Could not evade the triple strike');
     // The first laser now runs through charge and discharge, and its
     // former damage window moves to the counterattack after the block.
