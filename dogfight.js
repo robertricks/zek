@@ -884,7 +884,7 @@ export function makeDogfight(s, J, fly) {
     // and a pool of interceptable missiles. The opening attack is predictable.
     const jet = V(0,.4,4);
     const say2 = t => { if (label.textContent !== t) label.textContent = t; };
-    Object.assign(B, { to:0, heading:0, act:'patrol', t:0, n:0, fired:false, seq:0, two:false,
+    Object.assign(B, { to:0, heading:0, act:'patrol', t:0, n:0, fired:false, seq:0, two:false, firstStorm:false,
       form:0, flight:0, lane:0, lateral:0, bank:0, broken:0, gust:null, lastSide:0, die:0, gone:false, shield:0, cooldown:0, held:false, bonus:0 });
     mg.offs.push(()=>{ J.position.x=0; fly.roll=0; C.roll=0; T.fill=0; });
     if (big) {
@@ -930,13 +930,28 @@ export function makeDogfight(s, J, fly) {
       BT[3].st='off';
       if (B.two) BT[2].st='off';
     };
+    // Keep the first punch, beam and Tempest intact. Damage between
+    // attacks still counts, including perfect returns and armor bonuses.
+    const reserve=Math.ceil(BT[2].max*.15);
+    const guarded=()=>B.firstStorm && (B.act==='punch' || B.act==='beam' ||
+      B.act==='tempest' || BT[2].hp<=reserve);
+    function damageTarget(target,amount){
+      if(target===BT[2] && B.firstStorm){
+        if(guarded()) return;
+        target.hp=Math.max(reserve,target.hp-amount);
+        if(target.hp===reserve && B.act==='open'){
+          target.st='off';
+          say2('Strip armor plates');
+        }
+      }else target.hp=Math.max(0,target.hp-amount);
+    }
     const opening = (seconds, counter=false) => {
       setAction('open');
       B.window=seconds;
       B.recoil=H.strike; B.lift=H.windup;
-      BT[2].st='fly';
-      say2('Fire at the reactor');
-      if (counter) {
+      BT[2].st=guarded()?'off':'fly';
+      say2(guarded()?'Strip armor plates':'Fire at the reactor');
+      if (counter && !guarded()) {
         B.bonus=seconds;
         yell('SHORT SQUEEZE  ×2','#64ffcb');
         sfx.cash();
@@ -1171,7 +1186,7 @@ export function makeDogfight(s, J, fly) {
       FX.emit(r.p,{n:1,color:r.perfect?0xffec58:0x39ffed,size:r.perfect?1.37:.95,life:.27,grow:.1});
       if (d>3) return;
       drop(r); FX.boom(victim.p,1.25); sfx.blast(.75,side(victim.p));
-      victim.hp=Math.max(0,victim.hp-(r.perfect?32:16));
+      damageTarget(victim,r.perfect?32:16);
       impact(victim,victim.p);
       if(!victim.hp) wreck(victim);
     }
@@ -1245,7 +1260,7 @@ export function makeDogfight(s, J, fly) {
           FX.emit(gun.p,{n:2,speed:4,size:.41,life:.26,color:0xff4018});
       }
     }
-    let chargeDust=0, nextBreak=.13, beamAge=0, beamLift=0, radialSpeed=0;
+    let chargeDust=0, nextBreak=.13, beamAge=0, beamLift=0, beamBlocked=false, radialSpeed=0;
     const cycle=['punch','gust','beam','tempest','punch','beam'];
     // Each reversal takes ~.34s at full bank. After the first cue, leave
     // the pilot another .3s to react. A shield can cover only one strike.
@@ -1279,11 +1294,11 @@ export function makeDogfight(s, J, fly) {
           B.cooldown=0;
           yell('PERFECT BANK  /  SHIELD READY','#8dfaff');
         }
+        B.firstStorm=false;
         setAction('salvo');
         say2('Intercept the missiles'); sfx.lock();
       }
     }
-    const beamEnd=V();
     // Approach during exposed-core windows, retreat before ranged attacks.
     // Preserve radial velocity across counters and changes of attack.
     function flyMech(dt,t){
@@ -1391,7 +1406,7 @@ export function makeDogfight(s, J, fly) {
           }
         }
         if (B.form===1) {
-          B.two=true; B.seq=0; B.y=0;
+          B.two=true; B.firstStorm=true; B.seq=0; B.y=0;
           BT[2].hp=BT[2].max;
           phase.textContent='02 / Storm Front';
           opening(2.7);
@@ -1445,11 +1460,11 @@ export function makeDogfight(s, J, fly) {
         }
         if (action==='punch') {
           B.combo=false; H.hand=1-H.hand;
-          BT[3].st='fly'; BT[3].hp=BT[3].max;
-          say2('Break the fist or block'); sfx.mech();
+          BT[3].st=B.firstStorm?'off':'fly'; BT[3].hp=BT[3].max;
+          say2(B.firstStorm?'Block the punch':'Break the fist or block'); sfx.mech();
         } else if (action==='beam') {
-          B.stag=24; BT[2].st='fly';
-          say2('Interrupt the beam'); sfx.charge();
+          B.stag=24; BT[2].st=B.firstStorm?'off':'fly';
+          say2(B.firstStorm?'Shield the beam':'Interrupt the beam'); sfx.charge();
         }
         return;
       }
@@ -1505,14 +1520,19 @@ export function makeDogfight(s, J, fly) {
           FX.emit(slam,{n:1,color:B.shield?0x69faff:0xffbd55,life:.23,size:8,grow:1.65});
           sfx.slam(); shake(.34); hitstop(.07,.1);
         }
-        if (B.shield) {
+        if (punch && B.shield) {
           FX.boom(jet.clone().add(V(0,2,3)),1.5);
           sfx.bull(); return opening(2.7,true);
         }
-        ouch(punch?(B.combo?32:26):43,jet.clone().add(V(0,1,1)));
-        if (!punch) {
+        if(punch) ouch(B.combo?32:26,jet.clone().add(V(0,1,1)));
+        else {
+          // A successful block still gets the full visual discharge.
+          beamBlocked=B.shield>0;
+          if(beamBlocked) sfx.bull();
+          else ouch(43,jet.clone().add(V(0,1,1)));
+          say2(beamBlocked?'Beam deflected':'Direct hit');
           beamAge=0; H.beam.visible=true;
-          sfx.beam(); sfx.quake(.9,0,.045); shake(.39);
+          sfx.beam(); sfx.quake(.9,0,.045); shake(beamBlocked?.18:.39);
         }
       }
       if (t>duration+.65) {
@@ -1521,7 +1541,7 @@ export function makeDogfight(s, J, fly) {
           B.combo=true; B.t=1.04;
           H.hand=1-H.hand; BT[3].hp=BT[3].max; BT[3].st='fly';
           say2('Follow-up  /  block'); sfx.clamp();
-        } else opening(2.6);
+        } else opening(2.6,!punch && beamBlocked);
       }
     };
     const next = () => { wave++; if (wave === 1) { yell('MORE OF THEM', '#ff6a4a'); sfx.alarm(); const b = vy; send([[5, b - .5, 44, 7], [6, b + .45, 52, 11], [7, b + 1.9, 46, 5], [8, b - 2.2, 48, 9]]); } else if (wave === 2) { yell('THEIR LEADER', '#ff3b2a'); sfx.alarm(); const b = vy; send([[11, b + .1, 46, 9], [9, b - 1.3, 44, 6], [10, b + 1.4, 48, 8]]); } else if (!over) { over = 3.2; tween(.35, q => { G.ts = lerp(.35, 1, q); }, ease.lin, true); yell('SKY IS CLEAR', '#3dff8b'); sfx.fanfare(); } };
@@ -1543,7 +1563,7 @@ export function makeDogfight(s, J, fly) {
         vy=damp(vy,lerp(interceptorLead(),B.a,follow)-J.position.x/B.radius,changing?5:3.75,dt);
         // Let the reactor climb above the sightline as it powers up.
         beamLift=damp(beamLift,B.act==='beam' && (!B.fired || H.beam.visible)?H.charge:0,7,dt);
-        vp=damp(vp,.066+B.y/B.radius*lerp(-1.12,.71,follow)-beamLift*.119,4,dt);
+        vp=damp(vp,.066+B.y/B.radius*lerp(-1.12,.71,follow)-beamLift*.19,4,dt);
         view(B.lane);
         C.pos.y+=H.form*.68;
         C.look.y+=H.form*.42;
@@ -1552,20 +1572,18 @@ export function makeDogfight(s, J, fly) {
         T.fill=0;
         arcs.draw(H.clock,dt,B.act==='tempest',beamLift);
         C.fov+=H.discharge*5.4;
-        // Aim down the gunner's sight with a slight downward offset so
-        // the trailing column remains visible behind the impact flare.
+        // The camera looks at C.look even during recoil and banking.
+        // Use that same point so the beam contacts the exact screen center.
         if(H.beam.visible && (beamAge+=dt)>=.68) H.beam.visible=false;
         if(H.beam.visible){
-          const q=BT[2].p;
-          beamEnd.lerpVectors(C.pos,C.look,.72);
-          beamEnd.y-=2.65;
+          const q=BT[2].p, beamEnd=C.look;
           const power=1-ease.soft(clamp((beamAge-.32)/.36,0,1));
           T.fill=power*(26+19*Math.max(0,1-beamAge/.19));
           C.fov+=7*Math.max(0,1-beamAge/.24);
-          H.beam.pulse(beamAge,power,q.distanceTo(beamEnd));
+          H.beam.pulse(beamAge,power,q.distanceTo(beamEnd),beamBlocked);
           H.beam.position.lerpVectors(q,beamEnd,.5);
           H.beam.lookAt(beamEnd);
-          if(beamAge===dt) debris.spark(beamEnd,38);
+          if(beamAge===dt) debris.spark(beamEnd,64);
           if(Math.random()<dt*45*power) FX.emit(beamEnd,{n:3,color:0xffac38,speed:17,size:.32,life:.24});
         }
         // The airframe completes a full turn, the gunner horizon only rocks.
@@ -1624,7 +1642,7 @@ export function makeDogfight(s, J, fly) {
         if (ti % 4 === 0) FX.emit(T.muzzle(), { n: 1, color: 0xb9b4ac, speed: .5, life: .45, size: .35, grow: 3, glow: false, alpha: .3, dir: V(0, .5, -9) });
         if (best) {
           const damage=best.part<3 && B.bonus>0 ? 2 : 1;
-          best.hp=Math.max(0,best.hp-damage);
+          damageTarget(best,damage);
           mark = 1;
           if (best.chute) {
             hitPilot(best, to);
@@ -1649,6 +1667,10 @@ export function makeDogfight(s, J, fly) {
       if (near < 30 && (beep -= dt) <= 0) { beep = lerp(.09, .3, near / 30); sfx.beep(); } if (roll) { roll += dt / 1.25; fly.roll = (big ? B.bank : 0) + ease.inOut(Math.min(1, roll)) * TAU; if (roll >= 1) { roll = 0; fly.roll = big ? B.bank : 0; } } hurt = Math.max(0, hurt - dt * 2.2);
       hullGauge(hp);
       if (big) {
+        if(B.two){
+          const title=guarded()?'02 / Shielded':'02 / Storm Front';
+          if(phase.textContent!==title) phase.textContent=title;
+        }
         const turbines=(BT[0].st==='fly'?BT[0].hp:0)+(BT[1].st==='fly'?BT[1].hp:0);
         const core=B.die?0:B.two?BT[2].hp:BT[2].max;
         bossGauge(100*(turbines+core)/(BT[0].max+BT[1].max+BT[2].max));

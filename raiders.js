@@ -113,32 +113,34 @@ function laser(){
   const stream=M(new THREE.PlaneGeometry(2,1),new THREE.ShaderMaterial({
     uniforms,transparent:true,depthWrite:false,side:THREE.DoubleSide,
     vertexShader:`
-      varying vec2 coord;
+      varying vec3 coord;
       uniform float power;
       void main(){
         vec3 a=(modelViewMatrix*vec4(0.,0.,-.5,1.)).xyz;
         vec3 b=(modelViewMatrix*vec4(0.,0., .5,1.)).xyz;
         vec2 axis=b.xy/(-b.z)-a.xy/(-a.z);
         vec2 normal=vec2(-axis.y,axis.x)/max(length(axis),.00001);
-        vec3 p=mix(a,b,uv.y);
-        p.xy+=normal*position.x*mix(6.2,2.05,uv.y)*power;
-        coord=vec2(position.x,uv.y);
-        gl_Position=projectionMatrix*vec4(p,1.);
+        vec4 clip=projectionMatrix*vec4(mix(a,b,uv.y),1.);
+        // Interpolate the signed offset and width separately in screen
+        // space. Ordinary UVs kink across the diagonal of a tapered quad.
+        float width=mix(.105,.206,uv.y)*power;
+        coord=vec3(position.x*width,uv.y,width);
+        gl_Position=clip/clip.w;
+        gl_Position.xy+=normal*coord.x*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
       }`,
     fragmentShader:`
-      varying vec2 coord;
+      varying vec3 coord;
       uniform float age,power;
       void main(){
         float t=coord.y-age*3.8;
         float wave=sin(22.*t)+.4*sin(57.*t);
-        float d=abs(coord.x+.026*sin(33.*t));
-        float edge=d*(1.+.075*wave);
-        float thread=pow(.5+.5*cos(44.*edge+5.*wave+15.*t),8.);
-        float filament=1.-smoothstep(.22,.31,edge);
-        vec3 heat=mix(vec3(1.,.012,.003),vec3(1.9,.32,.018),1.-smoothstep(.29,.49,edge));
-        heat+=vec3(2.4,2.,1.55)*filament+vec3(.95,.29,.02)*thread;
-        float contact=coord.y+.04*d+.008*sin(23.*coord.x-age*64.);
-        float a=(1.-smoothstep(.42,.98,d))*(1.-smoothstep(.93,1.,contact));
+        float d=abs(coord.x)/max(.00001,coord.z);
+        float thread=pow(.5+.5*cos(56.*d+.22*wave+4.*t),8.);
+        float filament=1.-smoothstep(.24,.32,d);
+        vec3 heat=mix(vec3(1.,.006,.002),vec3(1.9,.29,.012),1.-smoothstep(.29,.47,d));
+        heat+=vec3(2.4,2.,1.55)*filament+vec3(.67,.24,.02)*thread*(.72+.16*wave);
+        float a=(1.-smoothstep(.49,.98,d))*(1.-smoothstep(.89,1.,coord.y+.22*d*d));
+        a*=smoothstep(.0,.068,coord.y-.11*d*d);
         gl_FragColor=vec4(heat,a*a*min(1.,power*3.));
       }`
   }),0,0,0,group);
@@ -159,6 +161,11 @@ function laser(){
       c.beginPath(); c.moveTo(-5,0); c.lineTo(0,i%4?68:126); c.lineTo(5,0);
       c.fillStyle=i%4?'#ffd26c90':'#fff6d8f0'; c.fill();
     }
+    for(let i=0;i<37;i++){
+      c.rotate(2.4);
+      c.beginPath(); c.moveTo(-2,9); c.lineTo(0,61+36*Math.sin(17*i)); c.lineTo(2,9);
+      c.fillStyle='#fff2b4ad'; c.fill();
+    }
   });
   const flare=new THREE.Sprite(new THREE.SpriteMaterial({map:corona,transparent:true,
     depthWrite:false,blending:THREE.AdditiveBlending}));
@@ -166,16 +173,19 @@ function laser(){
   group.add(flare);
   flare.renderOrder=3;
   const source=flare.clone();
+  source.material=flare.material.clone();
   source.position.z=-.5;
   group.add(source);
-  group.pulse=(age,power,length)=>{
+  group.pulse=(age,power,length,blocked)=>{
     uniforms.age.value=age;
     uniforms.power.value=power;
-    const kick=Math.max(0,1-age/.11);
-    const size=power*(4.5+5.4*kick+.35*Math.sin(age*65));
-    flare.scale.set(size*1.25,size,1);
-    flare.material.rotation=age*.82;
-    source.scale.setScalar(power*(15+4*kick));
+    const kick=Math.max(0,1-age/.14);
+    const size=power*(10+6*kick+.38*Math.sin(age*65));
+    flare.scale.set(size*1.28,size,1);
+    if(blocked) flare.material.color.setRGB(.22,1.48,2.5);
+    else flare.material.color.setRGB(1.8,1.05,.68);
+    flare.material.rotation=age*.52;
+    source.scale.setScalar(power*(24+4*kick));
     group.scale.z=length;
   };
   group.visible=false;

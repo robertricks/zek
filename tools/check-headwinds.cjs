@@ -268,9 +268,9 @@ async function test() {
         if(b.act==='beam' && b.fired && !events.has('beam hit')){
           draw();
           const hit=toScreen(beam.localToWorld(targets[2].p.clone().set(0,0,.5)));
-          if(!beam.visible || !hit.on || Math.abs(hit.x-innerWidth/2)>innerWidth*.1 ||
-            hit.y-toScreen(targets[2].p).y<innerHeight*.21 || hit.y>innerHeight*.8)
-            throw Error('Reactor beam missed the center or failed to extend past the core');
+          if(!beam.visible || !hit.on || Math.hypot(hit.x-innerWidth/2,hit.y-innerHeight/2)>1 ||
+            hit.y-toScreen(targets[2].p).y<innerHeight*.19)
+            throw Error('Reactor beam missed the center or failed to extend past the core '+JSON.stringify(hit));
           events.add('beam hit');
         }
         if(b.act==='salvo' && b.t>.6 && (sky.material.uniforms.strength.value || burst.visible)) throw Error('Tempest effects linger into missile flight');
@@ -312,21 +312,23 @@ async function test() {
     assert.ok(result.transformStart<12, 'Turbine phase took too long');
     assert.ok(result.phaseTwo-result.transformStart<2.9, 'Airframe separation took too long');
     await page.waitForFunction(() => window.__G.stats.jet?.includes('Headwinds'));
-    // Aggressive pace check. Keep firing through core windows, bank,
-    // parry the first punch and interrupt the beam without editing HP.
+    // Stay on the trigger, even when the fist and reactor are guarded.
+    // Parry the punch and block the beam without editing HP.
     await start();
     const pace=await page.evaluate(async()=>{
-      const {G,step,toScreen}=await import('./core.js');
+      const {G,step,toScreen,draw}=await import('./core.js');
       const {battle:b,E}=G.scene.userData.dog;
+      const beam=G.scene.getObjectByName('Reactor beam');
+      const hull=()=>document.querySelector('.flight-hud .readout span').textContent;
       const track=document.querySelector('.flight-hud .gauge.enemy');
       const readout=document.querySelector('.flight-hud .readout.enemy').lastElementChild;
       const total=E[0].max+E[1].max+E[2].max;
-      let warned=false, dodges=0;
+      let warned=false, dodges=0, punched=false, blocked=false;
       let begin;
       const attacks=new Set();
       for(let i=0;i<3600 && !b.die;i++){
-        const target=E.find(q=>q.st==='fly');
-        G.mouse.down=!!target && (!b.two || b.act==='open' || b.act==='beam');
+        const target=E.find(q=>q.st==='fly') || (b.two && E[b.act==='punch'?3:2]);
+        G.mouse.down=!!target;
         G.keys.clear();
         if(b.gust) G.keys.add(b.gust.side>0?'KeyA':'KeyD');
         if(b.act==='tempest'){
@@ -335,6 +337,7 @@ async function test() {
         }
         if(b.locked) G.keys.add(b.lockLane>=0?'KeyD':'KeyA');
         if(b.act==='punch' && b.t>2) G.keys.add('ShiftLeft');
+        if(b.act==='beam' && b.t>2.56) G.keys.add('ShiftLeft');
         if(target){
           const p=toScreen(target.p);
           G.mouse.nx=2*p.x/innerWidth-1;
@@ -344,7 +347,18 @@ async function test() {
           begin??=G.time;
           attacks.add(b.act);
         }
+        const before=hull(), hp=E[2].hp, act=b.act;
+        const guarded=b.firstStorm && ['punch','beam','tempest'].includes(act);
         step(1/60);
+        if(guarded && hp!==E[2].hp) throw Error('Reactor damaged during guarded '+act);
+        if(act==='punch' && b.act==='open' && b.shield && b.bonus>0) punched=true;
+        if(beam.visible && !blocked){
+          draw();
+          if(!b.shield || hull()!==before) throw Error('Beam bypassed shield');
+          const p=toScreen(beam.localToWorld(E[2].p.clone().set(0,0,.5)));
+          if(Math.hypot(p.x-innerWidth/2,p.y-innerHeight/2)>1) throw Error('Deflected beam missed center');
+          blocked=true;
+        }
         // Component bars have their own thresholds. The HUD follows the
         // remaining combined health, even when the reactor is closed.
         const percent=b.die?0:b.two?100*E[2].hp/total:100*(E[0].hp+E[1].hp+E[2].max)/total;
@@ -358,13 +372,16 @@ async function test() {
         if(i%30===0) await new Promise(r=>setTimeout(r,0));
         else await Promise.resolve();
       }
-      return {seconds:G.time-begin,attacks:[...attacks],defeated:!!b.die,warned,dodges};
+      return {seconds:G.time-begin,attacks:[...attacks],defeated:!!b.die,warned,dodges,punched,blocked};
     });
     console.log(pace);
     assert.ok(pace.defeated && pace.attacks.includes('salvo'));
     assert.ok(pace.warned, 'Never saw the enemy low health alert');
+    assert.ok(pace.punched && pace.blocked,'Sustained fire skipped the opening punch or laser');
     assert.equal(pace.dodges,3,'Could not evade the triple strike');
-    assert.ok(pace.seconds>19 && pace.seconds<24,'Mech pace drifted from 21s target');
+    // The first laser now runs through charge and discharge, and its
+    // former damage window moves to the counterattack after the block.
+    assert.ok(pace.seconds>24 && pace.seconds<31,'Unexpected protected opening or cleanup duration');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
