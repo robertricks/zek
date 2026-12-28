@@ -1,16 +1,20 @@
 // The score has pre-rendered Opus loops and a live sequencer fallback. Effects are synthesized locally.
+import { valleyCues, valleyMotor } from './valley-audio.js';
 import { buildCues } from './cues.js';
 import { renderTake } from './takes.js';
 import * as Guns from './guns.js';
 import { originalScore, originalName, originalTracks } from './tunes.js';
 // true: the original score (tunes.js). false: the recorded arrangements in score/.
 const ORIGINAL_SCORE = true;
-let last = null; export const probe = () => ({ ac, node: last, LV, mix, low: kit && kit.low, track: cur, loop: !!player?.source }); // for sound checks
+let last = null; export const probe = () => ({ ac, node: last, LV, mix, low: kit && kit.low, track: cur, recording: player?.recording, loop: !!player?.source }); // for sound checks
 let ac = null, master, mix, duckBus, fireDuck, musicBus, sfxBus, effectsOut, noiseBuf, verb, muted = false, volume = .8, lvl = 1;
 const loud = () => muted ? 0 : volume;
 let paused = false;
 const SCORE_GAIN = .41;
 const levels = { music: 80, effects: 80 };
+// Offline bounces temporarily replace ac. Keep each return bound to its
+// own graph, including when a live battle is running during a sound check.
+const battleReturns = new WeakMap();
 for (const key of Object.keys(levels)) {
   try {
     const value = localStorage.getItem('zekMix.' + key);
@@ -23,9 +27,10 @@ export function setMix(key, value) {
   levels[key] = Math.min(100, Math.max(0, value));
   try { localStorage.setItem('zekMix.' + key, String(levels[key])); } catch {}
   if (!ac) return;
-  if (key === 'effects' && heldBurst) fireDuck.gain.setTargetAtTime(levels.effects ? .82 : 1, ac.currentTime, .03);
+  if (key === 'effects' && heldBurst) fireDuck.gain.setTargetAtTime(levels.effects ? fireBed : 1, ac.currentTime, .03);
   const gain = key === 'music' ? musicBus.gain : effectsOut.gain;
   gain.setTargetAtTime(levels[key] / 80 * (key === 'music' ? SCORE_GAIN : 1), ac.currentTime, .02);
+  if (key === 'effects') battleReturns.get(ac)?.fader?.gain.setTargetAtTime(levels.effects / 80, ac.currentTime, .02);
 }
 export function pauseAudio(value) {
   paused = value;
@@ -72,11 +77,13 @@ export function unlock() {
     console.warn('Audio unavailable', err);
   }
 }
-// Everything meets in `mix`, is evened out by a gentle equaliser, held together by a compressor, caught by a limiter, and only then turned up or down.
+// The score and standard effects share mix. Chapter 3 has its own dynamics
+// and joins at the final soft clipper, before master volume and mute.
 function build() {
   mix = ac.createGain(); master = ac.createGain(); master.gain.value = loud(); const eq = (type, f, gain, q = .8) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.gain.value = gain; b.Q.value = q; return b; };
   const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = .012; comp.release.value = .26; const lim = ac.createDynamicsCompressor(); lim.threshold.value = -5; lim.ratio.value = 20; lim.knee.value = 3; lim.attack.value = .003; lim.release.value = .24; /* slow enough not to follow the bass wave by wave, which is what makes it crackle */ const soft = ac.createWaveShaper(), cv = new Float32Array(4097); for (let i = 0; i < 4097; i++) { const x = (i / 2048 - 1) * 2, a = Math.abs(x), k = .72; cv[i] = Math.sign(x) * (a < k ? a : k + (.97 - k) * Math.tanh((a - k) / (.97 - k))); } soft.curve = cv; soft.oversample = '2x'; const half = ac.createGain(); half.gain.value = .5;
   [mix, eq('highpass', 30, 0, .7), eq('lowshelf', 95, 1.5), eq('peaking', 330, -2.5), eq('peaking', 2600, 1), eq('highshelf', 7000, -2.5), comp, lim, half, soft, master, ac.destination].reduce((a, b) => (a.connect(b), b)); last = master;
+  battleReturns.set(ac, { input: half });
   noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   musicBus = ac.createGain(); musicBus.gain.value = SCORE_GAIN * levels.music / 80; duckBus = ac.createGain(); musicBus.connect(duckBus); fireDuck = ac.createGain(); duckBus.connect(fireDuck); fireDuck.connect(mix);
   effectsOut = ac.createGain();
@@ -93,6 +100,18 @@ document.addEventListener('visibilitychange', () => pauseAudio(paused));
 window.addEventListener('focus', recoverAudio);
 window.addEventListener('pageshow', recoverAudio);
 export const audioOn = () => !!ac && ac.state === 'running';
+// Chapter-local effects use the same mute, effects slider, limiter and offline renderer.
+export const effectsBus = () => sfxBus;
+export function battleBus() {
+  const bus = battleReturns.get(ac);
+  if (!bus) return null;
+  if (!bus.fader) {
+    bus.fader = ac.createGain();
+    bus.fader.gain.value = levels.effects / 80;
+    bus.fader.connect(bus.input);
+  }
+  return bus.fader;
+}
 const turn = () => { if (master) master.gain.setTargetAtTime(loud(), ac.currentTime, .015); };
 export function setMuted(m) { muted = m; turn(); }
 export function setVolume(v) { volume = Math.max(0, Math.min(1, v)); turn(); }
@@ -103,7 +122,7 @@ export async function bounce(fn, sec = 3) {
 }
 // Keep transient load bounded. Retire the oldest tail in the same family
 // first, leaving dedicated space for new impacts, gunfire and the score.
-const voiceLimits = { shot: 6, thud: 6, ping: 6, blast: 4, tail: 4, quake: 2, cannon: 2, hull: 2, synth: 48 };
+const voiceLimits = { shot: 6, thud: 6, ping: 6, armor: 5, blast: 4, tail: 4, quake: 2, cannon: 2, hull: 2, synth: 48 };
 const voices = new Map();
 function limitVoice(family, source, gain) {
   if (source.context.startRendering) return;
@@ -154,14 +173,17 @@ function noise(d = .2, vol = .3, f = 1200, { type = 'lowpass', to, at = 0, bus, 
 // Gunfire has its own path: a fast limiter straight to the output, so it stays loud and rough without clipping.
 // Keep the buffers across scene changes. Never block input waiting for a whole kit.
 const shotCount = 7;
-let kit = null; const takes = {}, WANT = [['shot', shotCount], ['ping', 8], ['thud', 3], ['tail', 1], ['hull', 1], ['cannon', 2], ['blast', 4], ['quake', 2]];
+let kit = null; const takes = {}, WANT = [['shot', shotCount], ['ping', 8], ['thud', 3], ['armor', 6], ['tail', 1], ['hull', 1], ['cannon', 2], ['blast', 4], ['quake', 2]];
 for (const [name] of WANT) takes[name] = [];
 function storeTake({ name, channels, rate }) {
   const b = new AudioBuffer({ numberOfChannels: channels.length, length: channels[0].length, sampleRate: rate });
   channels.forEach((data, i) => b.copyToChannel(data, i));
   takes[name].push(b);
-  if (name === 'shot' && takes.shot.length === shotCount && takes.thud.length) {
-    renderBurst(rate).then(buffer => { burstBuffer = buffer; })
+  // Worker and fallback deliver the two layers in different orders.
+  const ready = name === 'shot' && takes.shot.length === shotCount && takes.thud.length
+    || name === 'thud' && takes.thud.length === 1 && takes.shot.length === shotCount;
+  if (ready) {
+    renderBurst(takes.shot[0].sampleRate).then(buffer => { burstBuffer = buffer; })
       .catch(err => console.warn('Using individual rounds', err));
   }
 }
@@ -232,13 +254,24 @@ function clip(name, vol = 1, { rate = 1, vary = .06, pan = 0, at = 0, cut = 0, w
 export const shotInterval = .058;
 let burstBuffer;
 const leadRounds = 8, loopRounds = 32;
+// Leave the first two rounds at full weight. Ease the sustained fire back
+// so hits and the score cut through, including during a main-thread stall.
+const sustain = .39, settleTime = .13, fireBed = .96;
+const burstLevel = elapsed => sustain + (1 - sustain) *
+  Math.exp(-Math.max(0, elapsed - 2 * shotInterval) / settleTime);
+function roundLayers(heavy, at, play) {
+  const shot = play('shot', heavy ? 1.21 : 1.14, heavy ? 1 : 1.045, .028, at);
+  const bass = heavy && play('thud', .73, 1.16, .035, at + .009);
+  return [shot, bass];
+}
 async function renderBurst(rate) {
   const ctx = new OfflineAudioContext(2, Math.round((leadRounds + loopRounds) * shotInterval * rate), rate);
   const stems = ctx.createChannelMerger(2);
   stems.connect(ctx.destination);
   // Repeat the first eight rounds at the end so the overlapping tails match
   // exactly when the loop returns to round nine.
-  function layer(samples, channel, at, vol, speed, vary) {
+  function layer(name, vol, speed, vary, at) {
+    const samples = takes[name], channel = name === 'shot' ? 0 : 1;
     const take = samples[Math.floor(Math.random() * samples.length)];
     const pitch = speed * (1 + (Math.random() * 2 - 1) * vary);
     const g = ctx.createGain();
@@ -253,9 +286,7 @@ async function renderBurst(rate) {
     }
   }
   for (let i = 0; i < loopRounds; i++) {
-    const heavy = i % 2 === 0, at = i * shotInterval;
-    layer(takes.shot, 0, at, heavy ? 1.24 : 1.15, heavy ? .99 : 1.05, .037);
-    if (heavy) layer(takes.thud, 1, at + .009, .76, 1.18, .04);
+    roundLayers(i % 2 === 0, i * shotInterval, layer);
   }
   return ctx.startRendering();
 }
@@ -275,10 +306,11 @@ export function startBurst() {
 
 function beginFire() {
   if (!ac || !loadGuns()) return () => {};
+  if (levels.effects) fireDuck.gain.setTargetAtTime(fireBed, ac.currentTime, .03);
   return burstBuffer ? playBurst(ac.currentTime) : individualRounds(shotInterval);
 }
 
-function playBurst(start) {
+function playBurst(start, onset = start) {
   const src = ac.createBufferSource(), amp = ac.createGain(), split = ac.createChannelSplitter(2);
   src.buffer = burstBuffer;
   src.loop = true;
@@ -286,11 +318,13 @@ function playBurst(start) {
   src.connect(amp); amp.connect(split);
   split.connect(kit.inp, 0); split.connect(kit.low, 1);
   const duck = fireDuck.gain;
-  if (levels.effects) duck.setTargetAtTime(.82, ac.currentTime, .03);
+  amp.gain.value = burstLevel(start - onset);
+  amp.gain.setTargetAtTime(sustain, Math.max(start, onset + 2 * shotInterval), settleTime);
   src.start(start);
   return () => {
     const now = src.context.currentTime;
     duck.setTargetAtTime(1, now, .18);
+    amp.gain.cancelScheduledValues(now);
     amp.gain.setTargetAtTime(0, now, .004);
     src.stop(now + .025);
   };
@@ -299,25 +333,20 @@ function playBurst(start) {
 // Direct chapter jumps can beat the worker. Keep firing during warm-up.
 function individualRounds(period) {
   const ctx = ac;
-  let next = ctx.currentTime, queue = [], stopLoop;
+  const onset = ctx.currentTime;
+  let next = onset, queue = [], stopLoop;
   function pump() {
     if (!audioOn()) return;
     const now = ac.currentTime;
     queue = queue.filter(q => q.at > now);
-    if (levels.effects && next > now) {
-      const gain = duckBus.gain;
-      gain.cancelScheduledValues(now);
-      gain.setTargetAtTime(.82, now, .03);
-      gain.setTargetAtTime(1, now + .14, .18);
-    }
     if (burstBuffer) {
       clearInterval(timer);
-      stopLoop = playBurst(Math.max(next, now));
+      stopLoop = playBurst(Math.max(next, now), onset);
       return;
     }
     next = Math.max(next, now);
     while (next < now + .18) {
-      queue.push({ at: next, sounds: sfx.gat(next - now) });
+      queue.push({ at: next, sounds: sfx.gat(next - now, burstLevel(next - onset)) });
       next += period;
     }
   }
@@ -335,62 +364,142 @@ function individualRounds(period) {
 
 // Use the audio clock for motor acceleration, modulation and shutdown.
 // Avoid queuing the same parameter changes on every display refresh.
-function motor(diesel) {
-  if (!ac || (!diesel && !loadGuns())) return null;
+export function gunMotor() {
+  if (!ac || !loadGuns()) return null;
   const ctx = ac, amp = ctx.createGain(), filter = ctx.createBiquadFilter(), out = ctx.createGain();
-  const voices = diesel ? [['sawtooth', 1, .46], ['triangle', .5, .32], ['square', 2.02, .15]]
-    : [['sawtooth', 1, .44], ['triangle', 1.012, .35], ['sawtooth', 3, .13], ['sine', 5.98, .12]];
+  const voices = [['sawtooth', 1, .39], ['triangle', 1.014, .34], ['sawtooth', 3, .106], ['sine', 5.98, .103]];
   const tones = voices.map(([type, ratio, level]) => {
     const o = ctx.createOscillator(), v = ctx.createGain();
-    o.type = type; o.frequency.value = (diesel ? 48 : 35) * ratio;
+    o.type = type; o.frequency.value = 35 * ratio;
     v.gain.value = level; o.connect(v); v.connect(amp); o.start();
     return { o, ratio };
   });
   const grit = ctx.createBufferSource(), hiss = ctx.createGain();
-  grit.buffer = noiseBuf; grit.loop = true; hiss.gain.value = diesel ? .31 : .13;
+  grit.buffer = noiseBuf; grit.loop = true; hiss.gain.value = .13;
   grit.connect(hiss); hiss.connect(amp); grit.start();
   const pulse = ctx.createOscillator(), depth = ctx.createGain();
-  pulse.type = 'triangle'; pulse.frequency.value = diesel ? 8 : 6;
-  depth.gain.value = diesel ? .39 : .37; amp.gain.value = .63;
+  pulse.type = 'triangle'; pulse.frequency.value = 6;
+  depth.gain.value = .32; amp.gain.value = .63;
   pulse.connect(depth); depth.connect(amp.gain); pulse.start();
-  filter.type = diesel ? 'lowpass' : 'bandpass'; filter.Q.value = .78;
-  filter.frequency.value = diesel ? 215 : 390;
-  if (diesel) amp.connect(filter);
-  else {
-    const sh = ctx.createWaveShaper();
-    sh.curve = Guns.crush; amp.connect(sh); sh.connect(filter);
-  }
-  filter.connect(out); out.gain.value = 0; out.connect(diesel ? sfxBus : kit.inp);
+  filter.type = 'bandpass'; filter.Q.value = .78;
+  filter.frequency.value = 390;
+  const sh = ctx.createWaveShaper();
+  sh.curve = Guns.crush; amp.connect(sh); sh.connect(filter);
+  filter.connect(out); out.gain.value = 0; out.connect(kit.inp);
   let off = false, prev = -1, firing;
   return {
     set(v, hot = false) {
       if (off || (Math.abs(prev - v) < .006 && hot === firing)) return;
-      const t = ctx.currentTime, glide = diesel ? .115 : v > prev ? .055 : .105;
+      const t = ctx.currentTime, glide = v > prev ? .055 : .105;
       prev = v; firing = hot;
-      const f = diesel ? 48 + v * 46 : 35 + v * 132;
+      const f = 35 + v * 132;
       for (const { o, ratio } of tones) o.frequency.setTargetAtTime(f * ratio, t, glide);
-      pulse.frequency.setTargetAtTime(diesel ? 8 + 15 * v : 6 + 29 * v, t, glide);
-      filter.frequency.setTargetAtTime(diesel ? 245 + v * 680 : 380 + v * 1240, t, glide);
-      out.gain.setTargetAtTime(diesel ? .19 + v * .14 : Math.max(0, v - .13) * (hot ? .15 : .095), t, glide);
+      pulse.frequency.setTargetAtTime(6 + 28.5 * v, t, glide);
+      filter.frequency.setTargetAtTime(340 + v * (hot ? 990 : 1180), t, glide);
+      out.gain.setTargetAtTime(Math.max(0, v - .13) * (hot ? .15 : .095), t, glide);
     },
     stop() {
       if (off) return;
       off = true;
       const t = ctx.currentTime;
-      out.gain.setTargetAtTime(0, t, diesel ? .075 : .035);
+      out.gain.setTargetAtTime(0, t, .035);
       for (const { o } of tones) o.stop(t + .55);
       pulse.stop(t + .55); grit.stop(t + .55);
     }
   };
 }
-export const gunMotor = () => motor(false);
-export const tankMotor = () => motor(true);
+export const tankMotor = () => valleyMotor(ac,sfxBus);
+
+// XC90 firing pulses, wind and tyre noise share the effects volume.
+export function highwaySound() {
+  if (!ac) return { set() {}, stop() {} };
+  const ctx = ac, out = ctx.createGain(), engine = ctx.createOscillator();
+  const rumble = ctx.createGain(), road = ctx.createBufferSource();
+  engine.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(7),
+    new Float32Array([0, 1, .43, .19, .24, .065, .04])));
+  engine.frequency.value = 80;
+  rumble.gain.value = 0;
+  engine.connect(rumble).connect(out);
+  road.buffer = noiseBuf;
+  road.loop = true;
+  function band(q, destination=out) {
+    const filter = ctx.createBiquadFilter(), level = ctx.createGain();
+    filter.type = 'bandpass';
+    filter.Q.value = q;
+    level.gain.value = 0;
+    road.connect(filter).connect(level).connect(destination);
+    return { hz: filter.frequency, volume: level.gain };
+  }
+  const wind = band(.62), tyres = band(2.6);
+  // Reuse the road noise source. The bridge vibrates as each wheelset
+  // rolls over the centre joint, then the train falls away behind us.
+  let railPan, steel, span;
+  function railway(t, rail, pace, inside) {
+    if(!rail)return;
+    const {dz,x,listener}=rail;
+    if(Math.abs(dz)>120){
+      if(span){
+        steel.volume.setTargetAtTime(0,t,.09);
+        span.volume.setTargetAtTime(0,t,.09);
+        span=steel=null;
+      }
+      return;
+    }
+    if(!span){
+      railPan=ctx.createStereoPanner();
+      railPan.connect(out);
+      span=band(1.8,railPan);
+      steel=band(4,railPan);
+    }
+    const range=Math.hypot(dz,Math.max(0,Math.abs(x-listener)-48),14);
+    const level=Math.max(0,1-range/120)**2*(inside?.62:1);
+    const doppler=1+.18*pace*dz/range;
+    const carriage=Math.abs(x-Math.round(x/18.5)*18.5);
+    const axle=Math.abs(Math.abs(carriage-6.26)-.92);
+    const clack=Math.abs(x)<46?Math.exp(-axle*3.1):0;
+    railPan.pan.setTargetAtTime(Math.tanh((listener-x*.65)/range)*.78,t,.065);
+    span.hz.setTargetAtTime(154*doppler,t,.085);
+    span.volume.setTargetAtTime(level*(.59+.83*clack),t,.028);
+    steel.hz.setTargetAtTime((inside?770:1390)*doppler,t,.06);
+    steel.volume.setTargetAtTime(level*(.084+.32*clack),t,.019);
+  }
+  out.connect(sfxBus);
+  engine.start();
+  road.start();
+  let lastTime = -1, highGear = false, stopped = false;
+  return {
+    set(speedRatio, lateral, boost, brake, inside, skid, rail) {
+      const t = ctx.currentTime;
+      if (stopped || t - lastTime < .025) return;
+      lastTime = t;
+      const pace = Math.min(1, Math.max(0, speedRatio));
+      railway(t,rail,pace,inside);
+      const slip = Math.min(1, Math.abs(lateral) / 15 + skid);
+      if (pace > .86) highGear = true;
+      if (pace < .78) highGear = false;
+      engine.frequency.setTargetAtTime(29 + pace * (highGear ? 104 : 127) + (boost ? 23 : 0), t, .08);
+      rumble.gain.setTargetAtTime(boost ? .084 : brake ? .022 : .043, t, .06);
+      wind.hz.setTargetAtTime((inside ? 290 : 490) + pace * 530, t, .11);
+      wind.volume.setTargetAtTime(pace * pace * (inside ? .056 : .12), t, .12);
+      tyres.hz.setTargetAtTime(1100 + pace * 900 - slip * 750, t, .045);
+      tyres.volume.setTargetAtTime((.04 * pace + .15 * slip) * (inside ? .48 : 1), t, .04);
+    },
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      const t = ctx.currentTime;
+      out.gain.setTargetAtTime(0, t, .024);
+      engine.stop(t + .18);
+      road.stop(t + .18);
+    }
+  };
+}
 
 export function blip(pitch) {
-  const f = pitch * (.97 + Math.random() * .11);
-  tone(f, .079, 'triangle', .15, { to: f * .84, atk: .006 });
-  tone(f * 2, .055, 'sine', .068, { to: f * 2.23, atk: .005 });
-  tone(f * 3, .049, 'sine', .034, { to: f * 2.61, at: .012 });
+  const f = pitch * (.966 + Math.random() * .094);
+  tone(f, .081, 'triangle', .154, { to: f * .88, atk: .006 });
+  tone(f * 2, .053, 'sine', .068, { to: f * 2.18, atk: .005 });
+  tone(f * 3, .042, 'sine', .026, { to: f * 2.61, at: .009 });
 }
 // Impacts are fired by the actual rebounds. The abrasive bed follows
 // ground speed, so slow frames cannot let it outrun the aircraft.
@@ -398,7 +507,7 @@ export function bellySkid() {
   if (!ac) return { set() {}, stop() {} };
   const ctx = ac, out = ctx.createGain(), grind = ctx.createBiquadFilter();
   const src = ctx.createBufferSource(), snag = ctx.createOscillator(), mod = ctx.createGain();
-  src.buffer = noiseBuf; src.loop = true; grind.type = 'lowpass'; grind.Q.value = 1.9;
+  src.buffer = noiseBuf; src.loop = true; grind.type = 'lowpass'; grind.Q.value = 1.5;
   grind.frequency.value = 1800; out.gain.value = 0;
   src.connect(grind); grind.connect(out); out.connect(sfxBus);
   snag.type = 'triangle'; snag.frequency.value = 32; mod.gain.value = 0;
@@ -408,10 +517,11 @@ export function bellySkid() {
     set(speed, pressure) {
       if (off) return;
       const t = ctx.currentTime, level = speed * pressure;
-      grind.frequency.setTargetAtTime(260 + speed * 1630, t, .07);
-      snag.frequency.setTargetAtTime(6 + speed * 31, t, .06);
-      out.gain.setTargetAtTime(.58 * level, t, .035);
-      mod.gain.setTargetAtTime(.38 * level, t, .042);
+      grind.frequency.setTargetAtTime(290 + speed * 1560, t, .07);
+      src.playbackRate.setTargetAtTime(.69 + speed * .52, t, .09);
+      snag.frequency.setTargetAtTime(6 + speed * 34, t, .06);
+      out.gain.setTargetAtTime(.54 * level, t, .035);
+      mod.gain.setTargetAtTime(.29 * level, t, .035);
     },
     stop() {
       if (off) return;
@@ -422,45 +532,47 @@ export function bellySkid() {
   };
 }
 export const sfx = {
+  ...valleyCues({clip, noise, tone}),
   turbineFail: () => {
     // A wobbling pair of rotors winds down into the last rush of air.
-    tone(1120, 2.2, 'sine', .11, { to: 355, atk: .44, pan: -.36 });
-    tone(1134, 2.1, 'sine', .07, { to: 328, atk: .52, pan: -.29 });
-    noise(2.45, .63, 630, { type: 'bandpass', to: 2240, atk: 1.82, pan: .21 });
-    noise(.86, .62, 420, { type: 'lowpass', at: 1.79, atk: .38, to: 1300 });
+    tone(1120, 2.2, 'sine', .102, { to: 322, atk: .45, pan: -.38 });
+    tone(1134, 2.1, 'sine', .066, { to: 362, atk: .58, pan: .26 });
+    noise(2.42, .52, 620, { type: 'bandpass', to: 1890, atk: 1.82, pan: .21 });
+    noise(.86, .58, 520, { type: 'lowpass', at: 1.79, atk: .38, to: 1180 });
     tone(173, 2.28, 'triangle', .25, { to: 79, atk: 1.68 });
   },
   bellyHit: (force = 1, pan = 0) => {
     const rate = 1.32 - force * .54;
-    clip('hull', force * .81, { rate, wet: .24, pan });
-    clip('thud', force * .79, { rate, low: true });
-    noise(.7, force * 1.08, 3600, { to: 330, at: .018, pan });
+    clip('hull', force * .74, { rate, wet: .24, pan });
+    clip('thud', force * .675, { rate, low: true });
+    noise(.7, force * .938, 3600, { to: 330, at: .018, pan });
     // Crumpling sheet, buckling spars and fragments skipping away.
-    for (const [i, f] of [276, 421, 736, 1175].entries()) {
-      const side = i % 2 ? -.42 : .36;
-      tone(f * rate, .64 + .084 * i, 'triangle', .18 * force, { at: .024 * i, to: f * .52, pan: side });
-      noise(.38, .63 * force, f * 3, { type: 'bandpass', q: 2.8, at: .08 * i, to: f, pan: -side });
+    for (const [i, f] of [268, 447, 751, 1123].entries()) {
+      const side = pan * .5 + (i % 2 ? -.42 : .36);
+      if (i > 1 && force < .5) break;
+      tone(f * rate, .53 + .072 * i, 'triangle', .18 * force, { at: .024 * i, to: f * .52, pan: side });
+      noise(.38, .63 * force, f * 3, { type: 'bandpass', q: 2.8, at: .073 * i, to: f, pan: pan - side });
     }
     if (force < .8) return;
-    for (const at of [1.61, 1.78, 2.06, 2.13, 2.35, 2.64, 2.91]) {
+    for (const at of [1.52, 1.719, 1.982, 2.38, 2.832]) {
       noise(.19, (3.3 - at) * .21, 2250, { to: 740, at, pan: Math.sin(at * 24) * .46 });
     }
-    clip('quake', .48, { rate: .93, low: true, at: .08 });
-    tone(672, 1.45, 'sawtooth', .074, { to: 218, atk: .17, at: .14, pan: -.53 });
-    for (let i = 0; i < 9; i++) {
-      const at = .16 + .023 * i * i, side = (i % 2 ? 1 : -1) * (.21 + i * .071);
+    clip('quake', .412, { rate: .96, low: true, at: .08 });
+    tone(672, 1.45, 'sawtooth', .063, { to: 192, atk: .17, at: .14, pan: -.53 });
+    for (let i = 0; i < 7; i++) {
+      const at = .113 + .038 * i * i, side = (i % 2 ? 1 : -1) * (.21 + i * .071);
       noise(.09, .47 - .035 * i, 2900, { at, pan: side });
-      tone(1780 + Math.random() * 920, .23, 'sine', .08 - .006 * i, { at, pan: side });
+      tone(1970 + Math.random() * 1250, .143, 'sine', .064 - .006 * i, { at, pan: side });
     }
   },
   // Soft sole first, followed by a short ring from the metal tread.
   footfall: (side = 0) => {
     // A heel on a hollow tread, then the toe and a short sole scrape.
     const f = 142 + Math.random() * 21;
-    tone(f, .127, 'sine', .128, { to: 81, pan: side });
-    noise(.057, .277, 2010, { to: 390, pan: side, atk: .002 });
-    noise(.111, .173, 2820, { type: 'bandpass', q: 1.4, to: 860, at: .028, pan: side });
-    tone(f * 3.65, .162, 'triangle', .071, { at: .034, pan: side });
+    tone(f, .144, 'triangle', .182, { to: 81, pan: side });
+    noise(.063, .34, 1930, { to: 390, pan: side, atk: .002 });
+    noise(.123, .227, 2540, { type: 'bandpass', q: 1.4, to: 860, at: .028, pan: side });
+    tone(f * 3.65, .136, 'sine', .084, { at: .034, pan: side });
   },
   tick: () => {
     tone(980, .046, 'triangle', .19, { to: 750, atk: .001 });
@@ -468,38 +580,38 @@ export const sfx = {
   },
   go: () => {
     [392, 587, 784].forEach((f, i) => {
-      const at = i * .078;
-      tone(f, i === 2 ? .31 : .118, 'triangle', .38, { at });
-      tone(f * 2, .115, 'square', .055, { at, pan: (i - 1) * .26 });
+      const at = i * .071;
+      tone(f, i === 2 ? .346 : .128, 'triangle', .38, { at });
+      tone(f * 2, .109, 'triangle', .12, { at, pan: (i - 1) * .26 });
     });
-    tone(175, .235, 'sine', .27, { at: .156, to: 72 });
-    noise(.118, .26, 2750, { type: 'bandpass', at: .15, to: 1030 });
-    tone(1175, .174, 'sine', .14, { at: .181 });
+    tone(175, .235, 'sine', .27, { at: .142, to: 79 });
+    noise(.118, .26, 2750, { type: 'bandpass', at: .14, to: 920 });
+    tone(1175, .174, 'sine', .14, { at: .172 });
   },
-  whoosh: () => {
-    noise(.34, .35, 420, { type: 'bandpass', to: 3600, atk: .085, pan: -.28 });
-    noise(.25, .21, 2650, { type: 'bandpass', to: 350, atk: .04, at: .09, pan: .32 });
+  whoosh: (pan = 0) => {
+    noise(.35, .391, 555, { type: 'bandpass', to: 3900, atk: .107, pan: pan ? pan * .22 : -.43 });
+    noise(.239, .274, 2800, { type: 'bandpass', to: 350, atk: .04, at: .089, pan: pan || .45 });
   },
   slam: () => {
-    tone(172, .36, 'triangle', .43, { to: 49, atk: .003 });
-    noise(.153, .54, 3300, { to: 265, atk: .001 });
-    tone(82, .54, 'sine', .41, { to: 45, at: .019 });
+    tone(163, .318, 'triangle', .377, { to: 49, atk: .003 });
+    noise(.141, .5, 2870, { to: 265, atk: .001 });
+    tone(93, .468, 'sine', .347, { to: 45, at: .019 });
     // A short metallic ring trails the impact on both sides.
     for (const pan of [-.36, .36]) {
-      tone(pan < 0 ? 381 : 387, .39, 'triangle', .109, { at: .018, pan });
-      noise(.44, .31, 1100, { type: 'bandpass', to: 310, at: pan < 0 ? .055 : .089, pan });
+      tone(pan < 0 ? 351 : 358, .285, 'triangle', .109, { at: .018, pan });
+      noise(.44, .31, 1100, { type: 'bandpass', to: 310, at: pan < 0 ? .045 : .073, pan });
     }
   },
   table: () => {
     const f = 127 + Math.random() * 11;
-    tone(f, .315, 'sine', .61, { to: 68 });
-    tone(f * 1.83, .209, 'triangle', .411, { to: 197, atk: .002 });
-    noise(.104, .78, 1740, { to: 260, atk: .002 });
+    tone(f, .282, 'sine', .517, { to: 68 });
+    tone(f * 1.83, .175, 'triangle', .372, { to: 197, atk: .002 });
+    noise(.106, .694, 2030, { to: 260, atk: .002 });
     noise(.027, .44, 3600, { atk: .001 });
-    [.041, .12, .165, .191].forEach((at, i) => {
+    [.034, .103, .148, .174].forEach((at, i) => {
       const pan = i % 2 ? .27 : -.2;
       noise(.037, .339 / (i + 1), 2770, { at, pan, atk: .001 });
-      tone(834 + Math.random() * 311, .09, 'triangle', .121 / (i + 1), { at, pan });
+      tone(722 + Math.random() * 481, .107, 'triangle', .121 / (i + 1), { at, pan });
     });
   },
   good: (delay = 0) => {
@@ -509,30 +621,30 @@ export const sfx = {
   },
   bad: () => {
     // Two short, falling buzzer pulses leave the next input clear.
-    [262, 174].forEach((f, i) => {
-      const at = i * .106;
-      tone(f, .153, 'triangle', .31, { at, to: f * .74 });
-      tone(f * 1.052, .121, 'square', .074, { at, to: f * .79 });
+    [294, 196].forEach((f, i) => {
+      const at = i * .093;
+      tone(f, .135, 'triangle', .245, { at, to: f * .74 });
+      tone(f * 1.035, .107, 'square', .052, { at, to: f * .79 });
     });
   },
   stepper: () => {
-    const f = 202 + Math.random() * 38;
-    tone(f, .218, 'sawtooth', .025, { to: f * 1.74, atk: .059, pan: -.24 });
-    tone(f * 1.74, .266, 'triangle', .031, { to: f * .95, at: .183, atk: .044, pan: .26 });
-    noise(.436, .047, 1300, { type: 'bandpass', q: 1.65, to: 2690, atk: .086 });
+    const f = 243 + Math.random() * 51;
+    tone(f, .216, 'sawtooth', .03, { to: f * 1.74, atk: .059, pan: -.24 });
+    tone(f * 1.74, .247, 'triangle', .043, { to: f * .95, at: .183, atk: .044, pan: .26 });
+    noise(.4, .061, 1440, { type: 'bandpass', q: 1.65, to: 2690, atk: .086 });
     // The carriage clicks closer together as it picks up speed.
     [0, .071, .12, .154, .181, .39, .422].forEach((at, i) => {
-      noise(.032, i === 6 ? .079 : .055, 2400, { at, to: 740, pan: i * .09 - .27, atk: .001 });
+      noise(.032, i === 6 ? .101 : .083, 2400, { at, to: 740, pan: i * .09 - .27, atk: .001 });
     });
   },
   quack: () => {
-    const f = 425 + Math.random() * 42;
-    [0, .164].forEach((at, i) => {
-      const reed = f * (i ? .83 : 1), d = i ? .147 : .122;
-      tone(reed, d, 'sawtooth', .152, { at, to: reed * .65, atk: .024 });
+    const f = 398 + Math.random() * 45;
+    [0, .152].forEach((at, i) => {
+      const reed = f * (i ? .83 : 1), d = i ? .169 : .131;
+      tone(reed, d, 'sawtooth', .133, { at, to: reed * .61, atk: .027 });
       tone(reed * 2.03, d, 'triangle', .159, { at, to: reed * 1.13, atk: .018 });
-      noise(d, .433, 1540, { type: 'bandpass', q: 2.7, to: 721, at, atk: .012 });
-      tone(reed * 2.86, d * .82, 'sine', .063, { at, to: reed * 1.84, atk: .016 });
+      noise(d, .472, 1610, { type: 'bandpass', q: 2.7, to: 721, at, atk: .012 });
+      tone(reed * 2.86, d * .82, 'sine', .072, { at, to: reed * 1.71, atk: .016 });
     });
   },
   coin: () => {
@@ -541,223 +653,223 @@ export const sfx = {
     tone(3195, .15, 'sine', .09, { at: .061 });
   },
   cash: () => {
-    noise(.074, .35, 1940, { to: 528, atk: .001 });
+    noise(.08, .405, 2480, { to: 528, atk: .001 });
     tone(219, .101, 'triangle', .151, { to: 109 });
     [659, 988, 1319, 1976].forEach((f, i) => {
-      const at = .023 + i * .041;
-      tone(f, i === 3 ? .372 : .102, 'triangle', .221, { at, pan: .14 * (i - 1.5) });
+      const at = .019 + i * .038;
+      tone(f, i === 3 ? .412 : .114, 'triangle', .246, { at, pan: .14 * (i - 1.5) });
     });
-    noise(.042, .26, 2570, { at: .128, to: 755, atk: .001 });
-    tone(1324, .362, 'sine', .138, { at: .152, pan: -.19 });
+    noise(.042, .26, 2570, { at: .121, to: 688, atk: .001 });
+    tone(1323, .376, 'sine', .154, { at: .14, pan: -.19 });
   },
   hit: () => {
-    const f = 195 + Math.random() * 80;
-    noise(.069, .23, 1470, { to: 310, atk: .001 });
-    tone(f, .076, 'sine', .061, { to: 96, atk: .002 });
+    const f = 175 + Math.random() * 99;
+    noise(.08, .187, 1880, { to: 310, atk: .001 });
+    tone(f, .084, 'triangle', .068, { to: 96, atk: .002 });
   },
   fire: () => {
-    noise(.331, .315, 1170, { to: 2950, atk: .027 });
-    tone(241, .212, 'triangle', .108, { to: 64 });
-    noise(.13, .152, 3570, { type: 'bandpass', at: .068, to: 1090 });
-    noise(.048, .101, 2840, { at: .113, atk: .001, to: 770 });
+    noise(.318, .254, 1270, { to: 2950, atk: .027 });
+    tone(217, .184, 'triangle', .091, { to: 64 });
+    noise(.168, .146, 3740, { type: 'bandpass', at: .068, to: 1090 });
+    noise(.048, .101, 2840, { at: .121 + Math.random() * .066, atk: .001, to: 770 });
   },
   ice: () => {
-    noise(.087, .258, 3820, { type: 'bandpass', to: 654, atk: .001 });
-    noise(.35, .185, 1740, { type: 'bandpass', to: 4560, atk: .062 });
+    noise(.092, .295, 3730, { type: 'bandpass', to: 654, atk: .001 });
+    noise(.356, .221, 1770, { type: 'bandpass', to: 4560, atk: .062 });
     [1167, 1783, 2113, 3094, 2637].forEach((f, i) => {
       const at = [0, .012, .033, .079, .133][i], pan = i % 2 ? .39 : -.39;
-      tone(f, .29, 'sine', .124, { at, to: f * .98, pan, atk: .001 });
+      tone(f, .325, 'sine', .148, { at, to: f * .947, pan, atk: .002 });
     });
   },
   zap: () => {
-    const f = 1170 + Math.random() * 160;
-    tone(f, .122, 'triangle', .13, { to: 170, atk: .002 });
-    noise(.041, .135, 3400, { type: 'bandpass', to: 820, q: 2, atk: .001 });
+    const f = 1230 + Math.random() * 209;
+    tone(f, .108, 'triangle', .123, { to: 170, atk: .002 });
+    noise(.051, .169, 3830, { type: 'bandpass', to: 820, q: 2, atk: .001 });
   },
   dash: () => {
-    noise(.16, .27, 2600, { type: 'bandpass', to: 500, atk: .011, pan: -.21 });
-    noise(.135, .23, 820, { type: 'bandpass', to: 280, at: .038, pan: .27 });
+    noise(.176, .324, 3100, { type: 'bandpass', to: 500, atk: .019, pan: -.34 });
+    noise(.142, .28, 1200, { type: 'bandpass', to: 280, at: .031, pan: .38 });
   },
   boom: () => {
-    noise(.084, .51, 3920, { to: 480, atk: .001 });
-    tone(134, .344, 'triangle', .327, { to: 47, atk: .003 });
-    tone(83, .83, 'sine', .47, { to: 37, atk: .026 });
-    noise(.9, .729, 1240, { to: 117, atk: .013 });
-    noise(.847, .41, 698, { to: 167, at: .094, pan: -.43 });
-    noise(.812, .42, 961, { to: 108, at: .169, pan: .43 });
-    noise(.338, .233, 923, { to: 181, at: .306, pan: -.27 });
+    noise(.078, .448, 3660, { to: 480, atk: .001 });
+    tone(143, .314, 'triangle', .29, { to: 47, atk: .003 });
+    tone(87, .694, 'sine', .392, { to: 37, atk: .026 });
+    noise(.824, .63, 1310, { to: 117, atk: .013 });
+    noise(.673, .358, 820, { to: 167, at: .094, pan: -.43 });
+    noise(.661, .369, 1030, { to: 108, at: .169, pan: .43 });
+    noise(.326, .22, 968, { to: 181, at: .306, pan: -.27 });
   },
   death: () => {
     [294, 262, 220, 147].forEach((f, i) => {
-      const at = [0, .211, .42, .775][i], d = i === 3 ? .762 : .447;
-      tone(f, d, 'triangle', .298, { at, to: f * (i === 3 ? .63 : .969) });
-      tone(f / 2, d, 'sine', .184, { at, to: f * (i === 3 ? .315 : .484) });
-      tone(f * 2, .233, 'square', .048, { at, atk: .008, pan: i % 2 ? .24 : -.24 });
+      const at = [0, .193, .399, .726][i], d = i === 3 ? .813 : .39;
+      tone(f, d, 'triangle', .269, { at, to: f * (i === 3 ? .63 : .969) });
+      tone(f / 2, d, 'sine', .169, { at, to: f * (i === 3 ? .315 : .484) });
+      tone(f * 2, .233, 'square', .04, { at, atk: .008, pan: i % 2 ? .24 : -.24 });
     });
-    noise(.652, .25, 1920, { at: .774, to: 170 });
+    noise(.652, .25, 1920, { at: .725, to: 148 });
   },
   drop: () => {
     // An early glint, then a second bell blooms as the light rises.
     [659, 988, 1319, 1976].forEach((f, i) => {
-      const at = [0, .057, .123, .251][i];
-      tone(f, .83, 'sine', .24, { at, pan: i % 2 ? .29 : -.29 });
-      tone(f * 2.02, .408, 'sine', .122, { at });
+      const at = [0, .046, .111, .21][i];
+      tone(f, .872, 'sine', .266, { at, pan: i % 2 ? .29 : -.29 });
+      tone(f * 2.02, .369, 'sine', .109, { at });
     });
-    noise(.832, .142, 1690, { type: 'bandpass', to: 4630, atk: .166 });
-    tone(329, .758, 'triangle', .152, { at: .122, atk: .061 });
+    noise(.832, .16, 1850, { type: 'bandpass', to: 4630, atk: .166 });
+    tone(329, .794, 'triangle', .173, { at: .122, atk: .061 });
   },
   node: () => {
-    [392, 523, 659, 988].forEach((f, i) => tone(f, .61, 'sine', .23, { at: i * .05, pan: (i - 1.5) * .15 }));
-    tone(147, .33, 'triangle', .32, { to: 98 });
-    noise(.2, .13, 1500, { type: 'bandpass', to: 4400, atk: .035 });
+    [392, 523, 659, 988].forEach((f, i) => tone(f, .485, 'sine', .256, { at: i * .041, pan: (i - 1.5) * .21 }));
+    tone(147, .326, 'triangle', .276, { to: 98 });
+    noise(.19, .171, 1790, { type: 'bandpass', to: 4400, atk: .035 });
   },
   magic: () => {
     [523, 659, 784, 988, 880, 1047, 1319, 1568, 1976, 1760, 2093, 2637].forEach((f, i) => {
-      tone(f, .31, 'sine', .13, { at: i * .045, pan: .42 * Math.sin(i * 1.22) });
+      tone(f, .343, 'sine', .154, { at: i * .038 + (i > 7 ? .061 : 0), pan: .42 * Math.sin(i * 1.22) });
     });
-    noise(.8, .14, 1050, { type: 'bandpass', to: 5200, atk: .27 });
+    noise(.83, .156, 1420, { type: 'bandpass', to: 5200, atk: .27 });
   },
   inflate: () => {
     // Each stretch catches for a moment before the next rise.
     [115, 171, 259].forEach((f, i) => {
-      const at = i * .29;
-      tone(f, .427, 'triangle', .263, { at, to: f * 2.13, atk: .062 });
-      noise(.366, .191, 713 + i * 263, { at, type: 'bandpass', to: 2110, atk: .094 });
+      const at = i * .286;
+      tone(f, .431, 'triangle', .25, { at, to: f * 2.13, atk: .062 });
+      noise(.418, .267, 784 + i * 263, { at, type: 'bandpass', to: 2110, atk: .094 });
     });
-    tone(644, .161, 'sine', .263, { at: .9, to: 1267 });
-    tone(1079, .09, 'sine', .137, { at: .966, to: 860 });
+    tone(706, .17, 'sine', .228, { at: .9, to: 1267 });
+    tone(1125, .112, 'sine', .154, { at: .966, to: 860 });
   },
   steam: () => {
-    noise(.971, .49, 4360, { type: 'bandpass', q: .59, to: 1330, atk: .048, pan: -.24 });
-    noise(.867, .284, 2160, { type: 'bandpass', to: 3650, at: .041, atk: .14, pan: .23 });
-    noise(.61, .317, 760, { type: 'bandpass', q: 6, to: 1730, atk: .118 });
-    tone(965, .784, 'sine', .064, { to: 1630, atk: .16 });
+    noise(.972, .633, 4080, { type: 'bandpass', q: .59, to: 1330, atk: .048, pan: -.24 });
+    noise(.921, .362, 2290, { type: 'bandpass', to: 3650, at: .041, atk: .14, pan: .23 });
+    noise(.684, .402, 835, { type: 'bandpass', q: 6, to: 1730, atk: .118 });
+    tone(965, .73, 'sine', .08, { to: 1630, atk: .16 });
   },
   breathIn: () => {
-    noise(.3, .2, 760, { type: 'bandpass', to: 2500, atk: .125 });
-    noise(.22, .14, 1700, { type: 'bandpass', q: 2, to: 3200, atk: .094, at: .063 });
+    noise(.31, .246, 695, { type: 'bandpass', to: 2500, atk: .156 });
+    noise(.193, .151, 1580, { type: 'bandpass', q: 2, to: 3200, atk: .094, at: .063 });
   },
   breathOut: (n = 1) => {
     const f = 113 + n * 24;
-    noise(.453, .429, 1360, { type: 'bandpass', to: 571, atk: .042 });
-    tone(f, .438, 'triangle', .102, { to: f * 1.42, atk: .071 });
-    noise(.352, .349, f * 4, { type: 'bandpass', q: 3.4, to: f * 6, atk: .106, at: .076 });
-    noise(.155, .197, 1340, { type: 'bandpass', to: 560, at: .224, atk: .034 });
+    noise(.451, .49, 1320, { type: 'bandpass', to: 571, atk: .042 });
+    tone(f, .298, 'sine', .058, { to: f * 1.16, atk: .084 });
+    noise(.388, .408, f * 7, { type: 'bandpass', q: 1.6, to: f * 3.2, atk: .123, at: .043 });
+    noise(.176, .227, 1220, { type: 'bandpass', to: 560, at: .224, atk: .034 });
   },
   squeak: (at = 0) => {
-    const f = 812 + Math.random() * 350;
-    tone(f, .078, 'triangle', .103, { to: f * 1.48, at, atk: .009 });
-    tone(f * 1.38, .054, 'triangle', .065, { to: f * .94, at: at + .035 });
-    noise(.074, .078, 1850, { type: 'bandpass', q: 3, at });
+    const f = 747 + Math.random() * 385;
+    tone(f, .092, 'triangle', .104, { to: f * 1.48, at, atk: .009 });
+    tone(f * 1.38, .062, 'triangle', .07, { to: f * .94, at: at + .035 });
+    noise(.087, .104, 1970, { type: 'bandpass', q: 3, at });
   },
   plug: () => {
-    tone(344, .077, 'sine', .438, { to: 997 });
-    noise(.036, .409, 2890, { at: .04, atk: .001, to: 1070 });
-    tone(184, .137, 'triangle', .328, { at: .045, to: 92 });
+    tone(357, .081, 'sine', .378, { to: 997 });
+    noise(.043, .467, 3150, { at: .04, atk: .001, to: 1070 });
+    tone(184, .159, 'triangle', .335, { at: .045, to: 92 });
     tone(690, .057, 'triangle', .141, { at: .053, to: 388 });
   },
   bark: () => {
-    const f = 304 + Math.random() * 43;
-    [0, .182].forEach((at, i) => {
-      const pitch = f * (i ? 1.13 : 1), d = i ? .141 : .159;
+    const f = 278 + Math.random() * 49;
+    [0, .203].forEach((at, i) => {
+      const pitch = f * (i ? 1.18 : 1), d = i ? .153 : .185;
       // Begin with a breathy yip and let the throat resonate underneath.
-      noise(d, .511, 1650, { type: 'bandpass', q: 1.4, to: 532, at, atk: .006 });
-      tone(pitch, d, 'triangle', .269, { to: pitch * .56, at, atk: .014 });
-      tone(pitch * 2.09, d * .81, 'sawtooth', .132, { to: pitch, at, atk: .021 });
-      noise(d * .8, .347, pitch * 2.64, { type: 'bandpass', q: 3, at, to: pitch * 1.62, atk: .019 });
+      noise(d, .582, 1560, { type: 'bandpass', q: 1.4, to: 532, at, atk: .006 });
+      tone(pitch, d, 'triangle', .227, { to: pitch * .53, at, atk: .014 });
+      tone(pitch * 2.09, d * .81, 'sawtooth', .111, { to: pitch, at, atk: .021 });
+      noise(d * .8, .402, pitch * 2.64, { type: 'bandpass', q: 3, at, to: pitch * 1.62, atk: .019 });
     });
   },
   pour: () => {
-    noise(.19, .078, 2010, { type: 'bandpass', q: 2.2, to: 955, atk: .014 });
-    for (const at of [.012, .058, .087]) {
+    noise(.194, .103, 2150, { type: 'bandpass', q: 2.2, to: 955, atk: .014 });
+    for (const at of [.011, .063, .109]) {
       const f = 370 + Math.random() * 510;
-      tone(f, .064, 'sine', .022, { at, to: f * 1.47, pan: Math.random() * .4 - .2 });
+      tone(f, .079, 'sine', .029, { at, to: f * 1.47, pan: Math.random() * .4 - .2 });
     }
   },
   kibble: () => {
-    const f = 1400 + Math.random() * 1050;
-    noise(.025, .105, f * 1.8, { type: 'bandpass', at: .037, atk: .001 });
-    noise(.038, .16, f, { type: 'bandpass', q: 2.7, atk: .001 });
-    tone(f * .53, .053, 'triangle', .042, { at: .017, to: f * .38, atk: .001 });
+    const f = 1390 + Math.random() * 1250;
+    noise(.029, .132, f * 1.7, { type: 'bandpass', at: .037, atk: .001 });
+    noise(.044, .185, f, { type: 'bandpass', q: 2.7, atk: .001 });
+    tone(f * .53, .063, 'triangle', .051, { at: .017, to: f * .38, atk: .001 });
   },
   ring: () => {
     // Alternating bell strikes overlap just enough to keep the phone ringing.
-    for (const turn of [0, .7]) for (let i = 0; i < 6; i++) {
-      const at = turn + i * .06, f = i % 2 ? 789 : 995;
-      tone(f * .5, .25, 'triangle', .06, { at, atk: .008 });
-      tone(f, .21, 'sine', .153, { at, atk: .002 });
-      tone(f * 2.28, .112, 'sine', .073, { at, atk: .002 });
+    for (const turn of [0, .7]) for (let i = 0; i < 5; i++) {
+      const at = turn + i * .068, f = i % 2 ? 789 : 995;
+      tone(f * .5, .216, 'triangle', .076, { at, atk: .008 });
+      tone(f, .235, 'sine', .167, { at, atk: .002 });
+      tone(f * 2.28, .12, 'sine', .061, { at, atk: .002 });
     }
   },
   hang: () => {
-    tone(520, .18, 'sine', .26, { to: 501 });
-    tone(389, .27, 'sine', .26, { at: .2, to: 366 });
-    noise(.044, .22, 2150, { at: .342, to: 630, atk: .001 });
-    tone(185, .09, 'triangle', .16, { at: .345, to: 115 });
+    tone(520, .171, 'sine', .237, { to: 501 });
+    tone(389, .25, 'sine', .248, { at: .17, to: 366 });
+    noise(.044, .22, 2150, { at: .313, to: 555, atk: .001 });
+    tone(185, .09, 'triangle', .16, { at: .317, to: 92 });
   },
   crack: () => {
-    noise(.033, .65, 5600, { to: 1700, atk: .001 });
+    noise(.027, .615, 5890, { to: 1700, atk: .001 });
     tone(1580, .068, 'triangle', .26, { to: 485, atk: .001 });
-    tone(824, .14, 'sine', .13, { at: .022 });
+    tone(854 + Math.random() * 40, .184, 'sine', .13, { at: .022 });
     noise(.051, .33, 3100, { at: .038, to: 850, atk: .001 });
     tone(449, .094, 'triangle', .11, { at: .043, to: 362 });
-    noise(.85, .335, 5600, { type: 'bandpass', q: .59, to: 2740, at: .04, atk: .02 });
+    noise(.94, .314, 5140, { type: 'bandpass', q: .72, to: 2040, at: .04, atk: .02 });
   },
   clink: () => {
     // Two slightly different glasses, one on each side of the table.
     for (const pan of [-.27, .27]) {
-      const k = pan < 0 ? 1 : 1.053, at = pan < 0 ? 0 : .011;
-      tone(1210 * k, .64, 'sine', .193, { at, pan, atk: .001 });
-      tone(2620 * k, .53, 'sine', .158, { at, pan, atk: .001 });
-      tone(4320 * k, .42, 'sine', .071, { at, pan, atk: .001 });
+      const k = pan < 0 ? 1 : 1.032, at = pan < 0 ? 0 : .008;
+      tone(1245 * k, .78, 'sine', .193, { at, pan, atk: .001 });
+      tone(2580 * k, .48, 'sine', .158, { at, pan, atk: .001 });
+      tone(4280 * k, .321, 'sine', .057, { at, pan, atk: .001 });
     }
     noise(.032, .36, 4900, { atk: .001 });
     tone(203, .088, 'sine', .31, { to: 94 });
   },
   gulp: () => {
-    const f = 152 + Math.random() * 44;
-    tone(f * 3, .079, 'sine', .105, { to: f * 5.8, at: .078 });
+    const f = 143 + Math.random() * 41, close = .064 + Math.random() * .023;
+    tone(f * 2.6, .092, 'sine', .083, { to: f * 5.4, at: close + .011 });
     tone(f, .116, 'sine', .43, { to: f * 2.1, atk: .009 });
-    noise(.149, .35, 1080, { type: 'bandpass', q: 2, to: 460, atk: .012 });
-    tone(f * 2.4, .065, 'sine', .18, { at: .066, to: f * .93 });
+    noise(.15, .394, 950, { type: 'bandpass', q: 2, to: 460, atk: .012 });
+    tone(f * 2.4, .065, 'sine', .18, { at: close, to: f * .93 });
   },
   chop: () => {
-    noise(.055, .31, 2860, { to: 520, atk: .002 });
-    tone(210 + Math.random() * 43, .072, 'triangle', .16, { to: 110, at: .008 });
+    noise(.046, .34, 3270, { to: 520, atk: .002 });
+    tone(210 + Math.random() * 68, .089, 'triangle', .16, { to: 110, at: .008 });
     tone(544, .045, 'triangle', .087, { at: .021, to: 403, atk: .001 });
-    noise(.055, .24, 2040, { at: .022, atk: .001 });
+    noise(.058, .203, 1720, { at: .026, atk: .002, to: 540 });
   },
   sizzle: () => {
     // One short grain per call. Sustained frying is a stream of these.
     const pop = Math.random() < .35;
-    noise(.075, .084, 4700, { type: 'highpass', at: .032 + Math.random() * .04, pan: Math.random() - .5 });
-    noise(pop ? .058 : .196, pop ? .158 : .114, 3450 + Math.random() * 2790,
+    noise(.117, .105, 4580, { type: 'bandpass', q: .72, to: 2800, at: .024 + Math.random() * .04, pan: Math.random() - .5 });
+    noise(pop ? .045 : .228, pop ? .176 : .119, 3450 + Math.random() * 2790,
       { type: 'bandpass', q: pop ? 1.3 : .65, atk: pop ? .001 : .011, to: 2380 });
   },
   key: () => {
-    noise(.023, .102, 4680, { at: .043, atk: .001, type: 'bandpass' });
+    noise(.029, .096, 3670, { at: .039 + Math.random() * .015, atk: .001, type: 'bandpass' });
     noise(.024, .15, 3200, { type: 'bandpass', to: 1700, atk: .001 });
-    tone(480 + Math.random() * 160, .039, 'triangle', .079, { to: 412, at: .01, atk: .001 });
+    tone(567 + Math.random() * 155, .052, 'triangle', .079, { to: 412, at: .01, atk: .001 });
   },
   splash: () => {
-    noise(.49, .43, 2040, { to: 408, atk: .012 });
-    noise(.31, .24, 3750, { type: 'bandpass', to: 1100, at: .045, atk: .04 });
+    noise(.57, .415, 2310, { to: 408, atk: .012 });
+    noise(.36, .279, 3910, { type: 'bandpass', to: 1100, at: .045, atk: .04 });
     for (let i = 0; i < 5; i++) {
-      const f = 290 + Math.random() * 580;
-      tone(f, .096, 'sine', .126 - i * .011, { at: .045 + i * .053 + Math.random() * .024, to: f * 1.65, pan: Math.random() - .5 });
+      const f = 302 + 85 * i + Math.random() * 295;
+      tone(f, .115 - i * .009, 'sine', .109 - i * .012, { at: .037 + i * i * .021 + Math.random() * .03, to: f * 1.65, pan: Math.random() - .5 });
     }
   },
   thunk: () => {
     noise(.053, .58, 1160, { to: 430, atk: .001 });
-    tone(169, .117, 'sine', .407, { to: 75 });
-    tone(369, .078, 'triangle', .165, { to: 284, at: .019 });
+    tone(159 + Math.random() * 19, .149, 'sine', .375, { to: 75 });
+    tone(435, .098, 'triangle', .165, { to: 294, at: .013 });
   },
   dart: (flight = .2) => {
     // A fingertip flick followed by air across the flights. Clear the last
     // 35 ms so the impact has its own attack, including on the side angle.
-    noise(.021, .34, 4150, { type: 'highpass', atk: .001, pan: -.27 });
-    noise(flight - .035, .45, 4400, { type: 'bandpass', to: 780, q: .93, atk: .018, pan: -.27 });
-    noise(.077, .28, 2600, { type: 'bandpass', to: 920, at: flight - .118, atk: .012, pan: .18 });
+    noise(.02, .301, 3870, { type: 'highpass', atk: .001, pan: -.27 });
+    noise(flight - .035, .449, 4040, { type: 'bandpass', to: 780, q: .87, atk: flight * .105, pan: -.27 });
+    noise(.083, .263, 2320, { type: 'bandpass', to: 920, at: Math.max(0, flight - .118), atk: .019, pan: .27 });
     tone(1350, .095, 'triangle', .068, { to: 410, atk: .007 });
   },
   dartHit: (points = 20, opponent = false) => {
@@ -776,23 +888,28 @@ export const sfx = {
     env.gain.exponentialRampToValueAtTime(.52 * power * lvl, t + .049);
     env.gain.exponentialRampToValueAtTime(.0001, t + .235);
     body.connect(env); env.connect(sfxBus); body.start(t); body.stop(t + .24);
+    limitVoice('synth', body, env);
     // Tip, compressed sisal and wood. Midrange carries the knock on small speakers.
-    noise(.014, .73 * power, 5200, { type: 'highpass', atk: .0006 });
-    noise(.064, 1.1 * power, 1640, { to: 325, atk: .001 });
+    noise(.012, .64 * power, 4900, { type: 'highpass', atk: .0006 });
+    noise(.071, 1.08 * power, miss ? 2440 : 1650, { to: miss ? 630 : 325, atk: .001 });
     tone(266 * pitch, .109, 'triangle', .45 * power, { to: 163 * pitch, atk: .001 });
     tone(196 * pitch, .136, 'sine', .31 * power, { to: 133 * pitch, at: .009 });
+    // The board flexes after the point bites. A short reflection spreads
+    // the knock across the cabinet without extending the bass envelope.
+    tone(421 * pitch, .174, 'sine', .16 * power, { at: .014, pan: -.3, to: 384 * pitch });
+    noise(.117, .36 * power, 1080, { at: .024, pan: .32, type: 'bandpass', q: 1.8, to: 510 });
     if (!miss) for (let i = 0; i < 4; i++) {
-      const f = (345 - 14 * i) * pitch;
-      tone(f, .052, 'triangle', .15 * power * .65 ** i, { at: .027 + i * .034, to: f * .93 });
+      const f = (358 - 12 * i) * pitch;
+      tone(f, .052, 'triangle', .15 * power * .65 ** i, { at: .027 + i * .034, to: f * (i % 2 ? 1.06 : .92) });
     }
   },
   bull: () => {
     tone(110, 1.32, 'sine', .56, { to: 65, at: .116 });
-    for (const [f, v] of [[196, .26], [523, .18], [741, .12], [1187, .09]]) tone(f, 1.55, 'sine', v, { atk: .012, at: .116 });
+    for (const [f, v] of [[196, .26], [523, .18], [741, .12], [1187, .09]]) tone(f, 1.62 - f * .00042, 'sine', v, { atk: .012, at: .116 });
     noise(.24, .5, 2600, { to: 250, at: .116 });
-    tone(435, .53, 'triangle', .22, { to: 1630, at: .16, atk: .099 });
+    tone(392, .502, 'triangle', .19, { to: 1568, at: .16, atk: .099 });
     [784, 988, 1175, 1568, 1175, 1568, 1976, 2349].forEach((f, i) => {
-      tone(f, i === 7 ? .49 : .23, 'triangle', .18, { at: .5 + i * .065, pan: i % 2 ? .25 : -.25 });
+      tone(f, i === 7 ? .54 : .22, 'triangle', i === 7 ? .207 : .171, { at: .5 + i * .065, pan: i % 2 ? .25 : -.25 });
     });
     noise(1.27, .29, 1250, { type: 'bandpass', q: .6, atk: .25, at: .29 });
   },
@@ -800,14 +917,14 @@ export const sfx = {
     // Three short horn blasts, then hold the fourth over the crowd.
     for (const [at, lift] of [[0, .75], [.21, .84], [.42, .89], [.78, 1]]) {
       const d = at < .78 ? .21 : 1.04;
-      for (const [f, v, pan] of [[233, .18, 0], [466, .16, -.25], [587, .14, .28], [699, .12, -.15]]) {
-        tone(f * lift, d, 'sawtooth', v, { at, to: f * lift * 1.012, atk: d * .16, pan });
+      for (const [f, v, pan] of [[233, .24, 0], [466, .178, -.25], [587, .14, .28], [699, .12, -.15]]) {
+        tone(f * lift, d, f === 466 ? 'sawtooth' : 'triangle', v, { at, to: f * lift * 1.012, atk: d * .122, pan });
       }
       noise(d, .13, 1670, { type: 'bandpass', q: 1.6, at });
     }
     tone(94, .81, 'sine', .72, { to: 40 });
-    for (let i = 0; i < 9; i++) {
-      const at = .8 + i * .2, strong = i % 2 === 0;
+    for (let i = 0; i < 8; i++) {
+      const at = .8 + i * .215, strong = i % 2 === 0;
       tone(134, .183, 'sine', strong ? .61 : .35, { to: 53, at });
       noise(.084, strong ? .38 : .57, strong ? 1100 : 2470, { at, to: 620, pan: strong ? -.17 : .18 });
     }
@@ -817,212 +934,269 @@ export const sfx = {
   },
   chalk: () => {
     [0, .068, .166, .244].forEach((at, i) => {
-      noise(i % 2 ? .075 : .11, .151, 3450 + Math.random() * 1300, { type: 'bandpass', q: 2.4, at, to: i % 2 ? 2400 : 5150, atk: .009 });
+      noise(i % 2 ? .075 : .11, .159, 3010 + Math.random() * 1570, { type: 'bandpass', q: 2.4, at, to: i % 2 ? 2400 : 5150, atk: .009 });
     });
     noise(.105, .112, 930, { at: .063, type: 'bandpass', to: 2210, atk: .017 });
-    tone(1610, .081, 'sine', .032, { at: .169, to: 2170, atk: .014 });
+    tone(1480 + Math.random() * 311, .076, 'sine', .026, { at: .169, to: 1940, atk: .014 });
   },
   cheer: () => {
     for (const pan of [-.45, .45]) {
-      noise(1.62, .25, pan < 0 ? 1100 : 1610, { type: 'bandpass', q: .69, atk: pan < 0 ? .21 : .32, to: 890, pan });
-      tone(580 + Math.random() * 200, .46, 'triangle', .068, { at: pan < 0 ? .068 : .29, atk: .082, to: 1030, pan });
+      noise(1.8, .249, pan < 0 ? 1100 : 1610, { type: 'bandpass', q: .69, atk: pan < 0 ? .21 : .32, to: 890, pan });
+      tone(498 + Math.random() * 222, .56, 'triangle', .068, { at: pan < 0 ? .068 : .29, atk: .134, to: pan < 0 ? 956 : 521, pan });
     }
     for (let i = 0; i < 8; i++) {
-      noise(.073, .19, 1750 + Math.random() * 940, { at: .1 + i * .109 + Math.random() * .06, to: 770, pan: Math.random() - .5 });
+      noise(.084, .227 - .01 * i, 1750 + Math.random() * 1210, { at: .11 + i * .086 + Math.random() * .107, to: 770, pan: Math.random() - .5 });
     }
   },
-  horn: () => {
-    // Let the crash speak before the two reeds bite.
-    const k = .97 + Math.random() * .06;
-    for (const [f, at] of [[370, .026], [466, .043]]) {
-      tone(f * k, .31, 'sawtooth', .12, { at, atk: .036, to: f * k * .93 });
-      tone(2 * f * k, .25, 'triangle', .065, { at, atk: .048, to: f * k * 1.9 });
+  horn: (kind = 1, pan = 0, force = .75, inside = false) => {
+    if (!ac) return;
+    // Offset diaphragm attacks, a sustained blast and a short falling
+    // tail as the struck car recedes. SUVs have the lower pair of horns.
+    const start = clk() + .078, duration = .115 + .205 * force;
+    const pitch = (kind === 2 ? .88 : kind === 3 ? 1.075 : 1) * (.985 + Math.random() * .03);
+    const wave = ac.createPeriodicWave(new Float32Array(10),
+      new Float32Array([0, .86, 1, .64, .37, .43, .21, .09, .06, .025]));
+    const exit = ac.createStereoPanner();
+    exit.pan.setValueAtTime(pan * .32, start);
+    exit.pan.linearRampToValueAtTime(pan, start + duration);
+    exit.connect(sfxBus);
+    for (const [hz, delay] of [[401, 0], [507, .012]]) {
+      const reed = ac.createOscillator(), env = ac.createGain();
+      const t = start + delay, f = hz * pitch, end = t + duration;
+      const level = lvl * (.042 + force * .028) * (inside ? .64 : 1);
+      reed.setPeriodicWave(wave);
+      reed.frequency.setValueAtTime(f * .92, t);
+      reed.frequency.exponentialRampToValueAtTime(f, t + .022);
+      reed.frequency.linearRampToValueAtTime(f * .977, end);
+      reed.frequency.exponentialRampToValueAtTime(f * .9, end + .066);
+      env.gain.setValueAtTime(0, t);
+      env.gain.linearRampToValueAtTime(level, t + .016);
+      env.gain.linearRampToValueAtTime(level * .64, end);
+      env.gain.exponentialRampToValueAtTime(.0001, end + .082);
+      reed.connect(env).connect(exit);
+      reed.start(t); reed.stop(end + .09);
+      limitVoice('synth', reed, env);
+    }
+  },
+  roadHit: (force = .75, pan = 0, scrape = false, slide = 0, inside = false) => {
+    const weight = (.28 + .72 * force) * (inside ? .78 : 1);
+    // Initial compression, buckling panels, then loose trim bouncing.
+    tone(126, .29, 'sine', .64 * weight, { to: 43, pan: pan * .35 });
+    noise(.18, .91 * weight, 1360, { to: 185, pan });
+    clip('hull', .36 * weight, { rate: 1.37, at: .024, pan, cut: inside ? 2100 : 5500 });
+    if (scrape) {
+      noise(.36, .57 * weight, 3150, { type: 'bandpass', q: 1.8, to: 940, pan, atk: .027 });
+      noise(.24, .34 * weight, 1820, { type: 'bandpass', q: 7, to: 3430, pan, at: .049 });
+    }
+    if (slide) {
+      const tyre = 1080 + Math.random() * 170;
+      noise(.58, .53 * weight, tyre, { type: 'bandpass', q: 13, to: 670, pan: slide, at: .053, atk: .105 });
+      noise(.35, .23 * weight, tyre * 1.61, { type: 'bandpass', q: 6, to: 1130, pan: slide, at: .114, atk: .051 });
+    }
+    if (force > .52) for (let i = 1; i <= 4; i++) {
+      const at = .066 + i * i * .022, side = pan + Math.random() * .8 - .4;
+      const f = 1560 + Math.random() * 2180;
+      noise(.082, .25 * weight / i, f, { type: 'bandpass', q: 2, at, pan: side });
+      tone(f, .126, 'sine', .068 * weight / i, { at, pan: side, to: f * .94 });
     }
   },
   engine: () => {
-    for (const at of [0, .063, .11, .147]) noise(.084, .31, 480, { at, to: 180 });
+    for (const at of [0, .069, .119, .156]) noise(.084, .38, 655, { at, to: 180 });
     noise(.16, .38, 1150, { to: 380 });
-    tone(62, .96, 'triangle', .29, { to: 170, atk: .12 });
-    tone(125, .95, 'sawtooth', .13, { to: 343, atk: .17 });
-    noise(1.25, .43, 320, { type: 'bandpass', q: .7, to: 1350, atk: .48 });
-    tone(205, .68, 'sawtooth', .069, { at: .53, to: 149, atk: .078 });
-    tone(113, .79, 'triangle', .19, { at: .54, to: 74, atk: .09 });
+    tone(58, 1.07, 'triangle', .265, { to: 204, atk: .186 });
+    tone(117, 1.02, 'sawtooth', .115, { to: 407, atk: .225 });
+    noise(1.25, .45, 394, { type: 'bandpass', q: .7, to: 1350, atk: .48 });
+    tone(238, .71, 'sawtooth', .069, { at: .53, to: 149, atk: .078 });
+    tone(119, .86, 'triangle', .19, { at: .54, to: 74, atk: .09 });
   },
   jet: () => {
-    // Turbine whine, wide exhaust and receding wake.
-    tone(142, 1.86, 'triangle', .105, { to: 360, atk: .55 });
-    tone(562, 1.65, 'sine', .048, { to: 1390, atk: .86 });
-    for (const pan of [-.55, .55]) noise(2.7, .394, 340, { at: pan > 0 ? .27 : 0, type: 'bandpass', to: 2150, q: .7, atk: 1.05, pan });
-    tone(728, 1.33, 'sine', .057, { at: 1.09, atk: .098, to: 245, pan: .58 });
-    noise(2.23, .46, 1430, { at: 1.06, atk: .24, to: 145 });
-    tone(251, 1.6, 'triangle', .092, { at: 1.12, atk: .14, to: 82 });
+    // The rising whine crosses the listener at 1.1 s. Exhaust follows the pitch drop.
+    tone(130, 1.62, 'triangle', .09, { to: 298, atk: .76, pan: -.19 });
+    tone(522, 1.36, 'sine', .044, { to: 1180, atk: .967, pan: -.26 });
+    for (const pan of [-.54, .54]) noise(2.59, .42, 426, { at: pan > 0 ? .234 : 0, type: 'bandpass', to: 2760, q: .62, atk: .963, pan });
+    tone(868, 1.63, 'sine', .049, { at: 1.032, atk: .092, to: 254, pan: .43 });
+    noise(2.15, .54, 1600, { at: 1.005, atk: .167, to: 128 });
+    tone(208, 1.94, 'triangle', .127, { at: 1.067, atk: .143, to: 69, pan: .18 });
   },
-  gat: (at = 0) => {
-    // 58 ms between rounds. Keep the bolt in the buffered shot.
-    const heavy = beat++ % 2 === 0;
-    const shot = clip('shot', heavy ? 1.24 : 1.15, { rate: heavy ? .99 : 1.05, vary: .037, at });
-    const bass = heavy && clip('thud', .76, { rate: 1.18, vary: .04, at: at + .009, low: true });
-    return [shot, bass];
-  },
+  gat: (at = 0, gain = 1) => roundLayers(beat++ % 2 === 0, at, (name, vol, rate, vary, when) =>
+    clip(name, vol * gain, { rate, vary, at: when, low: name === 'thud' })),
   gatTail: () => {
-    clip('tail', .79, { rate: 1.16, vary: .05, wet: .34 });
-    noise(.086, .47, 3100, { type: 'bandpass', to: 880, at: .037 });
-    noise(.092, .31, 1380, { at: .172, to: 410, atk: .001 });
-    tone(514, .38, 'triangle', .132, { at: .046, to: 115, atk: .032 });
-    tone(701, .115, 'triangle', .29, { at: .04, to: 654 });
+    clip('tail', .83, { rate: 1.08, vary: .042, wet: .28 });
+    noise(.076, .425, 3300, { type: 'bandpass', to: 880, at: .037 });
+    noise(.094, .368, 1610, { at: .228, to: 410, atk: .001 });
+    tone(466, .474, 'triangle', .144, { at: .046, to: 115, atk: .032 });
+    tone(646, .109, 'triangle', .195, { at: .225, to: 533 });
+  },
+  armorHit: (pan = 0, exposed = false) => {
+    // The reactor housing and turbines transmit more low-end vibration.
+    clip('armor', exposed ? .35 : .29, { rate: exposed ? .85 : 1, vary: .09, pan, wet: .13 });
+  },
+  plateBreak: (pan = 0) => {
+    // Stagger the fastener failure, tearing seam and panel hitting the frame.
+    clip('armor', .44, { rate: .7, pan, wet: .26 });
+    noise(.24, .44, 1520, { type: 'bandpass', q: .78, to: 340, pan, at: .012, atk: .036 });
+    clip('thud', .32, { rate: .84, low: true, at: .026 });
+    clip('armor', .28, { rate: .57, pan: pan * .5, at: .094, wet: .32 });
   },
   ping: (pan = 0) => {
-    tone(1430 + Math.random() * 470, .16, 'sine', .13, { pan, at: .006, to: 885 });
-    return clip('ping', .91, { rate: 1.23, vary: .12, pan, wet: .12 });
+    tone(1660 + Math.random() * 539, .101, 'sine', .097, { pan, at: .006, to: 885 });
+    return clip('ping', .95, { rate: 1.14, vary: .09, pan, wet: .087 });
   },
   blast: (size = 1, pan = 0) => {
-    clip('blast', Math.min(1.34, size), { rate: 1.51 - size * .23, pan: pan * .77, wet: .24, cut: 3250 });
-    noise(.58, .41 * size, 2110, { at: .18, atk: .053, pan, to: 258 });
-    clip('ping', .49 * size, { rate: .81, pan, vary: .15, at: .075 });
-    clip('thud', 1.14 * Math.min(1.32, size), { rate: 1.11 - size * .17, low: true, at: .017 });
-    if (size > 1.2) clip('tail', .61, { rate: .78, pan: -pan * .5, at: .19, cut: 1150, wet: .5 });
+    // Small hits are sharper. Large airframes leave a lower, longer wake.
+    const mass = Math.min(1.5, Math.max(.5, size));
+    clip('blast', Math.min(1.27, mass), { rate: 1.43 - mass * .235, pan: pan * .81, wet: .18, cut: 4700 - 1150 * mass });
+    noise(.65, .52 * mass, 2350, { at: .114, atk: .066, pan, to: 224 });
+    clip('ping', .345 * mass, { rate: .887, pan, vary: .125, at: .057, cut: 3090 });
+    clip('thud', 1.05 * Math.min(1.32, mass), { rate: 1.14 - mass * .186, low: true, at: .021 });
+    if (size > 1.2) clip('tail', .68, { rate: .81, pan: -pan * .42, at: .217, cut: 1470, wet: .42 });
   },
   cannon: () => {
-    clip('cannon', 1.29, { vary: .03, wet: .33 });
-    clip('thud', 1.61, { rate: .82, low: true, at: .014 });
-    clip('tail', .68, { rate: .74, cut: 1450, wet: .51, at: .065 });
-    noise(.224, .45, 1480, { type: 'bandpass', at: .175, atk: .049, to: 480 });
-    clip('ping', .46, { rate: .57, at: .37, cut: 1820 });
+    clip('cannon', 1.21, { vary: .026, wet: .24 });
+    clip('thud', 1.42, { rate: .89, low: true, at: .021 });
+    clip('tail', .71, { rate: .83, cut: 1320, wet: .42, at: .094 });
+    noise(.247, .55, 1330, { type: 'bandpass', at: .175, atk: .049, to: 480 });
+    clip('ping', .416, { rate: .684, at: .322, cut: 2020 });
   },
   quake: (v = 1, pan = 0, at = 0) => {
-    clip('quake', 1.13 * v, { rate: 1.19, pan: pan * .3, at, low: true });
-    noise(1.12, .39 * v, 520, { type: 'bandpass', q: .6, to: 135, pan, at: at + .14, atk: .1 });
+    clip('quake', 1.02 * v, { rate: 1.12, pan: pan * .24, at, low: true });
+    noise(1.23, .5 * v, 684, { type: 'bandpass', q: .6, to: 135, pan, at: at + .071, atk: .133 });
   },
   bigBlast: (k = 1, pan = 0, d = 20) => {
     const near = Math.min(1, 26 / (d + 10)), v = Math.max(.37, near) * Math.min(1.2, .55 + k * .5);
-    clip('blast', .78 * v, { rate: 1.04 - k * .11, pan: pan * .68, wet: .3, cut: 490 + 1870 * near ** 2 });
-    clip('ping', .31 * v, { rate: .64, pan, vary: .1, at: .08 + .12 * (1 - near) });
-    clip('quake', 1.04 * v, { rate: 1.21 - k * .12, low: true, at: .035 });
-    clip('tail', .44 * v, { rate: .81, pan: -pan * .5, at: .14 + .19 * (1 - near), cut: 1720, wet: .61 });
+    const mass = Math.min(2, k);
+    clip('blast', .749 * v, { rate: 1.07 - mass * .13, pan: pan * .78, wet: .36 - near * .164, cut: 525 + 2570 * near ** 2 });
+    clip('ping', .31 * v * near, { rate: .69, pan, cut: 700 + near * 2000, vary: .12, at: .08 + .12 * (1 - near) });
+    clip('quake', .956 * v, { rate: 1.24 - mass * .133, low: true, at: .028 });
+    clip('tail', .44 * v, { rate: .81, pan: -pan * .5, at: .14 + .19 * (1 - near), cut: 580 + 1190 * near, wet: .53 });
   },
   crumble: (pan = 0) => {
     // The impact, then an avalanche of smaller stones. Keep the metal scrap out.
-    clip('thud', .85, { rate: .96, low: true, pan });
+    clip('thud', .795, { rate: 1.02, low: true, pan });
     clip('tail', .56, { rate: 1.26, pan, cut: 1700, wet: .29 });
-    noise(.47, .89, 2800, { to: 350, pan });
-    for (let i = 0; i < 8; i++) {
-      const at = .05 + i * i * .016 + Math.random() * .056, p = pan * .62 + Math.random() * .74 - .37;
-      noise(.148, .98 - i * .06, 1150 + Math.random() * 2650, { to: 420, at, pan: p, atk: .001 });
-      tone(190 + Math.random() * 170, .105, 'triangle', .4 - .033 * i, { at, to: 97, pan: p });
+    noise(.58, .842, 2390, { to: 350, pan });
+    for (let i = 0; i < 7; i++) {
+      const at = .046 + i * i * .024 + Math.random() * .056, p = pan * .62 + Math.random() * .74 - .37;
+      noise(.164, .912 - i * .085, 1150 + Math.random() * 2650, { to: 420, at, pan: p, atk: .001 });
+      tone(188 + i * 28 + Math.random() * 136, .105, 'triangle', .4 - .033 * i, { at, to: 97, pan: p });
     }
   },
   crash: () => {
     // Ceiling gives way, armour hits the floor, dust settles.
     clip('tail', .68, { rate: .95, wet: .34 });
-    clip('thud', 1.34, { rate: .97, low: true });
-    clip('hull', .64, { rate: 1.29, at: .19 });
-    noise(.72, .82, 5200, { type: 'bandpass', q: .69, to: 490 });
-    for (let i = 0; i < 11; i++) {
-      const at = .095 + i * i * .011 + Math.random() * .06, pan = Math.random() * 1.5 - .75;
-      noise(.14, 1.1 - i * .078, 2200 + Math.random() * 3900, { type: 'bandpass', q: 1.1, at, pan });
-      const f = 2280 + Math.random() * 2330;
-      tone(f, .26, 'sine', .132 - i * .01, { at, pan, to: f * .97 });
+    clip('thud', 1.23, { rate: 1.034, low: true });
+    clip('hull', .694, { rate: 1.21, at: .157 });
+    noise(.82, .77, 4320, { type: 'bandpass', q: .69, to: 490 });
+    for (let i = 0; i < 9; i++) {
+      const at = .095 + i * i * .017 + Math.random() * .06, pan = Math.random() * 1.5 - .75;
+      noise(.157, .96 - i * .082, 2200 + Math.random() * 3900, { type: 'bandpass', q: 1.1, at, pan });
+      const f = 1820 + Math.random() * 2180;
+      tone(f, .21, 'sine', .126 - i * .01, { at, pan, to: f * .97 });
     }
   },
   mech: () => {
-    clip('thud', 1.09, { rate: .83, low: true });
-    clip('hull', .44, { rate: .89, wet: .39 });
-    tone(78, 1.43, 'sawtooth', .33, { to: 162, atk: .37 });
-    tone(236, 1.42, 'triangle', .26, { to: 490, atk: .48 });
-    noise(1.29, .67, 360, { type: 'bandpass', q: 1.2, to: 1880, atk: .74 });
-    clip('ping', .57, { rate: .52, at: 1.32 });
+    clip('thud', .97, { rate: .865, low: true });
+    clip('hull', .46, { rate: .953, wet: .24 });
+    tone(81, 1.38, 'sawtooth', .256, { to: 162, atk: .37 });
+    tone(244, 1.46, 'triangle', .26, { to: 490, atk: .48 });
+    noise(1.29, .751, 425, { type: 'bandpass', q: 1.2, to: 1880, atk: .74 });
+    clip('ping', .455, { rate: .617, at: 1.354 });
     clip('thud', .92, { rate: .9, at: 1.4, low: true });
   },
   charge: () => {
-    tone(81, 2.84, 'triangle', .245, { to: 564, atk: .74 });
-    tone(164, 2.85, 'sine', .173, { to: 1128, atk: 1.81 });
-    noise(2.83, .27, 500, { type: 'bandpass', q: 1.24, to: 3870, atk: 2.42 });
+    tone(81, 2.84, 'triangle', .215, { to: 564, atk: 1.23 });
+    tone(164, 2.85, 'sine', .151, { to: 1128, atk: 2.06 });
+    noise(2.83, .312, 621, { type: 'bandpass', q: 1.24, to: 3870, atk: 2.42 });
     // The beam fires at 2.9 seconds. The accelerating pulse ends just before it.
     for (const at of [.35, .89, 1.34, 1.7, 1.99, 2.22, 2.4, 2.54, 2.65, 2.73]) {
-      const f = 278 + at * 224;
-      tone(f, .098, 'triangle', .127, { at, to: f * .84 });
-      tone(f * 1.5, .075, 'sine', .052, { at, to: f * 1.41 });
+      const f = 278 + at * 224, intensity = at / 2.73;
+      tone(f, .098, 'triangle', .08 + intensity * .062, { at, to: f * .91 });
+      tone(f * 1.5, .075, 'sine', .057, { at, to: f * 1.41, pan: Math.sin(at * 15) * .28 });
     }
   },
   beam: () => {
     // The plane hit supplies the bass. The ray stays visible for 700 ms.
-    noise(.65, .87, 2900, { type: 'bandpass', q: .6, to: 420, atk: .018 });
-    tone(1128, .39, 'sawtooth', .32, { to: 85 });
-    tone(564, .47, 'triangle', .32, { to: 42, atk: .074 });
+    noise(.685, .895, 2510, { type: 'bandpass', q: .6, to: 420, atk: .018 });
+    tone(1128, .33, 'sawtooth', .264, { to: 85 });
+    tone(564, .59, 'triangle', .36, { to: 42, atk: .074 });
+    for (const pan of [-.56,.56]) {
+      tone(164 + pan * 6, .68, 'sawtooth', .089, { to: 128, at: .058, atk: .16, pan });
+      noise(.52, .43, 730, { type: 'bandpass', q: 1.8, at: .18, to: 1730, atk: .22, pan });
+    }
     for (const [i, pan] of [-.42, .42, -.28, .28].entries()) {
-      const at = .105 + i * .117;
-      tone(683 - 57 * i, .23, 'sawtooth', .136, { to: 151, at, pan });
-      noise(.22, .44, 3420, { type: 'bandpass', to: 740, at, pan });
+      const at = .088 + i * .125;
+      tone(683 - 57 * i, .224, 'triangle', .179, { to: 151, at, pan });
+      noise(.218, .52, 3070, { type: 'bandpass', to: 740, at, pan });
     }
   },
   dirt: (pan = 0) => {
-    noise(.14, 1.14, 1790, { to: 325, pan, atk: .002 });
-    tone(152 + Math.random() * 38, .152, 'triangle', .57, { to: 65, pan });
-    for (const at of [.038, .097, .178]) {
-      noise(.114, .56, 1700 + Math.random() * 2350, { to: 680, at: at + Math.random() * .025, pan });
+    noise(.157, 1.09, 1620, { to: 325, pan, atk: .002 });
+    tone(143 + Math.random() * 54, .152, 'triangle', .57, { to: 65, pan });
+    for (const at of [.034, .097, .201]) {
+      noise(.136, .67 - at * 1.38, 1340 + Math.random() * 2140, { to: 680, at: at + Math.random() * .025, pan });
     }
   },
   rip: () => {
-    noise(.24, .244, 4600, { type: 'bandpass', to: 820, atk: .059 });
-    for (const [i, at] of [0, .013, .031, .055, .087, .138].entries()) {
-      noise(.047, .28, 4400 - i * 531, { type: 'bandpass', q: 1.2, at, atk: .001, pan: i * .14 - .35 });
+    noise(.227, .268, 4130, { type: 'bandpass', to: 820, atk: .059 });
+    for (const [i, at] of [0, .035, .064, .086, .103, .114].entries()) {
+      noise(.047, .28, 1890 + i * 567, { type: 'bandpass', q: 1.2, at, atk: .001, pan: i * .14 - .35 });
     }
-    tone(285, .12, 'triangle', .164, { to: 68, at: .132 });
+    tone(285, .12, 'triangle', .171, { to: 73, at: .127 });
   },
   clamp: () => {
-    const f = 614 + Math.random() * 140;
-    noise(.051, .52, 3400, { to: 470 });
-    tone(201, .135, 'triangle', .312, { to: 79 });
+    const f = 572 + Math.random() * 97;
+    noise(.048, .478, 3090, { to: 470 });
+    tone(201, .157, 'triangle', .285, { to: 79 });
     tone(f, .144, 'triangle', .105, { at: .058 });
-    tone(f * 2.24, .113, 'sine', .073, { at: .058 });
+    tone(f * 2.34, .124, 'sine', .061, { at: .058 });
     noise(.063, .37, 3200, { type: 'bandpass', at: .058 });
-    noise(.19, .13, 5200, { type: 'highpass', at: .062, atk: .032 });
+    noise(.231, .19, 4200, { type: 'bandpass', to: 2200, at: .062, atk: .032 });
   },
   power: () => {
-    tone(85, .89, 'triangle', .24, { to: 587, atk: .215 });
-    tone(173, .93, 'sawtooth', .066, { to: 1175, atk: .31 });
-    noise(.9, .18, 720, { type: 'bandpass', to: 3820, atk: .46 });
+    tone(85, .89, 'triangle', .205, { to: 587, atk: .274 });
+    tone(173, .93, 'sawtooth', .057, { to: 1175, atk: .364 });
+    noise(.9, .21, 908, { type: 'bandpass', to: 3820, atk: .46 });
     for (const [i, f] of [294, 440, 587, 880].entries()) {
-      tone(f, .5, 'triangle', .137, { at: .63 + i * .067, pan: i * .2 - .3 });
+      tone(f, .57, 'triangle', .118 + i * .009, { at: .63 + i * .067, pan: i * .2 - .3 });
       tone(f * 2, .27, 'sine', .057, { at: .63 + i * .067 });
     }
-    tone(147, .6, 'sine', .179, { at: .837 });
+    tone(147, .6, 'sine', .18, { at: .831, atk: .014 });
   },
   star: () => {
-    tone(1175, .61, 'sine', .28);
-    tone(2349, .38, 'triangle', .19, { pan: -.26 });
-    tone(3521, .83, 'sine', .14, { at: .068, pan: .27 });
-    tone(1760, .71, 'sine', .19, { at: .122 });
+    tone(1175, .72, 'sine', .26);
+    tone(2349, .34, 'triangle', .173, { pan: -.26 });
+    tone(3521, .63, 'sine', .089, { at: .068, pan: .27 });
+    tone(1760, .89, 'sine', .224, { at: .122 });
   },
   farBlast: (pan = 0) => {
     // A distant pressure wave without the ringing metal of a close hit.
-    clip('tail', .77, { rate: .81, pan: pan * .81, cut: 920, wet: .69 });
-    clip('thud', .58, { rate: .88, pan: pan * .7, cut: 690, at: .032 });
-    clip('tail', .35, { rate: .63, pan: -pan * .49, cut: 520, wet: .4, at: .33 });
+    clip('tail', .73, { rate: .77, pan: pan * .8, cut: 794, wet: .54 });
+    clip('thud', .619, { rate: .91, pan: pan * .58, cut: 576, at: .046 });
+    clip('tail', .371, { rate: .675, pan: -pan * .37, cut: 483, wet: .32, at: .283 });
   },
   hull: () => {
-    clip('hull', 1.44, { vary: .09 });
-    clip('ping', .78, { rate: .78, at: .052, wet: .28 });
-    noise(.46, .57, 3300, { type: 'bandpass', to: 470, at: .084 });
+    clip('hull', 1.32, { rate: 1.034, vary: .071 });
+    clip('ping', .712, { rate: .884, at: .041, wet: .18, cut: 3770 });
+    noise(.438, .645, 2490, { type: 'bandpass', to: 470, at: .084 });
   },
   spin: () => {
-    tone(93, 1.06, 'sawtooth', .059, { to: 486, atk: .44 });
-    tone(186, 1.09, 'triangle', .061, { to: 977, atk: .49 });
-    noise(1.07, .16, 695, { type: 'bandpass', q: 1.2, to: 2400, atk: .58 });
+    tone(93, 1.06, 'sawtooth', .05, { to: 487, atk: .535 });
+    tone(186, 1.09, 'triangle', .065, { to: 977, atk: .623 });
+    noise(1.07, .193, 641, { type: 'bandpass', q: 1.2, to: 2400, atk: .58 });
     for (const [i, at] of [0, .169, .302, .41, .5, .58, .648, .702, .75, .795, .835].entries()) {
-      noise(.063, .26, 1720, { type: 'bandpass', at, to: 880 });
-      tone(224 + i * 14, .048, 'triangle', .088, { at, to: 139 });
+      noise(.053, .221, 1630 + i * 69, { type: 'bandpass', at, to: 880 });
+      tone(182 + i * 18, .049, 'triangle', .061 + i * .003, { at, to: 139 });
     }
   },
   gunUp: () => {
-    tone(73, 1.21, 'triangle', .157, { to: 146, atk: .144 });
-    tone(227, 1.25, 'sawtooth', .064, { to: 447, atk: .37 });
-    noise(1.15, .31, 1650, { type: 'bandpass', q: .9, to: 660, atk: .42 });
+    tone(73, 1.21, 'triangle', .149, { to: 158, atk: .191 });
+    tone(227, 1.25, 'sawtooth', .052, { to: 472, atk: .486 });
+    noise(1.15, .351, 1510, { type: 'bandpass', q: .9, to: 660, atk: .42 });
     for (const at of [0, .21, .4, .55, .71, .9, 1.12]) {
-      noise(.071, .31, 2550, { type: 'bandpass', q: 1.2, at, to: 620 });
-      tone(484, .063, 'triangle', .082, { at, to: 211 });
+      noise(.071, .295, 2350, { type: 'bandpass', q: 1.2, at, to: 620 });
+      tone(401 + at * 94, .068, 'triangle', .082, { at, to: 211 });
     }
-    tone(202, .176, 'triangle', .22, { at: 1.14, to: 84 });
+    tone(202, .196, 'triangle', .229, { at: 1.14, to: 84 });
     noise(.128, .37, 3160, { at: 1.149, to: 610 });
   },
   lock: () => {
@@ -1037,12 +1211,15 @@ export const sfx = {
     tone(1590, .071, 'sine', .086, { atk: .013 });
     tone(2385, .046, 'sine', .031, { atk: .007 });
   },
-  rocket: () => {
-    noise(.083, .39, 2820, { to: 655, atk: .002 });
-    tone(233, .26, 'triangle', .096, { to: 83 });
-    noise(.68, .32, 1140, { type: 'bandpass', to: 3750, q: .78, atk: .147 });
-    tone(844 + Math.random() * 122, .51, 'sine', .049, { to: 263, atk: .154 });
-    noise(.42, .19, 2260, { type: 'bandpass', to: 437, at: .243, atk: .052 });
+  rocket: (pan = 0) => {
+    // Rail clack, nozzle ignition, then the rising exhaust whine.
+    noise(.036, .32, 4360, { type: 'highpass', pan, atk: .001 });
+    noise(.091, .416, 2830, { pan, to: 655, atk: .002 });
+    tone(129, .36, 'sine', .158, { to: 56, pan, at: .026, atk: .034 });
+    tone(218, .281, 'triangle', .109, { to: 83 });
+    noise(.76, .327, 979, { type: 'bandpass', to: 3420, q: .71, atk: .122, pan });
+    tone(721 + Math.random() * 154, .585, 'sine', .042, { to: 263, atk: .154, pan: pan * .65 });
+    noise(.46, .24, 2170, { type: 'bandpass', to: 437, at: .243, atk: .052, pan: pan * .35 });
   },
   alarm: () => {
     for (let i = 0; i < 4; i++) {
@@ -1055,95 +1232,97 @@ export const sfx = {
   buzz: () => {
     // A caffeine flutter with a little electrical hum.
     for (const [i, at] of [0, .274, .482, .681, .83, .966, 1.089, 1.199, 1.298, 1.401, 1.523].entries()) {
-      const f = 163 + i * 9;
-      tone(f, .171, 'triangle', .0083, { at, to: f * 1.1, atk: .018 });
-      noise(.189, .034, f * 5, { type: 'bandpass', to: f * 8, q: 1.6, at, atk: .026 });
+      const f = 154 + i * 11;
+      tone(f, .171, 'triangle', .0078, { at, to: f * 1.17, atk: .018 });
+      noise(.161, .032, f * 4.6, { type: 'bandpass', to: f * 8, q: 1.6, at, atk: .026 });
     }
   },
   fall: () => {
     // The barrage shell lands at 1.05 seconds.
-    tone(1700, 1.032, 'sine', .183, { to: 165, atk: .25 });
-    tone(1742, 1.044, 'sine', .103, { to: 161, atk: .649 });
-    noise(.991, .44, 2090, { type: 'bandpass', q: .71, to: 515, atk: .76 });
-    noise(.317, .49, 3100, { type: 'bandpass', to: 713, atk: .158, at: .72 });
+    tone(1540, 1.032, 'sine', .164, { to: 191, atk: .36 });
+    tone(1589, 1.044, 'sine', .113, { to: 181, atk: .67 });
+    noise(1.021, .49, 2380, { type: 'bandpass', q: .71, to: 515, atk: .76 });
+    noise(.317, .565, 2830, { type: 'bandpass', to: 713, atk: .158, at: .72 });
   },
   bonk: () => {
-    tone(408, .092, 'triangle', .319, { to: 152 });
+    tone(412, .099, 'triangle', .319, { to: 152 });
     noise(.048, .41, 1460, { to: 511 });
-    tone(741, .258, 'sine', .162, { to: 247, at: .012 });
-    tone(389, .154, 'triangle', .113, { to: 629, at: .142 });
+    tone(689, .271, 'sine', .162, { to: 247, at: .012 });
+    tone(389, .154, 'triangle', .132, { to: 675, at: .114 });
   },
   // Each stage gets a different envelope and follows the pilot across the stereo field.
   thwack: (pan = 0) => {
-    clip('thud', .44, { rate: 1.85, vary: .13, pan });
-    noise(.072, .86, 2500 + Math.random() * 1060, { to: 440, atk: .001, pan });
-    tone(292 + Math.random() * 84, .086, 'triangle', .43, { to: 83, pan });
+    clip('thud', .385, { rate: 1.96, vary: .097, pan });
+    noise(.053, .929, 3120 + Math.random() * 1350, { to: 440, atk: .001, pan });
+    tone(351 + Math.random() * 92, .078, 'triangle', .43, { to: 83, pan });
   },
   tear: (pan = 0) => {
-    clip('thud', .412, { rate: 1.33, pan });
-    noise(.159, .87, 4280, { type: 'bandpass', q: .74, to: 421, atk: .005, pan });
-    for (const at of [.026, .055, .106]) noise(.063, .711, 3100, { to: 474, at, pan, atk: .001 });
-    tone(294, .183, 'triangle', .388, { to: 89, at: .026, pan });
+    clip('thud', .343, { rate: 1.39, pan, at: .015 });
+    noise(.197, .916, 3720, { type: 'bandpass', q: .74, to: 421, atk: .005, pan });
+    for (const at of [.023, .067, .147]) noise(.083, .768, 4490 - at * 11000, { to: 474, at, pan, atk: .001 });
+    tone(294, .194, 'triangle', .33, { to: 89, at: .026, pan });
   },
   breakup: (pan = 0) => {
-    clip('thud', .57, { rate: 1.09, pan, low: true });
-    clip('tail', .45, { rate: 1.52, pan, cut: 3100, at: .056 });
-    noise(.178, .89, 3150, { type: 'bandpass', to: 360, q: .71, atk: .002, pan });
+    clip('thud', .52, { rate: 1.12, pan, low: true });
+    clip('tail', .47, { rate: 1.37, pan, cut: 2900, at: .041 });
+    noise(.168, .946, 3410, { type: 'bandpass', to: 360, q: .71, atk: .002, pan });
     for (const side of [-.38, .38]) {
       const p = pan * .6 + side;
-      noise(.623, .52, 4930, { type: 'bandpass', q: .62, to: 839, atk: .103, at: .043, pan: p });
+      noise(.649, .622, 4350, { type: 'bandpass', q: .62, to: 839, atk: .077, at: .04, pan: p });
       noise(.185, .41, 4150, { to: 480, at: .118 + side * .086, pan: p });
     }
   },
   drum: () => {
     // A very small kick gets the doctor's full attention.
     for (const [at, f, v] of [[0, 125, .54], [.144, 94, .69]]) {
-      tone(f, .42, 'sine', v, { to: 54, at });
-      tone(f * 2.41, .209, 'triangle', v * .45, { to: 118, at });
-      noise(.062, .51, 843, { at, to: 241 });
+      tone(f, .44, 'sine', v * .94, { to: 54, at });
+      tone(f * 2.17, .246, 'triangle', v * .45, { to: 118, at });
+      noise(.06, .484, 970, { at, to: 241 });
     }
   },
   fanfare: () => {
     for (const [at, f] of [[0, 523], [.085, 659], [.169, 784], [.325, 1175], [.434, 1047]]) {
-      const last = at === .434, d = last ? .627 : .196;
-      tone(f, d, 'triangle', .215, { at, atk: .012, pan: -.2 });
-      tone(f / 2, d, 'sawtooth', .12, { at: at + .007, atk: .015, pan: .2 });
-      if (last) for (const note of [659, 784]) tone(note, d, 'sine', .088, { at });
+      const last = at === .434, d = last ? .711 : .186;
+      tone(f, d, 'triangle', .21, { at, atk: .008, pan: -.2 });
+      tone(f / 2, d, 'sawtooth', .105, { at: at + .009, atk: .015, pan: .2 });
+      if (last) for (const note of [659, 784]) tone(note, d, 'sine', .096, { at, pan: note === 659 ? -.32 : .32 });
     }
     tone(174, .317, 'triangle', .157, { to: 82 });
     tone(131, .63, 'triangle', .193, { at: .434 });
     for (const at of [.249, .336, .434]) noise(.128, .132, 3100, { type: 'bandpass', at });
-    noise(.54, .076, 5600, { type: 'highpass', at: .435 });
+    noise(.566, .139, 5080, { type: 'bandpass', q: .66, to: 2500, at: .435 });
   },
   choir: () => {
     for (const [i, f] of [196, 262, 330, 392, 523].entries()) {
       const at = i * .063, pan = (i - 2) * .33;
-      tone(f * .987, 2.47, 'triangle', .118, { atk: .46, at, pan, to: f * 1.035 });
-      tone(f * 1.009, 2.55, 'sine', .078, { atk: .61, at, pan: -pan, to: f * .995 });
+      tone(f * .993, 2.47, 'triangle', .118, { atk: .46, at, pan, to: f * 1.007 });
+      tone(f * 1.005, 2.55, 'sine', .078, { atk: .61, at, pan: -pan, to: f * .995 });
       const partial = f * [4, 3, 2, 2, 2][i];
-      tone(partial, 2.19, 'sine', .049, { atk: .88, at: at + .09, pan });
+      tone(partial, 2.19, 'sine', .042, { atk: .79, at: at + .09, pan });
     }
     noise(2.09, .067, 1370, { type: 'bandpass', to: 2590, atk: .49 });
-    for (const [i, f] of [784, 1047, 1319].entries()) tone(f, 1.49, 'sine', .058, { at: .93 + i * .06, atk: .36 });
+    for (const [i, f] of [784, 1047, 1319].entries()) tone(f, 1.53, 'sine', .052, { at: .93 + i * .06, atk: .36 });
   },
   bell: () => {
     for (const [i, at] of [0, .272, .571].entries()) {
       const v = i === 1 ? .77 : 1;
-      noise(.041, .48 * v, 4220, { type: 'bandpass', at });
-      for (const [f, d, gain] of [[651, 1, .155], [1307, .89, .25], [1967, .6, .115], [2764, .48, .093], [3620, .34, .074]]) {
+      noise(.039, .433 * v, 3990, { type: 'bandpass', at });
+      for (const [f, d, gain] of [[651, 1.11, .182], [1307, .88, .227], [1967, .6, .115], [2764, .45, .082], [3620, .29, .056]]) {
         tone(f, d, 'sine', gain * v, { at, pan: (i - 1) * .19 });
       }
     }
   },
 };
 // Measured levels: how far each sound is turned up or down so that all of its kind come out equally loud.
-let beat = 0; const LV = { bigBlast: .68, quake: .77, crumble: .34, crash: 0.28, mech: 0.31, charge: .8, beam: 0.78, tick: 1.7, key: 2.5, chalk: 2, beep: 3.6, lock: 2.8, hit: 5.9, pour: 5.5, kibble: 4.4, sizzle: 1.2, chop: 2.6, squeak: 2.7, zap: 3.4, thunk: 1.3, gulp: .93, dart: 1.19, breathIn: 2, breathOut: .98, plug: 1.1, bonk: 1.7, clamp: 1.7, rip: 2.5, dash: 2.7, whoosh: 3.1, splash: 1.5, steam: 0.58, stepper: 6, buzz: 16, go: .89, good: 1, coin: 1, cash: .98, ice: .83, magic: 1.2, bad: 1.9, ring: 1.2, hang: 1.2, quack: 1.28, bark: 1.8, horn: 2.3, fire: 3.5, inflate: .88, rocket: 2.45, alarm: 2.1, spin: 2.8, gunUp: 1.8, fall: .58, jet: 1.8, engine: 0.99, crack: .69, clink: 0.53, drop: .51, node: .65, star: .48, bell: 0.61, choir: .95, cheer: 1.85, fanfare: 1.6, power: 1.1, death: 0.93, slam: 1.2, table: .78, dartHit: .87, drum: .61, boom: 1.1, bull: .6, ton80: .66, hull: .2, blast: 0.2, cannon: 0.19, farBlast: .24, dirt: 0.55, gat: .30, ping: .28, gatTail: .28, thwack: .56, tear: .73, breakup: 0.72 };
-const DUCK = { dartHit: .105, bellyHit: .58, slam: .5, boom: .9, blast: .7, farBlast: .4, hull: .6, cannon: .45, beam: .6, mech: .5, crumble: .4, gat: .1, breakup: .24, bull: 1.6, ton80: 1.8, fanfare: 1, alarm: 1, crash: 1 }; // the music steps back for these
+let beat = 0; const LV = { bellyHit: .8, bigBlast: .58, quake: .63, crumble: .34, crash: 0.28, mech: 0.31, charge: .8, beam: 0.78, tick: 1.7, key: 2.5, chalk: 2, beep: 3.6, lock: 2.8, hit: 5.9, pour: 5.5, kibble: 4.4, sizzle: 1.2, chop: 2.6, squeak: 2.7, zap: 3.4, thunk: 1.3, gulp: .93, dart: 1.19, breathIn: 2, breathOut: .98, plug: 1.1, bonk: 1.7, clamp: 1.7, rip: 2.5, dash: 2.7, whoosh: 3.1, splash: 1.5, steam: 0.58, stepper: 6, buzz: 16, go: .89, good: 1, coin: 1, cash: .98, ice: .83, magic: 1.2, bad: 1.9, ring: 1.2, hang: 1.2, quack: 1.28, bark: 1.8, horn: 2.3, fire: 3.5, inflate: .88, rocket: 2.45, alarm: 2.1, spin: 2.8, gunUp: 1.8, fall: .58, jet: 1.8, engine: 0.99, crack: .69, clink: 0.53, drop: .51, node: .65, star: .48, bell: 0.61, choir: .95, cheer: 1.85, fanfare: 1.6, power: 1.1, death: 0.93, slam: 1.2, table: .78, dartHit: .87, drum: .61, boom: 1.1, bull: .6, ton80: .66, hull: .2, blast: 0.2, cannon: 0.19, farBlast: .24, dirt: 0.55, gat: .30, ping: .28, gatTail: .28, thwack: .56, tear: .73, breakup: 0.72 };
+const DUCK = { bullGun:.18, bullHit:.13, dartHit: .105, bellyHit: .58, slam: .5, boom: .9, blast: .7, farBlast: .4, hull: .6, cannon: .45, beam: .6, mech: .5, crumble: .4, breakup: .24, bull: 1.6, ton80: 1.8, fanfare: 1, alarm: 1, crash: 1 }; // the music steps back for these
 // Several destroyed objects can report the same impact on one frame.
 // Coalesce those calls before allocating nodes or restarting music ducking.
 const spacing = {
+  roadHit:.105, horn:.52,
+  valleyBlast:.115, bearGun:.085, bullHit:.1, bearHit:.055, clayHit:.085, woodBreak:.095,
   blast: .075, bigBlast: .09, farBlast: .12, quake: .15, crumble: .18,
-  crack: .08, dirt: .065, hull: .12, ping: .032, tear: .05, thwack: .04, breakup: .09,
+  armorHit: .035, plateBreak: .09, crack: .08, dirt: .065, hull: .12, ping: .032, tear: .05, thwack: .04, breakup: .09,
   boom: .075, gatTail: .08
 };
 const lastCue = new Map();
@@ -1157,11 +1336,11 @@ for (const k of Object.keys(sfx)) {
     }
     const was = lvl;
     lvl = LV[k] ?? 1;
-    if (DUCK[k] && duckBus && levels.effects && (k !== 'gat' || !a[0])) {
+    if (DUCK[k] && duckBus && levels.effects) {
       const t = ac.currentTime, g = duckBus.gain;
-      // Repeated rounds leave the groove audible. Bigger one-shots get more space.
+      // Keep the separate sustained-fire envelope independent of impact ducking.
       g.cancelScheduledValues(t);
-      g.setTargetAtTime(k === 'gat' ? .82 : .57, t, k === 'dartHit' ? .007 : .024);
+      g.setTargetAtTime(.57, t, k === 'dartHit' ? .007 : .024);
       g.setTargetAtTime(1, t + DUCK[k], .18);
     }
     try { return f(...a); } finally { lvl = was; }
@@ -1172,12 +1351,19 @@ export function clockAlarm() {
   if (!ac) return () => {};
   const rate = ac.sampleRate, b = ac.createBuffer(1, Math.round(.82 * rate), rate);
   const wave = b.getChannelData(0), tau = 2 * Math.PI;
-  for (let i = 0; i < wave.length; i++) {
-    const beat = Math.floor(i / rate * 8), t = i / rate - beat * .125;
-    if (beat >= 4 || t > .094) continue;
-    const phase = tau * t * (1710 + beat * 7);
-    const env = Math.min(1, t / .003) * Math.exp(-t * 36) * Math.min(1, (.094 - t) / .01);
-    wave[i] = env * (.19 * Math.sin(phase) + .065 * Math.sin(2 * phase) + .05 * Math.sin(t * tau * 423));
+  // A short piezo chirp sets the clock case ringing. Bake both the case
+  // and its early desk reflection into the same sample-accurate four pulses.
+  const accents = [1, .81, .88, .94];
+  for (let beat = 0; beat < accents.length; beat++) {
+    const onset = Math.round(beat * rate / 8);
+    for (let i = 0; i < rate * .19; i++) {
+      const t = i / rate, phase = tau * (t * (1710 + beat * 7) + .46 * (1 - Math.exp(-180*t)));
+      const env = accents[beat] * Math.min(1, t / .002) * Math.min(1, (.19 - t) / .015);
+      const chirp = Math.exp(-t*34) * (.171*Math.sin(phase) + .049*Math.sin(2*phase));
+      const shell = Math.exp(-t*25) * (.061*Math.sin(t*tau*423) + .046*Math.sin(t*tau*864));
+      wave[onset+i] += env * (chirp + shell);
+      wave[onset+i+Math.round(rate*.021)] += env * .2 * (shell - chirp);
+    }
   }
   const source = ac.createBufferSource(), out = ac.createGain(), now = ac.currentTime;
   source.buffer = b; source.loop = true; source.connect(out); out.connect(sfxBus);
@@ -1210,21 +1396,32 @@ export function liquidLoop(fizz = 0) {
   bed.gain.value = fizz ? .42 : .94;
   src.connect(glass); glass.connect(bed); bed.connect(out);
   let next = 0, off = false, prev = -1, height = -1;
+  // Give the pour a continuous body between the individual bubble sounds.
+  // The noise already feeding the glass also excites a narrow cavity resonance.
+  const cavity = ac.createBiquadFilter(), body = ac.createGain();
+  cavity.type = 'bandpass'; cavity.Q.value = fizz ? 3 : 5;
+  body.gain.value = fizz ? .48 : .81;
+  src.connect(cavity); cavity.connect(body); body.connect(out);
   return {
     set(v, fill = .5) {
       if (off) return;
       const t = ac.currentTime;
-      if (v !== prev) out.gain.setTargetAtTime(v * (.17 + fizz * .015), t, .033);
+      v = Math.min(1, Math.max(0, v));
+      fill = Math.min(1, Math.max(0, fill));
+      if (v !== prev) out.gain.setTargetAtTime(v * (.16 + fizz * .014), t, .033);
       if (Math.abs(height - fill) > .01) {
         stream.frequency.setTargetAtTime(660 + fill * 1340 + fizz * 720, t, .07);
         glass.frequency.setTargetAtTime(fizz ? 4700 + fill * 1500 : 320 + fill * 480, t, .09);
+        cavity.frequency.setTargetAtTime((fizz ? 460 : 195) / Math.sqrt(1.13 - fill), t, .063);
         height = fill;
       }
       prev = v;
       if (v <= .1 || t < next) return;
       next = t + .042 + Math.random() * .055;
-      const f = (300 + fill * 590) * (.76 + Math.random() * .53);
-      tone(f, .078, 'sine', .117 * v, { to: f * 1.68, pan: Math.random() * .22 - .11 });
+      const f = (fizz ? 600 + fill * 760 : 258 + fill * 510) * (.76 + Math.random() * .53);
+      tone(f, fizz ? .043 : .091, 'sine', (fizz ? .069 : .112) * v, {
+        to: f * (fizz ? 1.94 : 1.48), pan: Math.random() * .32 - .16
+      });
       if (fizz) noise(.047, .103 * fizz * v, 6200, { type: 'highpass', at: .018 });
     },
     stop() { if (!off) release(src, out); off = true; }
@@ -1637,6 +1834,18 @@ async function renderLoop(track, impulse, cancelled, original) {
 
 let cur = null, player = null, impulse;
 const loops = new Map();
+let docAudio = false, duel = null;
+try { docAudio = localStorage.getItem('zekDocAudio') === '1'; } catch {}
+// A preview link can audition the new mix without changing the saved preference.
+if (new URLSearchParams(location.search).get('doc') === '1') docAudio = true;
+export const getDocAudio = () => docAudio;
+export function setDocAudio(enabled) {
+  if (docAudio === enabled) return;
+  docAudio = enabled;
+  try { localStorage.setItem('zekDocAudio', enabled ? '1' : '0'); } catch {}
+  if (cur && player) prepare(cur, player).catch(console.warn);
+}
+const recording = name => docAudio ? 'doc' + (duel || name) : (ORIGINAL_SCORE ? 'original' : '') + name;
 function fadeOut(p, time) {
   p.request?.abort();
   clearInterval(p.timer);
@@ -1666,13 +1875,13 @@ function output(start, level = 1) {
   out.gain.linearRampToValueAtTime(level, start + .12);
   return out;
 }
-function playLoop({ buffer, level }, start, offset = 0) {
+function playLoop({ buffer, level, key }, start, offset = 0) {
   const source = ac.createBufferSource(), out = output(start, level);
   source.buffer = buffer;
   source.loop = true;
   source.connect(out);
   source.start(start, offset % buffer.duration);
-  player = { source, out };
+  player = { source, out, start: start - offset, recording: key };
 }
 // The shipped loops are these same arrangements rendered once. AudioBuffer
 // playback stays on the audio thread, including during shader compilation.
@@ -1686,34 +1895,54 @@ export async function renderScore(name, cancelled = () => false, original = fals
   }
   return renderLoop((original ? originalTracks : TRACKS)[name], impulse, cancelled, original);
 }
-async function prepare(name, intro) {
-  let buffer, level = 1;
-  try {
-    const url = new URL('./score/' + (ORIGINAL_SCORE ? 'original' : '') + name + '.ogg', import.meta.url);
-    const response = await fetch(url, { signal: intro.request.signal });
-    if (!response.ok) throw Error('Missing score');
-    const bytes = await response.arrayBuffer();
-    if (player !== intro) return;
-    buffer = await ac.decodeAudioData(bytes);
-    // Restore encoder headroom on the gain node, without rewriting millions
-    // of decoded samples on the game thread.
-    level = 4;
-  } catch {
-    if (player !== intro) return;
-    // Keep playing live without a competing offline render during gameplay.
-    if (ORIGINAL_SCORE) return;
-    buffer = await renderScore(name, () => player !== intro);
-  }
-  if (!buffer || intro !== player) return;
-  const loop = { buffer, level };
+async function loadLoop(key, signal) {
+  if (loops.has(key)) return loops.get(key);
+  const response = await fetch(new URL('./score/' + key + '.ogg', import.meta.url), { signal });
+  if (!response.ok) throw Error('Missing score ' + key);
+  const bytes = await response.arrayBuffer();
+  if (signal.aborted) return;
+  const buffer = await ac.decodeAudioData(bytes);
+  if (signal.aborted) return;
+  // Both renderers reserve 12 dB of headroom for the shared mixer.
+  const loop = { buffer, level: 4, key };
   if (loops.size >= 3) loops.delete(loops.keys().next().value);
-  loops.set(name, loop);
+  loops.set(key, loop);
+  return loop;
+}
+
+// A/B changes keep playing the previous mix until the same beat is ready.
+// Each change supersedes any in-flight download or decode, even during pause.
+async function prepare(name, intro) {
+  intro.request?.abort();
+  const request = intro.request = new AbortController();
+  const key = recording(name), signal = request.signal;
+  if (intro.recording === key) return;
+  let loop;
+  try {
+    loop = await loadLoop(key, signal);
+  } catch (err) {
+    if (signal.aborted || player !== intro) return;
+    if (docAudio) {
+      console.warn('Doc audio unavailable, keeping the original', err);
+      if (intro.source) return;
+      try { loop = await loadLoop('original' + name, signal); } catch { return; }
+    } else if (!ORIGINAL_SCORE) {
+      const buffer = await renderScore(name, () => signal.aborted);
+      if (buffer) loop = { buffer, level: 1, key };
+    }
+  }
+  if (!loop || signal.aborted || intro !== player) return;
   const t = Math.max(intro.start, ac.currentTime + .016);
   fadeOut(intro, t);
-  playLoop(loop, t, intro.schedule ? t - intro.start : 0);
+  playLoop(loop, t, intro.source || intro.schedule ? t - intro.start : 0);
 }
+
 export function music(name) {
+  const wasDuel = duel;
+  duel = name === 'headwinds' || name === 'overdrive' ? name : null;
+  if (duel) name = 'boss';
   if (ORIGINAL_SCORE) name = originalName(name);
+  if (name === cur && duel !== wasDuel && docAudio && player) prepare(name, player).catch(console.warn);
   if (name === cur) return;
   if (player) fadeOut(player, ac.currentTime);
   player = null;
@@ -1725,8 +1954,8 @@ export function audioTick() {
   const track = (ORIGINAL_SCORE ? originalTracks : TRACKS)[cur], now = ac.currentTime;
   if (!player) {
     const start = now + .035;
-    if (loops.has(cur)) return playLoop(loops.get(cur), start);
-    player = { start, request: new AbortController(), timer: setInterval(audioTick, 85) };
+    if (loops.has(recording(cur))) return playLoop(loops.get(recording(cur)), start);
+    player = { start, timer: setInterval(audioTick, 85) };
     prepare(cur, player).catch(err => console.warn('Continuing with live score', err));
   }
   // On a slow connection play the opening live until the loop is decoded.

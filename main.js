@@ -1,5 +1,5 @@
 import { G, $, start, resetScope, runScene, sfx, setMoney, music } from './core.js';
-import { unlock, audioOn, pauseAudio, getMix, setMix } from './audio.js';
+import { unlock, audioOn, pauseAudio, getMix, setMix, getDocAudio, setDocAudio } from './audio.js';
 import { ICONS, hoodIcon } from './cards.js';
 import { titleScene, mansionScene, bedroomScene, rageScene, tradeScene } from './scenes1.js';
 import { arpgScene } from './arpg.js';
@@ -25,13 +25,14 @@ function picker() {
   const mix = Object.entries(getMix()).map(([key, level]) =>
     `<label>${key === 'music' ? 'Music' : 'Effects'}<input type="range" min="0" max="100" data-mix="${key}" value="${level}"><output>${level}%</output></label>`
   ).join('');
-  menu.innerHTML = `<div class="sheet"><h3>Pick a scene</h3><div class="chapters">${CH.map((c, i) => `<button data-i="${i}"${i === at ? ' class="now"' : ''}>${ICONS[i]}${i + 1}. ${c[0]}</button>`).join('')}</div><div class="mixer">${mix}</div><div class="row"><button class="btn alt" data-x="1">${at < 0 ? 'Back' : 'Keep playing'}</button>${at < 0 ? '' : '<button class="btn alt" data-t="1">Title screen</button>'}</div></div>`;
+  menu.innerHTML = `<div class="sheet"><h3>Pick a scene</h3><div class="chapters">${CH.map((c, i) => `<button data-i="${i}"${i === at ? ' class="now"' : ''}>${ICONS[i]}${i + 1}. ${c[0]}</button>`).join('')}</div><div class="mixer">${mix}<label class="doc"><input type="checkbox" role="switch" id="docAudio" ${getDocAudio() ? 'checked' : ''}><span>doc audio</span><small>TEST</small></label></div><div class="row"><button class="btn alt" data-x="1">${at < 0 ? 'Back' : 'Keep playing'}</button>${at < 0 ? '' : '<button class="btn alt" data-t="1">Title screen</button>'}</div></div>`;
   menu.hidden = false;
   menu.querySelector('.now')?.scrollIntoView({ block: 'nearest' });
   if (at >= 0) { G.pause = true; pauseAudio(true); G.keys.clear(); G.mouse.down = false; }
 }
 menu.oninput = e => {
   const slider = e.target;
+  if (slider.id === 'docAudio') return setDocAudio(slider.checked);
   if (!slider.dataset.mix) return;
   setMix(slider.dataset.mix, slider.valueAsNumber);
   slider.nextElementSibling.textContent = slider.value + '%';

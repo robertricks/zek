@@ -1,4 +1,9 @@
 // Earth -> Arkansas -> mansion -> gaming room -> rage -> Segway + 0DTE calls
+import { poeScreen, monitorBattle } from './desk-game.js';
+export { poeScreen };
+import { deepSky, poolside } from './outdoor-life.js';
+import { alarmTrim, ticker, gameShelves, sconces } from "./interiors.js";
+import { studio, gardens, runner, rugBorder } from './set-detail.js';
 import { THREE, V, G, C, FX, $, TAU, ease, rand, pick, clamp, lerp, damp, newScene, shot, camTo, fly, orbit, onUpdate, tween, wait, fade, cine, hint, say, reveal, ui, minigame, setMoney, fmt, pop, shake, music, sfx, setBloom, clockAlarm, onEnd } from './core.js';
 import * as K from './models.js';
 import { hoard, ROOMS } from './props.js';
@@ -74,6 +79,7 @@ export function stars(s, n = 1800, r = 900) { const p = []; for (let i = 0; i < 
 
 export async function titleScene(onChapters) {
   const s = newScene({ bg: 0x03040a, amb: .16, env: .05, sun: 3.4, sunPos: [-40, 18, 40], area: 1 }); stars(s); setBloom(.3, .95);
+  deepSky(s);
   const e = earth(s); let spin = 1; e.rotation.y = -1.2; onUpdate(dt => { e.rotation.y += dt * .03 * spin; e.clouds.rotation.y += dt * .006; }); orbitISS(s, { k: .74 }); music('space');
   innerWidth < innerHeight ? shot([0, 3, 34], [0, -16.5, 0], 40) : shot([-8, 3, 33], [-9, 0, 0], 40); fade(0, 1.4); document.body.classList.add('nohud');
   const t = ui(`<h1>ZEK</h1><h2>The Oracle of<br>Little Rock</h2><div class="row"><button class="btn green" id="go">Start the day</button><button class="btn alt" id="ch">Pick a scene</button></div>`, 'title');
@@ -106,10 +112,13 @@ export async function mansionScene() {
     for (let i = -3; i < 4; i++) { const x = i * 30 + 12, h = grp(x, 0, ZR + 24, s), wl = mat(pick([0xd8c9a8, 0xb9c6cf, 0xc99a7a, 0xe6e2d6]), { roughness: .95 }); box(11, 4.2, 8, wl, 0, 2.1, 0, h); const rf = K.M(new THREE.CylinderGeometry(.01, .7071, 1, 4, 1), mat(0x59453a, { roughness: 1 }), 0, 0, 0, grp(0, 5.4, 0, h)); rf.rotation.y = Math.PI / 4; rf.parent.scale.set(12.4, 2.5, 9.4); box(1.1, 2.1, .1, mat(0x5a2d14), 0, 1.05, -4.03, h); for (const k of [-1, 1]) box(1.8, 1.3, .1, mat(0x9fc4dc, { roughness: .1 }), k * 3.2, 2.3, -4.03, h); const pth = slab(1.5, 12, x, ZR + 14, .07); pth.castShadow = false; K.tree(x + 9, ZR + 17, rand(1.4, 2.2), s); }
   }
   cyl(3, 3.2, .7, mat(0xefe8d8), 0, .35, 15, s, 48); cyl(2.7, 2.7, .1, mat(0x3aa7d8, { roughness: .05 }), 0, .7, 15, s, 48); cyl(.8, 1, 1.5, mat(0xefe8d8), 0, 1.1, 15, s);
+  const water=gardens(s);
+  onUpdate((dt,t)=>{water.scale.y=1+.022*Math.sin(t*4.2);});
   const au = K.makeZek(); au.pose('cheer', true); au.update(0); au.root.traverse(o => { if (o.isMesh && o.material !== au.faceMat) o.material = mat(0xf0b92c, { metalness: 1, roughness: .22 }); }); au.root.scale.setScalar(1.7); au.root.position.set(0, 1.8, 15); s.add(au.root);
   for (let i = 0; i < 46; i++) { const a = rand(TAU), r = rand(27, 85), x = Math.cos(a) * r, z = Math.sin(a) * r; if ((Math.abs(x) < 7 && z > 0) || (z > 6 && x > -26 && x < 30) || (z > 44 && z < 94)) continue; /* keep the flight path clear */ K.tree(x, z, rand(1.3, 2.9), s, pick([0x2f7a3c, 0x3f8a3a, 0x276b3a])); } for (let i = 0; i < 9; i++) for (const k of [-1, 1]) { rbox(1.5, 1.1, 1.5, .34, mat(0x2c6e37, { roughness: 1 }), k * 3.7, .55, 24 + i * 2.45, s); for (let j = 0; j < 5; j++) sph(.13, mat(pick([0xff5f8a, 0xffffff, 0xffcf4a])), k * 3.7 + rand(-.6, .6), 1.1 + rand(.08), 24 + i * 2.45 + rand(-.6, .6), s); }
   for (let i = 0; i < 9; i++) { if (Math.abs(Math.sin(i / 9 * TAU) * 190 - 61) < 75) continue; const h = sph(rand(24, 46), mat(0x5d9560, { roughness: 1 }), Math.cos(i / 9 * TAU) * 190, -8, Math.sin(i / 9 * TAU) * 190, s, 1.8, .7, 1); h.castShadow = false; }
   const po = rbox(9, .3, 5, .09, mat(0x35b7e8, { roughness: .04 }), 21, .22, 13, s); rbox(10.4, .3, 6.4, .06, mat(0xf0eadb), 21, .1, 13, s); const car = K.makeVolvo(); car.position.set(-7.5, .125, 13); car.rotation.y = .6; s.add(car);
+  poolside(s,po);
   for (const k of [-1, 1]) { rbox(1.1, 3.4, 1.1, .08, mat(0xb8a98d), k * 3.3, 1.7, 47, s); sph(.5, mat(0xf0b92c, { metalness: 1, roughness: .25 }), k * 3.3, 3.8, 47, s); } const sg = sign('ORACLE MANOR\nLITTLE ROCK, AR', { w: 6.2, h: 1.7, fg: '#f0c64a', bg: '#143a25', size: 130 }); sg.position.set(8, 1.75, 47.4); s.add(sg);
   onUpdate(() => { for (let i = 0; i < 2; i++) FX.emit(V(0, 4.9, 15), { n: 2, color: 0xbfeaff, speed: 1.2, up: 3.4, g: 9, life: 1.1, size: .16, drag: .1, alpha: .6, glow: false, floor: .7 }); });
   const ct = tex(256, 256, (c, W) => { for (let i = 0; i < 30; i++) { const x = rand(60, 196), y = rand(90, 166), r = rand(20, 56), g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(255,255,255,.4)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, W, W); } }); for (let i = 0; i < 26; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: ct, transparent: true, depthWrite: false, fog: false })), a = i * 2.4, r = 16 + (i % 7) * 11, k = rand(34, 70); m.scale.set(k, k * .6, 1); m.position.set(8 + Math.cos(a) * r, rand(120, 200), 78 + Math.sin(a) * r); s.add(m); }
@@ -119,37 +128,68 @@ export async function mansionScene() {
 }
 
 export function gamingRoom(s, screenDraw, fill = 0) {
+  // Keep the full-resolution shadow texture, refreshing it at 30 Hz.
+  // Paused introduction cards can keep using the last completed shadow.
+  const shadow=s.userData.sun.shadow;
+  shadow.autoUpdate=false;
+  shadow.needsUpdate=true;
+  let shadowTime=0;
+  onUpdate(dt=>{
+    shadowTime+=dt;
+    if(shadowTime>=1/30){
+      shadow.needsUpdate=true;
+      shadowTime%=1/30;
+    }
+  });
   K.room(s, 13, 5, 11, { wall: 0x272b45, floor: mat(0xffffff, { map: K.plankTex([3, 3], [74, 48, 36]), roughness: .82 }), ceil: 0x141624 });
   const wt = K.woodTex([112, 62, 28]), wd = mat(0xffffff, { map: wt, roughness: .38 }), dk = mat(0x4a2712, { roughness: .5 }); const D = grp(0, 0, -2.1, s);
-  rbox(5.6, .14, 1.55, .05, wd, 0, .95, 0, D); for (const k of [-1, 1]) { rbox(1.0, .88, 1.3, .03, wd, k * 2.15, .45, 0, D); for (let i = 0; i < 3; i++) { rbox(.86, .24, .04, .015, dk, k * 2.15, .2 + i * .27, .66, D); sph(.03, mat(0xe0b040, { metalness: 1, roughness: .2 }), k * 2.15, .2 + i * .27, .7, D); } } box(5.5, .03, .03, glow(0x9b4dff, 3), 0, .86, .74, D);
-  const T = tex(1024, 460, () => { }); const drawT = () => { screenDraw(T.g, 1024, 460, G.time); T.needsUpdate = true; }; drawT();
+  const handle=mat(0xe0b040,{metalness:1,roughness:.2});
+  rbox(5.6, .14, 1.55, .05, wd, 0, .95, 0, D); for (const k of [-1, 1]) { rbox(1.0, .88, 1.3, .03, wd, k * 2.15, .45, 0, D); for (let i = 0; i < 3; i++) { rbox(.86, .24, .04, .015, dk, k * 2.15, .2 + i * .27, .66, D); sph(.03, handle, k * 2.15, .2 + i * .27, .7, D); } } box(5.5, .03, .03, glow(0x9b4dff, 3), 0, .86, .74, D);
+  const T=tex(1024,460,(c,w,h)=>screenDraw(c,w,h,G.time));
   const main = K.makeMonitor(1.75, .8, T); main.position.set(0, 1.62, -.5); D.add(main);
+  if(screenDraw===poeScreen)monitorBattle(main);
   const side = (kind) => tex(512, 320, (c, W, H) => { c.fillStyle = '#0a0f18'; c.fillRect(0, 0, W, H); if (kind) { c.strokeStyle = '#28324a'; for (let i = 0; i < 9; i++) c.strokeRect(0, i * 40, W, 40); let y = 230; for (let i = 0; i < 42; i++) { const n = clamp(y + rand(-26, 24), 30, 280), u = n < y; c.fillStyle = u ? '#2fe07a' : '#ff4b4b'; c.fillRect(8 + i * 12, Math.min(y, n), 8, Math.abs(y - n) + 3); y = n; } c.fillStyle = '#fff'; c.font = '34px Bungee'; c.fillText('AMD 0DTE', 16, 42); } else { c.fillStyle = '#2b2d42'; c.fillRect(0, 0, 130, H); for (let i = 0; i < 8; i++) { c.fillStyle = pick(['#5865f2', '#2fbf6b', '#ff7a45', '#5aa9ff']); c.beginPath(); c.arc(28, 28 + i * 38, 13, 0, TAU); c.fill(); c.fillStyle = '#c9cfe0'; c.fillRect(48, 22 + i * 38, rand(30, 70), 10); c.fillRect(160, 20 + i * 38, rand(80, 310), 12); } } });
-  for (const k of [-1, 1]) { const m = K.makeMonitor(1.05, .66, side(k > 0)); m.position.set(k * 1.42, 1.56, -.36); m.rotation.y = -k * .42; D.add(m); }
+  for (const k of [-1, 1]) { const display=side(k>0); if(k>0)ticker(display); const m = K.makeMonitor(1.05, .66, display); m.position.set(k * 1.42, 1.56, -.36); m.rotation.y = -k * .42; D.add(m); }
   const pc = K.makePC(); pc.position.set(2.28, 1.02, -.12); pc.rotation.y = -1.2; D.add(pc); const loot = hoard(); loot.position.set(-4.75, 0, -.5); D.add(loot); lamp(s, 0xffb85a, 7, -4.2, 1.6, -1.6, 5);
-  const kb = rbox(.62, .035, .22, .012, mat(0x101218), -.1, 1.045, .56, D); const keys = new THREE.InstancedMesh(new THREE.BoxGeometry(.032, .015, .034), new THREE.MeshBasicMaterial(), 56), kc = new THREE.Color(), km = new THREE.Matrix4(); keys.frustumCulled = false; for (let n = 0; n < 56; n++) { keys.setMatrixAt(n, km.makeTranslation(-.375 + (n % 14) * .042, 1.068, .485 + Math.floor(n / 14) * .047)); keys.setColorAt(n, kc); } D.add(keys); rbox(.09, .04, .14, .02, mat(0x15171c), .34, 1.045, .56, D); box(.02, .005, .06, glow(0x2fff8a, 3), .34, 1.068, .55, D); const mp = rbox(1.5, .012, .5, .005, mat(0x14432a), .1, 1.026, .5, D); mp.castShadow = false;
-  const mic = grp(0, 0, 0, D); K.tube([[-1.9, 1.02, -.3], [-1.75, 1.6, -.1], [-1.1, 1.75, .25]], .016, mat(0x111111), mic); cyl(.05, .05, .17, mat(0x24262e), -1.05, 1.72, .27, mic); const can = K.canProp(); can.position.set(.95, 1.12, .45); D.add(can); for (const [x, z, r] of [[.66, .24, .15], [.84, .16, -.3], [-.62, .3, .25]]) { const b = K.soylent(); b.position.set(x, 1.02, z); b.rotation.y = r; b.scale.setScalar(1.15); D.add(b); } { const b = K.soylent(true); b.scale.setScalar(1.15); b.position.set(.56, 1.088, .56); b.rotation.set(0, .5, -Math.PI / 2); D.add(b); } const mug = grp(-1.2, 1.02, .3, D), mm = mat(0xc62f2f, { roughness: .3, side: 2 }); K.M(new THREE.CylinderGeometry(.06, .052, .13, 28, 1, true), mm, 0, .065, 0, mug); cyl(.052, .052, .01, mm, 0, .006, 0, mug); cyl(.056, .056, .004, mat(0x1a0d06, { roughness: .1 }), 0, .1, 0, mug); K.M(new THREE.TorusGeometry(.035, .011, 8, 20), mm, .07, .065, 0, mug);
+  const kb = rbox(.62, .035, .22, .012, mat(0x101218), -.1, 1.045, .56, D); const keys = new THREE.InstancedMesh(new THREE.BoxGeometry(.032, .015, .034), new THREE.MeshBasicMaterial(), 56), kc = new THREE.Color(), km = new THREE.Matrix4();  for (let n = 0; n < 56; n++) { keys.setMatrixAt(n, km.makeTranslation(-.375 + (n % 14) * .042, 1.068, .485 + Math.floor(n / 14) * .047)); keys.setColorAt(n, kc); } D.add(keys); rbox(.09, .04, .14, .02, mat(0x15171c), .34, 1.045, .56, D); box(.02, .005, .06, glow(0x2fff8a, 3), .34, 1.068, .55, D); const mp = rbox(1.5, .012, .5, .005, mat(0x14432a), .1, 1.026, .5, D); mp.castShadow = false;
+  const mic=grp(0,0,0,D);
+  const can = K.canProp(); can.position.set(.95, 1.12, .45); D.add(can); for (const [x, z, r] of [[.66, .24, .15], [.84, .16, -.3], [-.62, .3, .25]]) { const b = K.soylent(); b.position.set(x, 1.02, z); b.rotation.y = r; b.scale.setScalar(1.15); D.add(b); } { const b = K.soylent(true); b.scale.setScalar(1.15); b.position.set(.56, 1.088, .56); b.rotation.set(0, .5, -Math.PI / 2); D.add(b); } const mug = grp(-1.2, 1.02, .3, D), mm = mat(0xc62f2f, { roughness: .3, side: 2 }); K.M(new THREE.CylinderGeometry(.06, .052, .13, 28, 1, true), mm, 0, .065, 0, mug); cyl(.052, .052, .01, mm, 0, .006, 0, mug); cyl(.056, .056, .004, mat(0x1a0d06, { roughness: .1 }), 0, .1, 0, mug); K.M(new THREE.TorusGeometry(.035, .011, 8, 20), mm, .07, .065, 0, mug);
   const nz = tex(1024, 256, (c, W, H) => { c.textAlign = 'center'; c.font = '104px Bungee'; c.fillStyle = '#ff5fc0'; c.shadowColor = '#ff2ea6'; c.shadowBlur = 24; c.fillText('ORACLE MODE', W / 2, 160); }); const ne = plane(4.4, 1.1, new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffffff, emissiveMap: nz, emissiveIntensity: 2.2, map: nz, transparent: true }), 0, 3.35, -5.42, s); ne.castShadow = false;
-  for (const [i, k] of ['king', 'space'].entries()) { const p = K.portrait(k); p.position.set(i ? 4.6 : -4.6, 2.9, -5.4); s.add(p); }
+  for (const [i, k] of ['king', 'space'].entries()) { const p = K.fuse(K.portrait(k)); p.position.set(i ? 4.6 : -4.6, 2.9, -5.4); s.add(p); }
   const bd = grp(4.7, 0, 1.9, s); rbox(2.6, .4, 3.4, .08, dk, 0, .3, 0, bd); rbox(2.5, .35, 3.2, .15, mat(0xe9e4f5), 0, .62, 0, bd); rbox(2.55, .22, 2.3, .1, mat(0x1f8f4b, { roughness: 1 }), 0, .76, -.45, bd); rbox(1.0, .22, .6, .1, mat(0xffffff), -.55, .88, 1.2, bd); rbox(1.0, .22, .6, .1, mat(0xffffff), .55, .88, 1.2, bd); rbox(2.7, 1.5, .16, .06, dk, 0, .9, 1.72, bd);
-  const rg = K.M(new THREE.CircleGeometry(2, 48), mat(0x3a2a6a, { roughness: 1 }), 0, .012, .2, s); rg.rotation.x = -Math.PI / 2; const wn = plane(2.2, 2.2, glow(0xbfe2ff, 1.3), -6.46, 2.6, .6, s); wn.rotation.y = Math.PI / 2; for (const a of [[.06, 2.3, 0, 0], [.06, .06, 0, 0]]) { box(.05, 2.3, .07, mat(0xffffff), -6.44, 2.6, .6, s); box(.05, .07, 2.3, mat(0xffffff), -6.44, 2.6, .6, s); }
+  const rg = K.M(new THREE.CircleGeometry(2, 48), mat(0x3a2a6a, { roughness: 1 }), 0, .012, .2, s); rg.rotation.x = -Math.PI / 2; const wn = plane(2.2, 2.2, glow(0xbfe2ff, 1.3), -6.46, 2.6, .6, s); wn.rotation.y = Math.PI / 2;
+  wn.castShadow=false;
+  const frame=mat(0xe5e7ef);
+  box(.05,2.3,.07,frame,-6.44,2.6,.6,s).castShadow=false;
+  box(.05,.07,2.3,frame,-6.44,2.6,.6,s).castShadow=false;
+  studio(D,bd,mic);
+  gameShelves(s,D,ne);
+  rugBorder(rg,2,0x6f54a7,0xa88ece);
   holidayWall(s, 5.5); const mega = megaComputer(s, { fill }); lamp(s, 0xff4fc3, 9, -3.5, 3, -3.6, 11); lamp(s, 0x3f7bff, 16, 3.8, 3, -3.4, 11); lamp(s, 0xffd9b0, 15, 0, 4.3, 2.4, 12); lamp(s, 0xfff0dd, 3.4, 0, 1.7, -1.7, 4);
-  let last = 0; onUpdate((dt, t) => { pc.update(dt, t); loot.update(dt, t); for (let n = 0; n < 56; n++) keys.setColorAt(n, kc.setHSL((t * .25 + (n % 14) * .05 + Math.floor(n / 14) * .03) % 1, 1, .5).multiplyScalar(1.6)); keys.instanceColor.needsUpdate = true; if (t - last > .08 || t < last) { last = t; drawT(); } });
+  onUpdate((dt,t)=>{
+    if(!dt)return;
+    pc.update(dt);
+    loot.update(dt,t);
+    for(let n=0;n<56;n++)keys.setColorAt(n,kc.setHSL((t*.25+(n%14)*.05+Math.floor(n/14)*.03)%1,1,.5).multiplyScalar(1.6));
+    keys.instanceColor.needsUpdate=true;
+  });
   const seat = grp(0, 0, .02, s); seat.rotation.y = Math.PI; onUpdate(() => { mega.seat.z = seat.position.z; }); const chair = K.makeChair(); seat.add(chair); K.fuse(D, [mic, pc, loot]); return { seat, chair, mic, mega, desk: D, main, keys: V(-.1, 1.1, -1.5) };
 }
-export function poeScreen(c, W, H, t) { // attract screen for the in-game game
-  const g = c.createRadialGradient(W / 2, H / 2, 20, W / 2, H / 2, W / 2); g.addColorStop(0, '#4a3426'); g.addColorStop(1, '#090607'); c.fillStyle = g; c.fillRect(0, 0, W, H);
-  for (let i = 0; i < 26; i++) { const a = i * 2.4 + t * .4, r = 90 + (i * 53 % 220), x = W / 2 + Math.cos(a) * r * 1.6, y = H / 2 + Math.sin(a) * r * .7; c.fillStyle = '#5d6b3a'; c.beginPath(); c.arc(x, y, 13, 0, TAU); c.fill(); c.fillStyle = '#ff3b1a'; c.fillRect(x - 5, y - 3, 3, 3); c.fillRect(x + 3, y - 3, 3, 3); }
-  for (let i = 0; i < 9; i++) { const a = t * 3 + i * .7; c.fillStyle = `rgba(255,${140 + i * 10},40,.85)`; c.beginPath(); c.arc(W / 2 + Math.cos(a) * (40 + i * 18), H / 2 + Math.sin(a) * (24 + i * 10), 9, 0, TAU); c.fill(); }
-  c.fillStyle = '#1f8f4b'; c.beginPath(); c.arc(W / 2, H / 2, 23, 0, TAU); c.fill(); c.fillStyle = '#f3cfaa'; c.beginPath(); c.arc(W / 2, H / 2 + 3, 16, 0, TAU); c.fill(); c.fillStyle = '#b3100f'; c.beginPath(); c.arc(70, H - 66, 54, 0, TAU); c.fill(); c.fillStyle = '#1b45c9'; c.beginPath(); c.arc(W - 70, H - 66, 54, 0, TAU); c.fill(); for (let i = 0; i < 8; i++) { c.fillStyle = '#2a2015'; c.fillRect(W / 2 - 230 + i * 58, H - 62, 50, 50); }
-  c.fillStyle = '#e8c878'; c.font = '800 30px Cinzel'; c.textAlign = 'center'; c.fillText('PATH OF EXILE', W / 2, 44);
-}
-
 export async function bedroomScene() {
   const s = newScene({ bg: 0x0b0d18, amb: .45, env: .28, sun: .55, sunPos: [-5, 6, 5], area: 8 }); const R = gamingRoom(s, poeScreen); setBloom(.5, .95);
   const z = K.makeZek(); z.pose('sit', true); z.root.position.set(0, .14, .22); R.seat.add(z.root); R.seat.position.z = -.84; let typing = 1; z.reach = { L: { p: V(), w: 1 }, R: { p: V(), w: 1 } }; onUpdate((dt, t) => { z.reach.L.p.set(-.26 + Math.sin(t * 9) * .05, 1.13 + Math.max(0, Math.sin(t * 21)) * .035, -1.47); z.reach.R.p.set(.12 + Math.sin(t * 7) * .05, 1.13 + Math.max(0, Math.sin(t * 17 + 1)) * .035, -1.47); for (const k of ['L', 'R']) z.reach[k].w = damp(z.reach[k].w, typing, 9, dt); z.update(dt); });
   const cl = grp(-1.62, 1.03, .34, R.desk); cl.rotation.y = .35; rbox(.44, .24, .16, .05, mat(0x15171c, { roughness: .3 }), 0, .13, 0, cl); const face = sign('8:59', { w: .38, h: .18, fg: '#ff3b2a', bg: '#140302', size: 330, em: 1.6 }); face.position.set(0, .13, .083); cl.add(face); const face9 = sign('9:00', { w: .38, h: .18, fg: '#ff3b2a', bg: '#140302', size: 330, em: 2.4 }); face9.position.copy(face.position); cl.add(face9); face9.visible = false; let hush = null; onEnd(() => hush && hush()); const bell = sph(.045, glow(0xff3b2a, 2), 0, .27, 0, cl); const stk = sign('BEDTIME', { w: .3, h: .09, fg: '#111', bg: '#ffe27a', size: 200 }); stk.position.set(.05, .035, .095); stk.rotation.z = .06; cl.add(stk);
-  for (let i = 0; i < 9; i++) { const c = K.canProp(); c.position.set(-2.62 + (i % 3) * .14, 1.12 + Math.floor(i / 3) * .2, .3 + (i % 2) * .05); R.desk.add(c); } let ring = 0; onUpdate((dt, t) => { cl.position.x = -1.62 + (ring ? rand(-.012, .012) : 0); cl.rotation.z = ring ? Math.sin(t * 60) * .07 : 0; bell.visible = !ring || Math.sin(t * 24) > 0; });
+  alarmTrim(cl);
+  // One label texture and one geometry batch per material for the stack.
+  const stack=grp(-2.62,1.135,.3,R.desk), can=K.canProp();
+  for(let i=0;i<9;i++){
+    const c=i?can.clone():can;
+    c.position.set(i%3*.137,Math.floor(i/3)*.228,(i%2)*.029);
+    c.rotation.y=.12*Math.sin(i*4);
+    stack.add(c);
+  }
+  K.fuse(stack);
+  let ring = 0; onUpdate((dt, t) => { cl.position.x = -1.62 + (ring ? rand(-.012, .012) : 0); cl.rotation.z = ring ? Math.sin(t * 60) * .07 : 0; bell.visible = !ring || Math.sin(t * 24) > 0; });
   music('chill'); cine(true); shot([-5.2, 3.9, 1.6], [0, 1.1, .2], 54); fade(0, .9);
   await camTo([-3.3, 1.95, -.1], [.2, 1.3, -1.35], 46, 2.4); await camTo([1.75, 1.75, .4], [2.2, 1.55, -2.3], 40, 2.2); hint('NVIDIA + AMD'); await wait(1.2); hint(''); shot([-2.4, 2.1, 1.1], [-4.8, .7, -2.5], 42); hint('Petty cash'); await camTo([-3.0, 1.45, -.2], [-4.75, .75, -2.6], 38, 2.5, ease.soft); hint('');
   shot([1.9, 1.9, -.4], [0, 1.35, -1], 44); typing = 0; tween(1.1, k => { R.seat.position.z = lerp(-.84, .02, k); }, ease.inOut); await camTo([-1.15, 1.85, -1.5], [.1, 1.4, .1], 44, 1.6);
@@ -250,10 +290,14 @@ export async function rageScene() {
 export function hallway(s) {
   const len = 40, seg = grp(0, 0, 0, s), wall = mat(0x6b1f2a, { roughness: .9 }), wh = mat(0xf0e9da, { roughness: .6 }), au = mat(0xd9a932, { metalness: .9, roughness: .3 }), fl = mat(0xffffff, { map: K.marbleTex([1, 8]), roughness: .16 }), wl = [], ww = [], gg = [], lt = [], DW = 3.3, DH = 3.05;
   const b = (L, w, h, d, x, y, z) => L.push(at3(new THREE.BoxGeometry(w, h, d), x, y, z));
-  for (let i = 0; i < 5; i++) { const z = -16 + i * 8; for (const k of [-1, 1]) { b(wl, .1, 4.6, 8 - DW, k * 2.75, 2.3, z + 4); b(wl, .1, 4.6 - DH, DW, k * 2.75, (4.6 + DH) / 2, z); b(ww, .06, 1, 8 - DW, k * 2.68, .5, z + 4); b(gg, .1, .08, 8 - DW, k * 2.66, 1.03, z + 4); b(ww, .16, .2, 8, k * 2.62, 4.5, z); for (const q of [-1, 1]) b(gg, .2, DH + .12, .14, k * 2.69, DH / 2 + .06, z + q * (DW / 2 + .02)); b(gg, .2, .16, DW + .3, k * 2.69, DH + .1, z); ww.push(at3(new THREE.CylinderGeometry(.17, .2, 4.4, 16), k * 2.5, 2.2, z + 4)); b(gg, .5, .16, .5, k * 2.5, 4.4, z + 4); b(ww, .5, .16, .5, k * 2.5, .08, z + 4); }
+  for (let i = 0; i < 5; i++) { const z = -16 + i * 8; for (const k of [-1, 1]) { sconces(gg,lt,k,z+5.32); b(wl, .1, 4.6, 8 - DW, k * 2.75, 2.3, z + 4); b(wl, .1, 4.6 - DH, DW, k * 2.75, (4.6 + DH) / 2, z); b(ww, .06, 1, 8 - DW, k * 2.68, .5, z + 4); b(gg, .1, .08, 8 - DW, k * 2.66, 1.03, z + 4); b(ww, .16, .2, 8, k * 2.62, 4.5, z); for (const q of [-1, 1]) b(gg, .2, DH + .12, .14, k * 2.69, DH / 2 + .06, z + q * (DW / 2 + .02)); b(gg, .2, .16, DW + .3, k * 2.69, DH + .1, z); ww.push(at3(new THREE.CylinderGeometry(.17, .2, 4.4, 16), k * 2.5, 2.2, z + 4)); b(gg, .5, .16, .5, k * 2.5, 4.4, z + 4); b(ww, .5, .16, .5, k * 2.5, .08, z + 4); }
     gg.push(at3(new THREE.CylinderGeometry(.02, .02, .8, 6), 0, 4.2, z), at3(new THREE.TorusGeometry(.42, .025, 8, 28), 0, 3.75, z, Math.PI / 2)); for (let q = 0; q < 7; q++) lt.push(at3(new THREE.SphereGeometry(.05, 10, 8), Math.cos(q / 7 * TAU) * .42, 3.84, z + Math.sin(q / 7 * TAU) * .42)); }
-  const sideOf = q => { q.computeBoundingBox(); const x = (q.boundingBox.min.x + q.boundingBox.max.x) / 2; return x > .6 ? 1 : x < -.6 ? -1 : 0; }, Gs = [[wl, wall], [ww, wh], [gg, au], [lt, glow(0xffd9a0, 4)]].flatMap(([L, m]) => [-1, 0, 1].map(k => [L.filter(q => sideOf(q) === k), m, k]).filter(q => q[0].length).map(([Q, m2, k]) => [glue(Q), m2, k])), sides = { '-1': [], 0: [], 1: [] }, edge = mat(0x3a1a14, { roughness: .8 }), ports = ['mona', 'king', 'space', 'chart'].map(k => K.portrait(k));
-  for (let n = -1; n < 2; n++) { const g = grp(0, 0, n * len, seg); const f = plane(5.4, len, fl, 0, 0, 0, g); f.rotation.x = -Math.PI / 2; f.castShadow = false; const cp = plane(1.9, len, mat(0x8a1626, { roughness: 1 }), 0, .012, 0, g); cp.rotation.x = -Math.PI / 2; cp.castShadow = false; for (const k of [-1, 1]) { const e = plane(.07, len, au, k * .9, .018, 0, g); e.rotation.x = -Math.PI / 2; e.castShadow = false; } const c = plane(5.4, len, wh, 0, 4.6, 0, g); c.rotation.x = Math.PI / 2; c.castShadow = false; for (const [q, m, k] of Gs) { const o = K.M(q, m, 0, 0, 0, g); o.castShadow = false; sides[k].push(o); } for (const k of [-1, 1]) for (const [y, h, m] of [[-.02, .04, au], [-.3, .52, edge], [4.62, .04, au], [4.86, .44, edge]]) box(.08, h, len, m, k * 2.74, y, 0, g).castShadow = false; for (let i = 0; i < 5; i++) for (const k of [-1, 1]) { const p = ports[(i + (k > 0 ? 2 : 0)) % 4].clone(); p.position.set(k * 2.64, 2.45, -16 + i * 8 + 2.75); p.rotation.y = -k * Math.PI / 2; g.add(p); sides[k].push(p); } }
+  const flames=glow(0xffd9a0, 4);
+  const sideOf = q => { q.computeBoundingBox(); const x = (q.boundingBox.min.x + q.boundingBox.max.x) / 2; return x > .6 ? 1 : x < -.6 ? -1 : 0; }, Gs = [[wl, wall], [ww, wh], [gg, au], [lt, flames]].flatMap(([L, m]) => [-1, 0, 1].map(k => [L.filter(q => sideOf(q) === k), m, k]).filter(q => q[0].length).map(([Q, m2, k]) => [glue(Q), m2, k])), sides = { '-1': [], 0: [], 1: [] }, edge = mat(0x3a1a14, { roughness: .8 }), ports = ['mona', 'king', 'space', 'chart'].map(k => K.fuse(K.portrait(k)));
+  const runnerMat=runner();
+  // The chandelier and both runs of sconces share the same material.
+  onUpdate((dt,t)=>{flames.emissiveIntensity=3.55+.19*Math.sin(6*t)+.17*Math.sin(9.5*t);});
+  for (let n = -1; n < 2; n++) { const g = grp(0, 0, n * len, seg); const f = plane(5.4, len, fl, 0, 0, 0, g); f.rotation.x = -Math.PI / 2; f.castShadow = false; const cp = plane(1.9, len, runnerMat, 0, .012, 0, g); cp.rotation.x = -Math.PI / 2; cp.castShadow = false; for (const k of [-1, 1]) { const e = plane(.07, len, au, k * .9, .018, 0, g); e.rotation.x = -Math.PI / 2; e.castShadow = false; } const c = plane(5.4, len, wh, 0, 4.6, 0, g); c.rotation.x = Math.PI / 2; c.castShadow = false; for (const [q, m, k] of Gs) { const o = K.M(q, m, 0, 0, 0, g); o.castShadow = false; if(m===flames)o.name='Hall lighting'; sides[k].push(o); } for (const k of [-1, 1]) for (const [y, h, m] of [[-.02, .04, au], [-.3, .52, edge], [4.62, .04, au], [4.86, .44, edge]]) box(.08, h, len, m, k * 2.74, y, 0, g).castShadow = false; for (let i = 0; i < 5; i++) for (const k of [-1, 1]) { const p = ports[(i + (k > 0 ? 2 : 0)) % 4].clone(); p.position.set(k * 2.64, 2.45, -16 + i * 8 + 2.75); p.rotation.y = -k * Math.PI / 2; g.add(p); sides[k].push(p); } }
   // rooms: dealt left and right, one pair every eight metres
   const LOOP = 64, rooms = ROOMS.map(([name, make], i) => { const [g, up] = make(), o = grp(0, 0, 0, s), k = i % 2 ? -1 : 1; g.position.x = 2.78; o.rotation.y = k > 0 ? 0 : Math.PI; o.add(g); const t = sign(name, { w: 3.1, h: .5, fg: '#ffe9b0', bg: '#2a1210', size: 130, em: .5 }); t.position.set(2.62, DH + .52, 0); t.rotation.y = -Math.PI / 2; o.add(t); g.traverse(q => { if (q.isMesh) q.castShadow = false; }); return { o, up, k, z: Math.floor(i / 2) * 8 - 32 }; });
   lamp(s, 0xffd3a0, 14, 0, 3.4, 3, 13); lamp(s, 0xffd3a0, 18, 0, 3.4, -5, 13); lamp(s, 0xffe6c4, 2.5, 0, 2, 3.4, 7); let off = 0, run = 0, gone = 0; const place = () => { seg.position.z = -off; for (const r of rooms) { const q = r.z - run + 44; r.o.position.z = ((q % LOOP) + LOOP) % LOOP - 44; r.o.visible = gone ? r.k !== gone && Math.abs(r.o.position.z) < 19 : r.o.position.z > -40 && r.o.position.z < 10; } }; place();

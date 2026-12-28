@@ -15,7 +15,7 @@ async function check() {
       const file = new URL(route.request().url()).pathname.slice(1);
       if (!file) return route.fulfill({ contentType: 'text/html', body: '<button>Play</button>' });
       if (/^[a-z-]+\.js$/.test(file)) return route.fulfill({ contentType: 'text/javascript', body: readFileSync(file) });
-      if (!/^score\/original[a-z]+\.ogg$/.test(file)) return route.abort();
+      if (!/^score\/(original|doc)[a-z]+\.ogg$/.test(file)) return route.abort();
       if (missing) return route.fulfill({ status: 404, body: 'missing' });
       return route.fulfill({ contentType: 'audio/ogg', body: readFileSync(file) });
     });
@@ -84,7 +84,7 @@ async function check() {
     const stress = await page.evaluate(async () => {
       for (let frame = 0; frame < 50; frame++) {
         for (let i = 0; i < 3; i++) {
-          a.sfx.blast(1.4, .3); a.sfx.bigBlast(1.3, -.3); a.sfx.ping(); a.sfx.dirt();
+          a.sfx.blast(1.4, .3); a.sfx.bigBlast(1.3, -.3); a.sfx.ping(); a.sfx.dirt(); a.sfx.armorHit(.3);
           if (frame % 4 === 0) a.sfx.crumble();
         }
         await new Promise(r => setTimeout(r, 40));
@@ -94,6 +94,33 @@ async function check() {
     });
     console.log('Overlapping impacts', stress);
     assert.ok(stress.peak < 150, 'bounded concurrent effects, including short fades');
+    await page.waitForFunction(() => stats().active === 0, null, { timeout: 6000 });
+    // Exercise the chapter-specific mix at the real reload cadence, including
+    // overlapping secondary detonations and the directional turret warning.
+    const valley = await page.evaluate(async () => {
+      resetPeak();
+      const motor = a.tankMotor();
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      for (let i = 0; i < 4; i++) {
+        const pan = i%2 ? -.7 : .7;
+        motor.set(i/3);
+        a.sfx.bullGun(i===3);
+        a.sfx.bearAim(-pan);
+        await wait(110);
+        for (let j=0;j<8;j++) {
+          a.sfx.woodBreak(pan,10,true);
+          a.sfx.valleyBlast(1.15,pan,15);
+        }
+        await wait(170);
+        a.sfx.valleyBlast(1.15,-pan,16);
+        a.sfx.bearGun(-pan,24);
+        await wait(340);
+      }
+      motor.stop();
+      return { ...stats(), output:peak() };
+    });
+    console.log('Vietnam combat',valley);
+    assert.ok(valley.peak < 100 && valley.output > .001 && valley.output < 1);
     await page.waitForFunction(() => stats().active === 0, null, { timeout: 6000 });
     // Tank chain reaction. One shell can hit a drum, collapse a hut and
     // topple multiple palms. The next cannon shot must still get through.
@@ -124,6 +151,25 @@ async function check() {
       await page.evaluate(name => a.music(name), name);
       await page.waitForFunction(name => a.probe().loop && a.probe().track === name, name, { timeout: 6000 });
     }
+    assert.equal(await page.evaluate(() => a.getDocAudio()), false);
+    await page.evaluate(() => a.setDocAudio(true));
+    for (const name of [...names, 'flight', 'headwinds', 'overdrive']) {
+      await page.evaluate(name => a.music(name), name);
+      const key = 'doc' + (name === 'flight' ? 'boss' : name);
+      await page.waitForFunction(key => a.probe().recording === key, key, { timeout: 6000 });
+    }
+    // Switch arrangements while the scene menu holds the audio clock.
+    await page.evaluate(() => a.pauseAudio(true));
+    await page.waitForFunction(() => !a.audioOn());
+    await page.evaluate(() => {
+      a.setDocAudio(false);
+      a.setDocAudio(true);
+      a.setDocAudio(false);
+    });
+    await page.waitForFunction(() => a.probe().recording === 'originalboss');
+    assert.equal(await page.evaluate(() => a.audioOn()), false);
+    await page.evaluate(() => a.pauseAudio(false));
+    await page.waitForFunction(() => a.audioOn());
     await page.evaluate(() => a.music('trade'));
     await page.waitForFunction(() => a.probe().loop);
     await page.waitForTimeout(400);
@@ -156,8 +202,43 @@ async function check() {
       return { firing, stopped: await measure() };
     });
     assert.ok(restored.firing > .01 && restored.stopped < .001, 'held trigger survives replacement and releases cleanly');
+    // Render every cue in isolation so a missing layer, bad frequency or
+    // silent sample cannot hide under another effect or the score.
+    const rendered = await page.evaluate(async () => {
+      const effects = {
+        ...a.sfx,
+        voice: () => a.blip(325),
+        alarmClock: a.clockAlarm,
+        water: () => a.liquidLoop().set(.95, .4),
+        soda: () => a.liquidLoop(1).set(.95, .7),
+        skid: () => a.bellySkid().set(.83, 1),
+        gunMotor: () => a.gunMotor().set(.9, true),
+        tankMotor: () => a.tankMotor().set(.7),
+        highwayCruise: () => a.highwaySound().set(.75, 0, false, false, true, 0),
+        highwayBoost: () => a.highwaySound().set(1, 9, true, false, false, .5),
+        railway: () => a.highwaySound().set(.75,0,false,false,false,0,{dz:0,x:-25.68,listener:0}),
+        highwayScrape: () => a.sfx.roadHit(.26, -.7, true, 0, true),
+        highwayFishtail: () => {
+          a.sfx.roadHit(1, .18, false, .72);
+          a.sfx.horn(2, .72, 1);
+        },
+        turbineHit: () => a.sfx.armorHit(-.35, true),
+        dartMiss: () => a.sfx.dartHit(0),
+        dartBull: () => a.sfx.dartHit(50, true)
+      };
+      for (const [name, play] of Object.entries(effects)) {
+        const buffer = await a.bounce(() => play(), 4.5);
+        for (let channel=0; channel<2; channel++) {
+          let peak = 0;
+          for (const sample of buffer.getChannelData(channel)) peak = Math.max(peak, Math.abs(sample));
+          if (!(peak > .0001 && peak < 1)) throw Error(name + ' channel ' + channel + ' peak ' + peak);
+        }
+      }
+      return Object.keys(effects).length;
+    });
+    console.log('Audible stereo effect renders', rendered);
     assert.deepEqual(errors, []);
-    console.log('Passed all 12 loops, live fallback, hallway, pause and audio recovery');
+    console.log('Passed all 12 original and 14 Doc loops, live fallback, hallway, pause and audio recovery');
   } finally {
     await browser.close();
   }

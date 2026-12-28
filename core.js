@@ -38,16 +38,32 @@ export const cam = new THREE.PerspectiveCamera(45, 1, .05, 4000);
 const pm = new THREE.PMREMGenerator(renderer);
 export const envTex = pm.fromScene(new RoomEnvironment(), .04).texture;
 const PHONE = matchMedia('(pointer:coarse)').matches, post = new Post(renderer, cam, PHONE), { gloss, smaa } = post; let glossOff = false;
-// Showroom extras (reflections, ambient occlusion, SMAA) for the car scene only; null turns them off.
+// Showroom reflections and ambient occlusion. Null turns them off.
 export const setGloss = o => { gloss.enabled = !!o && !glossOff; smaa.enabled = gloss.enabled && !PHONE; if (o) gloss.set(o); };
 export const setBloom = (s, th = .92) => { post.bloom.strength = s; post.bloom.threshold = th; };
 
 let W = 1, H = 1;
+// At high resolutions the 4x HDR resolve can stall during the flight battle.
+// Keep native pixels and bloom, and smooth the final image in screen space.
+function sizePost(){
+  // Include 900p and 1080p desktops. At 1080p, 4x MSAA was costing
+  // enough time to trigger downscaling even during a normal attack.
+  const flightAA=!!G.scene?.userData.dog && canvas.width*canvas.height>=1440000;
+  const roadAA=!!G.scene?.userData.driveBudget;
+  post.setSize(canvas.width, canvas.height, G.quality < .8 || flightAA || roadAA);
+  smaa.enabled=!PHONE && (gloss.enabled || flightAA || roadAA);
+}
+function sizeBuffer() {
+  const budget=G.scene?.userData.driveBudget;
+  let pr = Math.min(devicePixelRatio || 1, 1.5) * G.quality;
+  if(budget)pr=Math.min(pr,Math.sqrt(budget.pixels/(W*H)));
+  if(canvas.width!==Math.floor(W*pr)||canvas.height!==Math.floor(H*pr)||renderer.getPixelRatio()!==pr)
+    renderer.setDrawingBufferSize(W,H,pr);
+  sizePost();
+}
 export function resize() {
   W = Math.max(1, innerWidth); H = Math.max(1, innerHeight);
-  const pr = Math.min(devicePixelRatio || 1, 1.5) * G.quality;
-  renderer.setPixelRatio(pr); renderer.setSize(W, H, false);
-  post.setSize(canvas.width, canvas.height, G.quality < .8);
+  sizeBuffer();
   cam.aspect = W / H;
   if (G.manual) draw();
 }
@@ -257,7 +273,7 @@ export function setMoney(n) { G.money = n; const e = $('#net'); e.querySelector(
 export const CAST = {
   zek: { n: 'Zek', c: '#2fbf6b', p: 330 }, ben: { n: 'Ben', c: '#ff7a45', p: 150 }, doc: { n: 'Doc', c: '#c9d6e8', p: 105 },
   plan: { n: 'Professor Plantlover', c: '#7ddc6a', p: 240 }, tuna: { n: 'Tuna', c: '#e9b872', p: 480 }, lisa: { n: 'Lisa of AMD', c: '#ff6a1a', p: 270 },
-  claude: { n: 'Claude', c: '#e08a5f', p: 260 }, earl: { n: 'Big Earl', c: '#d8b24a', p: 90 }, dad: { n: "Zek's Dad", c: '#8fd16a', p: 175 }, jensen: { n: 'Jensen', c: '#76b900', p: 160 }, news: { n: 'Breaking News', c: '#ff4b4b', p: 190 }, board: { n: 'The Board', c: '#aab2c8', p: 130 }, pilot: { n: 'Zek Force One', c: '#9fe3ff', p: 170 }, sarge: { n: 'Sergeant Linh', c: '#b9d46a', p: 205 }, handler: { n: 'Baggage Handler', c: '#ff7a1a', p: 48 },
+  claude: { n: 'Claude', c: '#e08a5f', p: 260 }, earl: { n: 'Big Earl', c: '#d8b24a', p: 90 }, dad: { n: "Zek's Dad", c: '#8fd16a', p: 175 }, jensen: { n: 'Jensen', c: '#76b900', p: 160 }, news: { n: 'Breaking News', c: '#ff4b4b', p: 190 }, board: { n: 'The Board', c: '#aab2c8', p: 130 }, pilot: { n: 'Zek Force One', c: '#9fe3ff', p: 170 }, sarge: { n: 'Sergeant Linh', c: '#b9d46a', p: 205 }, headwinds: { n: 'Headwinds', c: '#ff4656', p: 48 },
 };
 let dlg = null;
 export function say(who, text, { char, shout = false, face, auto = 0 } = {}) {
@@ -320,17 +336,24 @@ export async function reveal(ch, name, sub, color = '#2fbf6b', { dist = 2.1, sid
 }
 
 // ---------- minigame shell ----------
-export function minigame({ title, how, art, fallback = {} }, setup) {
+export function minigame({ title, how, art, fallback = {}, immediate = false }, setup) {
   cine(false); hint('');
   return new Promise(res => {
     const parent = scope, mg = new Scope(); mg.mg = true; children.push(mg);
-    const r = mg.ui(`<div class="sheet"><h3>${title}</h3><div class="art">${ART[art]()}</div><p>${how}</p><button class="btn">Go</button></div>`, 'ready');
-    let started = false;
     const finish = v => {
       if (mg.dead) return; mg.dispose(); children = children.filter(c => c !== mg); G.mgDone = null; $('#btnSkip').hidden = true; hint('');
       G.ts = 1; if (parent === scope) res(v ?? fallback);
     };
     G.mgDone = finish; $('#btnSkip').hidden = false;
+    // A continuation shares the same skip and cleanup lifecycle without
+    // another ready screen, start sound or keyboard listener.
+    if (immediate) {
+      G.mgStart = null;
+      setup(mg, finish);
+      return;
+    }
+    const r = mg.ui(`<div class="sheet"><h3>${title}</h3><div class="art">${ART[art]()}</div><p>${how}</p><button class="btn">Go</button></div>`, 'ready');
+    let started = false;
     const go = () => { if (started) return; started = true; sfx.go(); r.remove(); setup(mg, finish); };
     G.mgStart = go; r.querySelector('button').onclick = go;
     mg.listen(window, 'keydown', e => { if (!started && (e.code === 'Enter' || e.code === 'Space')) { e.preventDefault(); go(); } });
@@ -416,7 +439,29 @@ export function step(rdt) {
 }
 // First frame of a scene (the screen is still black): prepare everything in it, hidden parts included, so nothing freezes when it first shows up.
 let warmed = null; function warm(s) { warmed = s; renderer.setRenderTarget(post.main); renderer.compile(s, cam); renderer.setRenderTarget(null); const seen = new Set(); s.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) for (const k of ['map', 'emissiveMap', 'bumpMap', 'normalMap', 'roughnessMap']) { const t = m[k]; if (t && t.image && !seen.has(t)) { seen.add(t); renderer.initTexture(t); } } }); }
-export function draw() { if (!G.scene) return; if (warmed !== G.scene) warm(G.scene); post.useBloom = G.bloom; post.render(G.scene); }
+export function draw() {
+  if (!G.scene) return;
+  const {driveBudget:budget,sun}=G.scene.userData;
+  if (warmed !== G.scene) {
+    sizeBuffer();
+    warm(G.scene);
+  } else if (budget&&budget.renderTier!==budget.tier) {
+    sizeBuffer();
+  }
+  if(budget){
+    budget.renderTier=budget.tier;
+    // Throttle shadow refresh before dropping bloom. The existing shadow
+    // texture still shades every frame and never changes shader variants.
+    sun.shadow.autoUpdate=budget.tier<2;
+    if(!sun.shadow.autoUpdate&&G.real-(budget.lastShadow??-1)>=1/30){
+      sun.shadow.needsUpdate=true;
+      budget.lastShadow=G.real;
+    }
+    gloss.enabled=!glossOff&&budget.tier<3;
+  }
+  post.useBloom = G.bloom&&!(budget?.tier>=4);
+  post.render(G.scene);
+}
 let last = 0, slow = 0, frames = 0, sum = 0, before = 0, cappedScene = null;
 let lastDraw = -Infinity, fast = 0, lastScene = null;
 function loop(now) {
@@ -430,6 +475,7 @@ function loop(now) {
   const panel = children.some(c => c.panel);
   const changed = lastScene !== G.scene;
   if (changed || (!panel && G.ts) || now - lastDraw >= 40) {
+    if(!changed&&G.ts&&!panel)G.scene?.userData.driveBudget?.sample(raw);
     draw(); lastDraw = now;
   }
   if (changed) {
@@ -437,13 +483,18 @@ function loop(now) {
     slow = frames = sum = fast = before = 0;
     return;
   }
-  if (raw >= .4 || !G.ts || panel || cappedScene === G.scene) return;
+  if (G.scene?.userData.driveBudget || raw >= .4 || !G.ts || panel || cappedScene === G.scene) return;
   frames++; sum += raw;
-  if (raw > .025) slow++;
+  // At high pixel counts a run of 21–25 ms frames during a volley is
+  // already visible. Shed the first tier sooner, leaving bloom and the
+  // native-resolution HUD intact. Keep the normal threshold at lower tiers.
+  const heavyFlight = G.mgDone && G.scene?.userData.dog?.battle &&
+    G.quality === 1 && canvas.width * canvas.height > 2100000;
+  if (raw > (heavyFlight ? .020 : .025)) slow++;
   // Respond early to sustained GPU overload. Ignore isolated loading spikes.
   if (frames < 72 && (sum < 1.25 || frames < 12)) return;
   const avg = sum / frames;
-  if (slow > frames * .5) {
+  if (slow > frames * (heavyFlight ? .22 : .5)) {
     fast = 0;
     if (before && avg > before * .92 && avg < .037) {
       // A steady 30 Hz frame cap didn't respond to reducing resolution.

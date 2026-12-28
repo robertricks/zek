@@ -1,0 +1,104 @@
+.arpg{--trim:#dba75e;--orb:clamp(135px,12.8vw,204px);--slot:clamp(46px,4.52vw,74px);--read:Georgia,serif;background:linear-gradient(#09071491,transparent 17%,transparent 78%,#090714c9);text-shadow:0 2px 4px #000}
+.arpg .wound{position:absolute;inset:0;box-shadow:inset 0 0 10vmin 2vmin #ff1e23;opacity:0}
+.arpg .ledger{position:absolute;top:18px;left:22px;min-width:165px}
+.arpg .ledger strong,.arpg .combo,.arpg .bossbar span{display:block;color:#ffe1a3;font-weight:800;font-size:18px;letter-spacing:1px}
+.arpg .ledger span{font:16px var(--read);white-space:pre;color:#e6dafa}
+.arpg .ledger i,.arpg .xp i{display:block;margin-top:6px;height:3px;background:#ffbf43;box-shadow:0 0 10px #ff8c00}
+.arpg .xp{background:repeating-linear-gradient(90deg,#30241c 0 4.8%,#c09a64 4.85% 5%);border-top:1px solid #b79255}
+.arpg .xp i{margin:0;height:100%;background:repeating-linear-gradient(90deg,#ffb738 0 62px,#906338 62px 64px)}
+.arpg .chat{top:auto;bottom:calc(var(--orb) + 8px);left:16px;width:min(320px,27vw);font:15px/1.22 var(--read);gap:1px}
+.arpg .chat div{padding:3px 6px;background:linear-gradient(90deg,#03080bc7,#090a0ab0 82%,transparent);width:fit-content}
+.arpg .combo,.arpg .tip{position:absolute;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
+.arpg .combo{bottom:85px;color:#b7ffef;font-size:19px;text-shadow:0 2px 5px #000,0 0 15px #1a948e}
+.arpg .tip{bottom:27px;left:44%;max-width:min(33vw,440px);white-space:normal;text-wrap:balance;font:16px var(--read);background:linear-gradient(90deg,transparent,#080b0de8 12% 88%,transparent);padding:6px 22px;color:#fff0c5}
+.arpg .tip:empty{display:none}
+.arpg .bossbar{top:14px;width:min(470px,45vw);font-weight:800;background:radial-gradient(ellipse,#090613a8,transparent 72%)}
+.arpg .bossbar div{position:relative;border:3px ridge #b6915d;height:16px;box-shadow:0 0 0 2px #1e1810,0 3px 12px #000}
+.arpg .bossbar div:before{content:"";position:absolute;inset:-6px -11px;background:linear-gradient(145deg,#f3ca89,#473521,#c59855);clip-path:polygon(0 50%,6% 0,3% 50%,6% 100%,0 50%,100% 50%,94% 100%,97% 50%,94% 0,100% 50%)}
+.arpg .bossbar div:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 32.9%,#ffcd83 33% 33.6%,transparent 33.7% 66.2%,#ffcd83 66.3% 66.9%,transparent 67%)}
+.arpg .bossbar i{background:linear-gradient(#fa6244,#d12935 50%,#751434)}
+.arpg .bossbar strong{display:inline-block;margin-top:4px;font:700 16px var(--read);color:#ffcea3}
+.arpg .skills{position:absolute;inset:auto 0 0;pointer-events:none;max-width:none;width:100%;height:calc(var(--slot) + 16px);transform:none;display:block;z-index:3}
+.arpg .skills:before,.arpg .skills:after{content:'';position:absolute;bottom:6px;height:calc(var(--slot) + 9px);border:4px ridge #ac8a5d;background:repeating-linear-gradient(60deg,#2b2219 0 3px,#1a140d 4px 5px);box-shadow:0 0 0 2px #25180c,0 4px 12px #000}
+.arpg .skills:before{left:calc(.72 * var(--orb));width:calc(var(--slot) * 2 + .26 * var(--orb))}
+.arpg .skills:after{right:calc(.72 * var(--orb));width:calc(var(--slot) * 5 + .26 * var(--orb))}
+.arpg .skills button,.arpg .souls{position:absolute;pointer-events:auto;z-index:4;bottom:14px;width:calc(var(--slot) - 3px);height:var(--slot);border-radius:2px;border:2px ridge #af8655;box-shadow:inset 0 0 0 2px #110f0d,0 0 0 1px #211b16,0 2px 7px #050405;background:radial-gradient(ellipse at 50% 36%,color-mix(in srgb,var(--gem) 32%,#100c06),#120d0a 67%);display:grid;justify-items:center}
+.arpg .skills button:nth-child(1){left:calc(.942 * var(--orb))}
+.arpg .skills button:nth-child(2){left:calc(.942 * var(--orb) + var(--slot))}
+.arpg .skills button:nth-child(n+3){right:calc(.942 * var(--orb) + var(--order) * var(--slot))}
+.arpg [data-k=Q]{--order:3}.arpg [data-k=R]{--order:2}.arpg [data-k=E]{--order:1}.arpg [data-k=Space]{--order:0}
+.arpg .skills button:hover,.arpg .souls:hover{border-color:#ffe9b6;filter:brightness(1.4)}
+.arpg .skills svg{width:74%;margin-top:2%;stroke-width:1.45;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 0 4px var(--gem))}
+.arpg .skills em{left:0;width:100%;bottom:0;font:700 13px Georgia,serif;line-height:16px;background:#10090499}
+.arpg .skills small:not(:empty){background:#0a0609cc;padding:1px 3px;border-radius:4px}
+.arpg .skills small{position:absolute;top:18%;font:700 18px Georgia,serif;z-index:2}
+.arpg .skills [data-k=Space]{overflow:visible}
+.arpg .skills .charges{position:absolute;left:1px;right:1px;top:-11px;height:7px;display:flex;gap:3px;pointer-events:none}
+.arpg .charges i{flex:1;border:1px solid #a78454;box-shadow:0 0 0 1px #1a0d0b;background:linear-gradient(to right,#a581c9 var(--fill),#1f1622 var(--fill))}
+.arpg .charges i.lit{background:linear-gradient(#fff,#d7b0ff 40%,#8f4cda);box-shadow:0 0 7px #b562fa,0 0 0 1px #1a0d0b}
+.arpg .skills .dry{filter:grayscale(.85) brightness(.6)}
+.arpg .souls{--gem:#c5123b;pointer-events:auto;right:calc(.942 * var(--orb) + 4 * var(--slot));overflow:hidden;place-content:center;font:12px Georgia,serif}
+.arpg .souls b,.arpg .souls span{position:relative;text-shadow:0 2px 3px #160416}
+.arpg .souls b{font:800 21px Cinzel,serif;color:#ffdec0}
+.arpg .souls i{position:absolute;bottom:0;left:0;right:0;background:radial-gradient(#fa326b,#77102f);transition:height .15s}
+.arpg .souls.charged{box-shadow:0 0 20px #ff1454,inset 0 0 15px #ff996c;border-color:#ffca78;font:700 min(.72vw,11px) Arial,sans-serif}
+.arpg .mount{position:absolute;width:var(--orb);aspect-ratio:1;bottom:-4px;z-index:5;pointer-events:none;filter:drop-shadow(0 3px 7px #000)}
+.arpg .mount.life{left:0;--jewel:#ff3e40}.arpg .mount.mana{right:0;--jewel:#4089ff}
+.arpg .mount svg{position:absolute;inset:0}
+.arpg .mount .globe{inset:14%;width:72%;border:0;background:#090a11;box-shadow:0 0 0 3px #1d130b}
+.arpg .globe i{transition:height .18s;border-top:2px solid #ffffff99;overflow:hidden}
+.arpg .globe.life i{background:radial-gradient(ellipse at 60% 30%,#ff573c,#bd091f 39%,#600b24 71%,#ee331f)}
+.arpg .globe.mana i{background:radial-gradient(ellipse at 45% 35%,#569dff,#1841aa 48%,#050b3d 78%,#647eef)}
+.arpg .globe i:before{content:'';position:absolute;inset:-32%;background:repeating-conic-gradient(from 20deg,#ffffff35,transparent 18%,#130d2033 25%);animation:arpg-swirl 9s linear infinite;filter:blur(5px)}
+.arpg .globe:after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse 9% 12% at 24% 27%,#ffffffe3,transparent),radial-gradient(ellipse at 37% 18%,#fff7,transparent 23%),radial-gradient(transparent 50%,#010318ba 69%)}
+@keyframes arpg-swirl{to{transform:rotate(360deg)}}
+.arpg .globe b{z-index:1;font:700 clamp(14px,1.28vw,21px) Georgia,serif;top:28%}
+.arpg .loot{font:14px var(--read);padding:2px 6px;box-shadow:0 2px 6px #000}
+.arpg .dmg{font-family:Georgia,serif;text-shadow:1px 1px 2px #090706,-1px 1px 2px #090706;animation:arpg-rise .69s ease-out forwards;white-space:nowrap}
+@keyframes arpg-rise{to{transform:translate(-50%,-73px);opacity:0}}
+.died.audit:before{content:"✧    ◆    ✧";font-size:28px;color:#d6a661;letter-spacing:8px}
+.died.audit .mob{font:15px/1.4 Georgia,serif;margin:16px auto;width:min(590px,80vw);padding:6px 10px;border-block:1px solid #b0804a80}
+.died.audit{background:radial-gradient(ellipse,#110a1af7,#08040abc);gap:10px}
+.audit .mob{height:6em}
+.audit h3{font-size:clamp(29px,6vw,72px);color:#ff6261}
+.audit.win h3{color:#ffe09b}
+.audit .row{display:flex;gap:12px}
+.audit .btn{font-size:clamp(13px,2vw,20px);padding:12px 18px}
+@media(max-width:1210px){
+ .arpg .bossbar{top:60px}
+ .arpg .chat{font-size:14px;left:8px;width:32vw}
+}
+.arpg .vaal{position:absolute;right:18px;top:72px;color:#ffd7bf;border-right:2px solid #fc4364;background:linear-gradient(90deg,transparent,#1b0817ed 35%);padding:7px 12px 7px 36px;font:15px var(--read);text-align:right;pointer-events:auto}
+.arpg .vaal:hover{background:#43142b}
+.arpg .vaal b{display:block;color:#ff7c92;font:800 16px Cinzel,serif}
+.arpg .vaal span{display:block;color:#a2ffe0}
+.arpg .mirror{color:#fff4ab;font-size:19px;box-shadow:0 0 18px #ffd34099}
+.exile-tree .pcards{background:linear-gradient(transparent,#050912ea 44%)}
+.exile-tree .pcards button{max-width:340px;border:1px solid #c9995d;border-radius:1px;outline:1px solid #664d32;outline-offset:-5px;background:radial-gradient(ellipse at 50% 0%,color-mix(in srgb,var(--c) 17%,#121118),#0c0e16 72%);display:flex;flex-direction:column;align-items:center;gap:4px}
+.exile-tree .pcards button.hot,.exile-tree .pcards button.on{border-color:var(--c);box-shadow:inset 0 0 26px color-mix(in srgb,var(--c) 18%,transparent),0 0 23px color-mix(in srgb,var(--c) 26%,transparent)}
+.exile-tree .pcards em{border-radius:0;left:6px;top:6px;padding:3px 9px;background:#211b17;color:var(--c);border:1px solid #876742}
+.exile-tree .pcards i{color:var(--c);font:30px Georgia,serif;text-shadow:0 0 20px var(--c)}
+.exile-tree .pcards b{font-size:clamp(15px,1.5vw,19px)}
+.exile-tree .pcards span{font:16px/1.28 Georgia,serif}
+.exile-tree .ptop span{font:17px Georgia,serif}
+.exile-tree .pcards small{color:#cab08d;font:italic 15px Georgia,serif;margin-top:auto}
+.exile-tree .ptop{padding-top:34px;background:linear-gradient(#060d15 30%,#060d15bd 73%,transparent)}
+.exile-tree .ptop b{font-size:clamp(20px,3vw,34px)}
+.arpg .links{font:14px/1.31 var(--read);color:#ecd4a5;white-space:pre-line;position:absolute;top:80px;left:22px;background:linear-gradient(90deg,#04091366,transparent)}
+.arpg .craft{position:absolute;right:18px;top:153px;background:#181329e0;border:1px solid #ba985a;color:#ffdb84;padding:7px;font:15px var(--read);pointer-events:auto}
+.arpg:has(.vaal[hidden]) .craft{top:73px}
+.arpg .nemesis{position:absolute;transform:translate(-50%,-100%);font:14px var(--read);color:#ffdb73;padding:3px 6px;background:#0b0619bc;white-space:nowrap}
+.arpg .nemesis:after{content:'';display:block;height:3px;background:linear-gradient(90deg,#ff574f var(--life),#111 var(--life))}
+
+
+.ready.exile-ready{display:flex;align-items:center;background:linear-gradient(90deg,#060711fc 6%,#0b0a19e8 24%,#080b14a6 38%,transparent 57%),linear-gradient(transparent 86%,#05040c99)}
+body:has(.exile-ready) #hud{visibility:hidden}
+.ready.exile-ready .sheet{box-shadow:none;width:min(40vw,540px);margin-left:4vw;border:none;background:none;display:flex;align-items:center;flex-direction:column}
+.ready.exile-ready .art{order:-1;color:#e5be83;text-transform:uppercase;font:600 14px Cinzel,Georgia,serif;letter-spacing:3px}
+.ready.exile-ready .art span{color:#40d9ca}
+.ready.exile-ready h3{font:900 min(6.4vw,11vh)/.99 Cinzel,Georgia,serif;text-transform:uppercase;margin:26px 0 16px;background:linear-gradient(#fff4d4,#bd7a3c 48%,#ffe9ba 60%,#c98b48);background-clip:text;color:transparent;filter:drop-shadow(0 3px 1px #4d2612)}
+.ready.exile-ready p{font:18px/1.6 Georgia,serif;max-width:380px;color:#e9dfd0;padding:19px 0;border-top:1px solid #bc93598c}
+.ready.exile-ready .btn,.audit .btn{border:1px solid #edc689;background:linear-gradient(#60331c,#391409 52%,#6a341b);color:#fff2cb;font:800 19px Cinzel,Georgia,serif;border-radius:2px;min-width:184px;box-shadow:inset 0 0 0 3px #1a0f09,0 0 0 3px #573d28;text-transform:uppercase}
+.ready.exile-ready .btn:hover,.audit .btn:hover{filter:brightness(1.4)}
+
+.arpg .notice{font-size:15px!important;font-weight:600;background:linear-gradient(90deg,transparent,#070911bb 12% 88%,transparent);padding:2px 15px}
