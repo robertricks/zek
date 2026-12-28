@@ -307,7 +307,9 @@ async function test() {
     assert.equal(result.plates,26);
     assert.ok(result.gone);
     assert.ok(result.returned && result.transformed && result.finished);
-    assert.ok(result.meanCalls>0 && result.meanCalls<380, 'Excessive draw calls during mech fire');
+    // The cloud layer is one batch. Rendering the individual sprites used
+    // to put this run above 340 draws, even with the gunner shadows trimmed.
+    assert.ok(result.meanCalls>0 && result.meanCalls<320, 'Excessive draw calls during mech fire');
     assert.ok(result.meanTriangles>0 && result.meanTriangles<125000, 'Excessive triangles during mech fire');
     assert.ok(result.retreat>110 && result.closest<70, 'Missing mech retreat or lunge');
     assert.ok(result.transformStart<12, 'Turbine phase took too long');

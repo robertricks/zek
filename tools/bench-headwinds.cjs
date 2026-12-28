@@ -1,6 +1,6 @@
 // node tools/bench-headwinds.cjs http://127.0.0.1:8766/ [width] [--no-msaa]
 // Drive the normal rAF loop, including adaptive resolution, sound and hitstop.
-// Count main scene submissions once per draw, excluding post-processing passes.
+// Attribute the complete render interval to the preceding frame, including post.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 
@@ -8,8 +8,10 @@ function summary(rows) {
   const times=rows.map(r=>r.dt).sort((a,b)=>a-b);
   const mean=k=>+(rows.reduce((s,r)=>s+r[k],0)/rows.length).toFixed(2);
   return {frames:rows.length, fps:+(1000*rows.length/times.reduce((a,b)=>a+b,0)).toFixed(1),
-    p95ms:+times[Math.ceil(times.length*.95)-1].toFixed(1), worstMs:+times.at(-1).toFixed(1),
-    over33:times.filter(t=>t>33.5).length, stepMs:mean('step'), drawMs:mean('draw')};
+    p95ms:+times[Math.ceil(times.length*.95)-1].toFixed(1),
+    p99ms:+times[Math.ceil(times.length*.99)-1].toFixed(1), worstMs:+times.at(-1).toFixed(1),
+    over33:times.filter(t=>t>33.5).length, over100:times.filter(t=>t>100).length,
+    stepMs:mean('step'), drawMs:mean('draw')};
 }
 
 (async()=>{

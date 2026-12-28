@@ -299,9 +299,45 @@ export async function jetScene() {
   return aboveClouds(false);
 }
 
+// The cloud layer shares a texture and velocity. Send the centers and
+// widths once, then scroll all 90 camera-facing quads with one uniform.
+function flightClouds(s,map){
+  const count=90, data=new Float32Array(count*4);
+  for(let i=0;i<count;i++){
+    const size=rand(24,64);
+    data.set([rand(-150,150),rand(-34,-13),rand(-60,330),size],i*4);
+  }
+  const quad=new THREE.PlaneGeometry();
+  const geo=new THREE.InstancedBufferGeometry();
+  geo.setIndex(quad.index);
+  geo.setAttribute('position',quad.attributes.position);
+  geo.setAttribute('uv',quad.attributes.uv);
+  geo.setAttribute('cloud',new THREE.InstancedBufferAttribute(data,4));
+  geo.instanceCount=count;
+  const travel={value:0};
+  const material=new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,opacity:.95});
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.travel=travel;
+    shader.vertexShader='attribute vec4 cloud; uniform float travel;\n'+
+      shader.vertexShader.replace('#include <project_vertex>',`
+        vec3 center=cloud.xyz;
+        center.z=mod(center.z+80.-travel,400.)-80.;
+        vec4 mvPosition=modelViewMatrix*vec4(center,1.);
+        mvPosition.xy+=position.xy*cloud.w*vec2(1.,.55);
+        gl_Position=projectionMatrix*mvPosition;
+      `);
+  };
+  const bank=new THREE.Mesh(geo,material);
+  bank.frustumCulled=false;
+  bank.renderOrder=-1;
+  s.add(bank);
+  return dt=>{ travel.value=(travel.value+62*dt)%400; };
+}
+
 async function aboveClouds(bossOnly) {
-  clearUpdates(); const s = newScene({ bg: skyTex('#2a63c0', '#9fd0f5', '#ffe3c0'), fog: [0xd8e8f5, 80, 420], amb: .85, env: .5, sun: 3, sunPos: [20, 26, 16], sunColor: 0xfff0d8, area: 14 }); setBloom(.25, 1); const J = K.makeJet(); J.gear.visible = false; s.add(J); const fly = { roll: 0 }, df = makeDogfight(s, J, fly); const ct = tex(256, 256, (c, W) => { for (let i = 0; i < 26; i++) { const x = rand(60, 196), y = rand(90, 166), r = rand(20, 56), g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(255,255,255,.4)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, W, W); } }), CL = []; for (let i = 0; i < 90; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: ct, transparent: true, depthWrite: false, opacity: .95 })); const k = rand(24, 64); m.scale.set(k, k * .55, 1); m.position.set(rand(-150, 150), rand(-34, -13), rand(-60, 330)); s.add(m); CL.push(m); }
-  onUpdate((dt, t) => { J.update(dt); J.rotation.z = Math.sin(t * .7) * .12 + fly.roll; J.position.y = Math.sin(t * .9) * .5; for (const c of CL) { c.position.z -= 62 * dt; if (c.position.z < -80) c.position.z += 400; } for (const k of [-1, 1]) FX.emit(V(J.position.x + k * 1.72, .62 + J.position.y, -7.9), { n: 1, color: 0xbfe0ff, speed: .2, life: .3, size: .8, dir: V(0, 0, -20), alpha: .5 }); }); fade(0, .6);
+  clearUpdates(); const s = newScene({ bg: skyTex('#2a63c0', '#9fd0f5', '#ffe3c0'), fog: [0xd8e8f5, 80, 420], amb: .85, env: .5, sun: 3, sunPos: [20, 26, 16], sunColor: 0xfff0d8, area: 14 }); setBloom(.25, 1); const J = K.makeJet(); J.gear.visible = false; s.add(J); const fly = { roll: 0 }, df = makeDogfight(s, J, fly); const ct = tex(256, 256, (c, W) => { for (let i = 0; i < 26; i++) { const x = rand(60, 196), y = rand(90, 166), r = rand(20, 56), g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(255,255,255,.4)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, W, W); } });
+  const moveClouds=flightClouds(s,ct);
+  onUpdate((dt, t) => { J.update(dt); J.rotation.z = Math.sin(t * .7) * .12 + fly.roll; J.position.y = Math.sin(t * .9) * .5; moveClouds(dt); for (const k of [-1, 1]) FX.emit(V(J.position.x + k * 1.72, .62 + J.position.y, -7.9), { n: 1, color: 0xbfe0ff, speed: .2, life: .3, size: .8, dir: V(0, 0, -20), alpha: .5 }); }); fade(0, .6);
   if (!bossOnly) {
     hint('Little Rock to Santa Clara'); shot([-13, 2, 14], [0, 0, 0], 44); await camTo([-8, 4.5, -13], [0, .4, 2], 46, 3.6, ease.soft); shot([5.6, .7, 9.4], [0, .4, 3.2], 42); await camTo([7.4, 1.7, 4.6], [0, .2, 2.4], 42, 2.2, ease.lin); hint(''); }
   await df.run(bossOnly);

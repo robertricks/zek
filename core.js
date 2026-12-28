@@ -46,7 +46,9 @@ let W = 1, H = 1;
 // At high resolutions the 4x HDR resolve can stall during the flight battle.
 // Keep native pixels and bloom, and smooth the final image in screen space.
 function sizePost(){
-  const flightAA=!!G.scene?.userData.dog && canvas.width*canvas.height>2100000;
+  // Include 900p and 1080p desktops. At 1080p, 4x MSAA was costing
+  // enough time to trigger downscaling even during a normal attack.
+  const flightAA=!!G.scene?.userData.dog && canvas.width*canvas.height>=1440000;
   post.setSize(canvas.width, canvas.height, G.quality < .8 || flightAA);
   smaa.enabled=!PHONE && (gloss.enabled || flightAA);
 }

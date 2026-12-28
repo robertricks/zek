@@ -910,6 +910,17 @@ export function makeDogfight(s, J, fly) {
       // Only objects above the roof can cast onto the visible gun station.
       // Keep the gunner and barrel shadows live during banks and rolls.
       const casters=[], shades=T.z.shades;
+      // Only the gunner casts onto the roof. Reuse the depth map between
+      // poses on high-refresh displays, but follow rapid turns immediately.
+      const shadow=s.userData.sun.shadow, automatic=shadow.autoUpdate;
+      let last=-Infinity, yaw=0, pitch=0, bank=0;
+      shadow.autoUpdate=false;
+      mg.update(()=>{
+        if(G.real-last<1/72 && Math.abs(T.yaw-yaw)<.05 &&
+          Math.abs(T.pitch-pitch)<.05 && Math.abs(J.rotation.z-bank)<.04) return;
+        shadow.needsUpdate=true;
+        last=G.real; yaw=T.yaw; pitch=T.pitch; bank=J.rotation.z;
+      });
       const shadesVisible=shades.visible;
       const silhouettes=new Set();
       T.R.updateWorldMatrix(true,true);
@@ -924,6 +935,8 @@ export function makeDogfight(s, J, fly) {
         if(o.castShadow && !silhouettes.has(o)){ casters.push(o); o.castShadow=false; }
       });
       mg.offs.push(()=>{
+        shadow.autoUpdate=automatic;
+        shadow.needsUpdate=true;
         all.add(...parked);
         shades.visible=shadesVisible;
         for(const o of casters) o.castShadow=true;
