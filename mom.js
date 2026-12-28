@@ -1,4 +1,6 @@
 // Mom's office: three 3D printers. Doc's foot (from the X-ray), RAM, and Usopp.
+import { benchTools, wallClock } from "./interiors.js";
+import { rugBorder, printerHardware } from './set-detail.js';
 import { THREE, V, FX, TAU, ease, rand, pick, clamp, lerp, newScene, shot, camTo, onUpdate, tween, wait, fade, cine, hint, say, shake, music, sfx, setBloom } from './core.js';
 import * as K from './models.js';
 import { rideIn } from './scenes2.js';
@@ -46,6 +48,7 @@ function printer(s, x, y, z, { name, H, build, col, start }) {
   const bed = grp(0, BED, 0, g); rbox(.78, .022, .72, .006, mat(0x2a2d34, { roughness: .35 }), 0, -.012, 0, bed); rbox(.72, .006, .66, .002, mat(0xb8862a, { roughness: .4, metalness: .5 }), 0, -.002, 0, bed); const F = (c, o) => filament(U, c, o), mdl = build(F); mdl.traverse(o => { if (o.isMesh) o.castShadow = false; }); bed.add(mdl);
   const gan = grp(0, 0, -.12, g); rbox(1.08, .05, .05, .01, al, 0, .13, 0, gan); for (const k of [-1, 1]) rbox(.1, .11, .12, .015, fr, k * .52, .13, 0, gan); const hd = grp(0, 0, 0, gan); rbox(.13, .13, .13, .02, ac, 0, .13, .09, hd); rbox(.09, .05, .09, .01, al, 0, .055, .1, hd); K.M(new THREE.ConeGeometry(.02, .035, 14), mat(0xd9a932, { metalness: 1, roughness: .25 }), 0, .017, .12, hd).rotation.x = Math.PI; const tip = sph(.009, glow(0xff8a2a, 5), 0, .001, .12, hd); tip.castShadow = false; const fan = cyl(.042, .042, .012, fr, 0, .135, .158, hd, 20); fan.rotation.x = Math.PI / 2;
   const sp = grp(.32, 1.62, -.12, g); for (const k of [-1, 1]) cyl(.21, .21, .012, mat(0x2a2d34), 0, 0, k * .05, sp, 36).rotation.x = Math.PI / 2; cyl(.17, .17, .09, ac, 0, 0, 0, sp, 36).rotation.x = Math.PI / 2; box(.03, .22, .03, fr, .32, 1.46, -.12, g); const pt = K.M(new THREE.BufferGeometry(), mat(0xf4f4f4, { roughness: .3 }), 0, 0, 0, g);
+  printerHardware(g,sp,col);
   const lc = tex(320, 128, () => { }), pc = rbox(.42, .15, .03, .01, fr, .3, .1, .47, g); pc.rotation.x = -.35; const ls = plane(.38, .12, new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffffff, emissiveMap: lc, emissiveIntensity: 1.1 }), 0, 0, .017, pc); ls.castShadow = false; let shown = -1;
   const P = { g, bed, k: start, H, w: V() }; P.tick = (dt, t) => {
     const h = BED + P.k * H, live = P.k < 1; gan.position.y = live ? h + .001 : lerp(gan.position.y, Math.min(1.12, BED + H + .12), 1 - Math.exp(-3 * dt)); hd.position.x = live ? Math.sin(t * 5.2 + x) * .17 + Math.sin(t * 13) * .04 : lerp(hd.position.x, -.38, 1 - Math.exp(-3 * dt)); bed.position.z = live ? Math.sin(t * 1.7 + x) * .055 : lerp(bed.position.z, .06, 1 - Math.exp(-3 * dt)); fan.rotation.y += dt * 30; sp.rotation.z -= dt * (live ? .8 : 0); tip.visible = live;
@@ -58,6 +61,7 @@ export async function momScene() {
   const wp = tex(256, 256, (c, W) => { c.fillStyle = '#e7c9b8'; c.fillRect(0, 0, W, W); c.fillStyle = '#dfbba8'; for (let i = 0; i < 4; i++) c.fillRect(i * 64, 0, 32, W); for (let i = 0; i < 8; i++) for (const [q, r] of [['#c9727a', 5], ['#fff3dd', 2.4]]) { c.fillStyle = q; for (let a = 0; a < (r > 3 ? 5 : 1); a++) { c.beginPath(); c.arc((i % 4) * 64 + 16 + (r > 3 ? Math.cos(a * 1.257) * 6 : 0), (i > 3 ? 184 : 56) + (i % 2) * 40 + (r > 3 ? Math.sin(a * 1.257) * 6 : 0), r, 0, TAU); c.fill(); } } }, { repeat: [5, 2] });
   const s = newScene({ bg: 0x2a1c18, amb: .62, env: .32, sun: 1.2, sunPos: [3, 7, 6], sunColor: 0xfff0dc, area: 7 }); setBloom(.28, 1); K.room(s, 11, 3.7, 7, { wall: mat(0xffffff, { map: wp, roughness: .95 }), floor: mat(0xffffff, { map: K.plankTex([3, 2], [150, 98, 58]), roughness: .4 }), ceil: 0xf2eadc, open: 'f' });
   const wh = mat(0xf7f1e6, { roughness: .6 }), wd = mat(0xffffff, { map: K.woodTex([150, 96, 54]), roughness: .4 }); box(11, .22, .06, wh, 0, .11, -3.46, s); box(11, .1, .1, wh, 0, 3.62, -3.45, s); const rg = K.M(new THREE.CircleGeometry(1.7, 48), mat(0xb85a6a, { roughness: 1 }), -.4, .012, .6, s); rg.rotation.x = -Math.PI / 2; rg.scale.x = 1.7;
+  rugBorder(rg,1.7,0x803847,0xffc5af);
   const nm = sign("MOM'S OFFICE", { w: 2.6, h: .42, fg: '#fff3dd', bg: '#7a2f3f', size: 150 }); nm.position.set(0, 3.2, -3.44); s.add(nm);
   for (const k of [-1, 1]) { const d = grp(k * 5.44, 0, .5, s); d.rotation.y = -k * Math.PI / 2; plane(1.7, 2.6, mat(0x1a0d10), 0, 1.3, .01, d); for (const q of [-1, 1]) box(.14, 2.72, .12, wh, q * .9, 1.36, .02, d); box(1.94, .14, .12, wh, 0, 2.68, .02, d); if (k > 0) { const q = sign('KITCHEN 1 MI', { w: 1.6, h: .36, bg: '#0f6b3a', size: 150 }); q.position.set(0, 2.98, .03); d.add(q); } }
   // the bench
@@ -67,6 +71,8 @@ export async function momScene() {
   const ram = printer(s, .15, Y, -2.75, { name: 'RAM 96GB', H: .24, start: .35, col: 0x2fbf6b, build: F => { const f = ramModel(F); f.scale.setScalar(1.12); f.rotation.y = .5; return f; } });
   const uso = printer(s, 2.6, Y, -2.75, { name: 'USOPP', H: .86, start: .3, col: 0xffa62b, build: F => { const o = grp(), f = usoppModel(F), sm = F(0xe8e8e8); f.scale.setScalar(.84); f.rotation.y = .62; o.add(f); for (let i = 0; i < 5; i++) cyl(.006, .006, .655, sm, 0, .39, .2 + i * .046, f, 6).position.y = .39; for (let j = 0; j < 7; j++) box(.007, .007, .19, sm, 0, .1 + j * .098, .292, f); return o; } });
   const PR = [foot, ram, uso];
+  benchTools(s);
+  wallClock(s,-4.746,2.76,-3.391,.347);
   // X-ray on a lightbox, wired to the first printer
   const lb = grp(-3.72, 2.1, -3.42, s); rbox(1.12, 1.4, .1, .03, wh, 0, 0, 0, lb); const xr = xray(), xp = plane(1, 1.25, new THREE.MeshStandardMaterial({ color: 0, emissive: 0xffffff, emissiveMap: xr, emissiveIntensity: .95 }), 0, 0, .056, lb); xp.castShadow = false; const scan = box(1, .012, .004, glow(0x4dff94, 4), 0, 0, .062, lb); scan.castShadow = false; tube([[-3.2, 1.55, -3.4], [-3.05, 1.1, -3.3], [-2.95, .97, -3.1]], .014, mat(0x15171c), s, false, 20);
   // finished RAM, a wanted poster, and signs of a person who runs this place properly

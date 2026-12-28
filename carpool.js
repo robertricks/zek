@@ -1,5 +1,6 @@
 // Zek needs a second person for the HOV lane. Carl Pool is vinyl, but he counts.
 import { THREE, V, TAU, clamp, lerp, ease, sfx, onUpdate, tween, wait, shot, camTo, say, reveal, shake } from './core.js';
+import { steeringHands } from './volvo-detail.js';
 import { makeZek, grp, cyl, mat, tex, shineEnv, M } from './models.js';
 
 const TALL = .56;
@@ -15,10 +16,30 @@ const shirtTex = () => tex(512, 512, (c, W, H) => {
   c.fillStyle = '#12a5a0'; c.fillRect(0, 0, W, H); for (let i = 0; i < 26; i++) { const x = (i * 137) % W, y = (i * 211) % H; c.save(); c.translate(x, y); c.rotate(i); c.fillStyle = i % 2 ? '#ffd23f' : '#ff7f50'; for (let k = 0; k < 5; k++) { c.rotate(TAU / 5); c.beginPath(); c.ellipse(0, 17, 9, 16, 0, 0, TAU); c.fill(); } c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, 7, 0, TAU); c.fill(); c.restore(); }
   c.fillStyle = '#0c7d7a'; c.fillRect(W / 2 - 5, 0, 10, H); c.fillStyle = '#fff'; for (let y = 120; y < H; y += 95) { c.beginPath(); c.arc(W / 2, y, 10, 0, TAU); c.fill(); }
   c.fillStyle = '#f7c98b'; c.beginPath(); c.moveTo(W * .33, 0); c.lineTo(W * .67, 0); c.lineTo(W / 2, 92); c.fill(); c.fillStyle = '#fff'; c.fillRect(W * .6, 205, 128, 62); c.fillStyle = '#d43d2a'; c.fillRect(W * .6, 205, 128, 20); c.fillStyle = '#1a1a1a'; c.font = '900 34px Arial,sans-serif'; c.textAlign = 'center'; c.fillText('CARL', W * .6 + 64, 258);
+  // All the shirt detail is printed on the same flexible vinyl as the
+  // flowers, so it curls and flattens with Carl.
+  for(const s of [-1,1]){
+    c.fillStyle='#0a625e';c.beginPath();c.moveTo(256,93);c.lineTo(256+s*84,0);
+    c.lineTo(256+s*119,20);c.lineTo(256+s*65,122);c.fill();
+    c.setLineDash([5,3]);c.lineWidth=2;c.strokeStyle='#87dcd2';c.stroke();
+    c.beginPath();c.moveTo(256+s*9,92);c.lineTo(256+s*9,512);c.stroke();
+  }
+  for(let y=120;y<H;y+=95)for(const x of [252,260]){
+    c.fillStyle='#165d66';c.beginPath();c.arc(x,y,2,0,TAU);c.fill();
+  }
+  c.setLineDash([6,4]);c.strokeStyle='#d4f9e4';c.beginPath();
+  c.moveTo(307,273);c.lineTo(307,358);c.lineTo(370,384);c.lineTo(434,358);c.lineTo(434,273);c.stroke();
 });
 const faceTex = () => tex(512, 512, (c, W, H) => {
   c.fillStyle = '#f7c98b'; c.fillRect(0, 0, W, H); for (const s of [-1, 1]) { const x = W / 2 + s * 86; c.fillStyle = '#fff'; c.beginPath(); c.ellipse(x, 232, 46, 54, 0, 0, TAU); c.fill(); c.lineWidth = 8; c.strokeStyle = '#4a2c18'; c.stroke(); c.fillStyle = '#2f6fb0'; c.beginPath(); c.arc(x + 6, 238, 25, 0, TAU); c.fill(); c.fillStyle = '#111'; c.beginPath(); c.arc(x + 6, 238, 13, 0, TAU); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(x - 4, 226, 8, 0, TAU); c.fill(); c.lineWidth = 17; c.lineCap = 'round'; c.strokeStyle = '#b4531c'; c.beginPath(); c.moveTo(x - 44, 162 - s * 5); c.quadraticCurveTo(x, 136, x + 44, 162 + s * 5); c.stroke(); c.fillStyle = 'rgba(240,110,80,.4)'; c.beginPath(); c.arc(W / 2 + s * 138, 312, 32, 0, TAU); c.fill(); }
   c.lineWidth = 10; c.strokeStyle = '#7a2b1a'; c.fillStyle = '#fff'; c.beginPath(); c.moveTo(178, 356); c.quadraticCurveTo(256, 380, 334, 356); c.quadraticCurveTo(256, 446, 178, 356); c.fill(); c.stroke();
+  for(const s of [-1,1]){
+    const x=256+s*138;
+    for(let j=0;j<6;j++){
+      c.fillStyle='#b952305e';c.beginPath();
+      c.arc(x+Math.sin(j*4)*19,310+Math.cos(j*5)*12,2+j%2,0,TAU);c.fill();
+    }
+  }
 });
 
 export function makeCarl({ env = 'studio', shine = 1 } = {}) {
@@ -50,6 +71,7 @@ export const seatCarl = (carl, car) => { carl.root.scale.setScalar(1.1); carl.ro
 const squeak = (n = 2) => { for (let i = 0; i < n; i++) sfx.squeak(i * .11); };
 // Place each palm in world space after steering, including during the garage departure.
 export function drivePose(z, car) {
+  const hands = steeringHands(z, car);
   z.pose('drive', 1);
   for (const side of ['L', 'R']) {
     z.reach[side] = z.hands[side];
@@ -59,6 +81,7 @@ export function drivePose(z, car) {
     car.grips.L.getWorldPosition(z.reach.L.p);
     car.grips.R.getWorldPosition(z.reach.R.p);
     z.update(dt);
+    hands();
   };
 }
 

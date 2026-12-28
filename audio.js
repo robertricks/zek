@@ -1,4 +1,5 @@
 // The score has pre-rendered Opus loops and a live sequencer fallback. Effects are synthesized locally.
+import { valleyCues, valleyMotor } from './valley-audio.js';
 import { buildCues } from './cues.js';
 import { renderTake } from './takes.js';
 import * as Guns from './guns.js';
@@ -11,6 +12,9 @@ const loud = () => muted ? 0 : volume;
 let paused = false;
 const SCORE_GAIN = .41;
 const levels = { music: 80, effects: 80 };
+// Offline bounces temporarily replace ac. Keep each return bound to its
+// own graph, including when a live battle is running during a sound check.
+const battleReturns = new WeakMap();
 for (const key of Object.keys(levels)) {
   try {
     const value = localStorage.getItem('zekMix.' + key);
@@ -26,6 +30,7 @@ export function setMix(key, value) {
   if (key === 'effects' && heldBurst) fireDuck.gain.setTargetAtTime(levels.effects ? fireBed : 1, ac.currentTime, .03);
   const gain = key === 'music' ? musicBus.gain : effectsOut.gain;
   gain.setTargetAtTime(levels[key] / 80 * (key === 'music' ? SCORE_GAIN : 1), ac.currentTime, .02);
+  if (key === 'effects') battleReturns.get(ac)?.fader?.gain.setTargetAtTime(levels.effects / 80, ac.currentTime, .02);
 }
 export function pauseAudio(value) {
   paused = value;
@@ -72,11 +77,13 @@ export function unlock() {
     console.warn('Audio unavailable', err);
   }
 }
-// Everything meets in `mix`, is evened out by a gentle equaliser, held together by a compressor, caught by a limiter, and only then turned up or down.
+// The score and standard effects share mix. Chapter 3 has its own dynamics
+// and joins at the final soft clipper, before master volume and mute.
 function build() {
   mix = ac.createGain(); master = ac.createGain(); master.gain.value = loud(); const eq = (type, f, gain, q = .8) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.gain.value = gain; b.Q.value = q; return b; };
   const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = .012; comp.release.value = .26; const lim = ac.createDynamicsCompressor(); lim.threshold.value = -5; lim.ratio.value = 20; lim.knee.value = 3; lim.attack.value = .003; lim.release.value = .24; /* slow enough not to follow the bass wave by wave, which is what makes it crackle */ const soft = ac.createWaveShaper(), cv = new Float32Array(4097); for (let i = 0; i < 4097; i++) { const x = (i / 2048 - 1) * 2, a = Math.abs(x), k = .72; cv[i] = Math.sign(x) * (a < k ? a : k + (.97 - k) * Math.tanh((a - k) / (.97 - k))); } soft.curve = cv; soft.oversample = '2x'; const half = ac.createGain(); half.gain.value = .5;
   [mix, eq('highpass', 30, 0, .7), eq('lowshelf', 95, 1.5), eq('peaking', 330, -2.5), eq('peaking', 2600, 1), eq('highshelf', 7000, -2.5), comp, lim, half, soft, master, ac.destination].reduce((a, b) => (a.connect(b), b)); last = master;
+  battleReturns.set(ac, { input: half });
   noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   musicBus = ac.createGain(); musicBus.gain.value = SCORE_GAIN * levels.music / 80; duckBus = ac.createGain(); musicBus.connect(duckBus); fireDuck = ac.createGain(); duckBus.connect(fireDuck); fireDuck.connect(mix);
   effectsOut = ac.createGain();
@@ -93,6 +100,18 @@ document.addEventListener('visibilitychange', () => pauseAudio(paused));
 window.addEventListener('focus', recoverAudio);
 window.addEventListener('pageshow', recoverAudio);
 export const audioOn = () => !!ac && ac.state === 'running';
+// Chapter-local effects use the same mute, effects slider, limiter and offline renderer.
+export const effectsBus = () => sfxBus;
+export function battleBus() {
+  const bus = battleReturns.get(ac);
+  if (!bus) return null;
+  if (!bus.fader) {
+    bus.fader = ac.createGain();
+    bus.fader.gain.value = levels.effects / 80;
+    bus.fader.connect(bus.input);
+  }
+  return bus.fader;
+}
 const turn = () => { if (master) master.gain.setTargetAtTime(loud(), ac.currentTime, .015); };
 export function setMuted(m) { muted = m; turn(); }
 export function setVolume(v) { volume = Math.max(0, Math.min(1, v)); turn(); }
@@ -345,56 +364,136 @@ function individualRounds(period) {
 
 // Use the audio clock for motor acceleration, modulation and shutdown.
 // Avoid queuing the same parameter changes on every display refresh.
-function motor(diesel) {
-  if (!ac || (!diesel && !loadGuns())) return null;
+export function gunMotor() {
+  if (!ac || !loadGuns()) return null;
   const ctx = ac, amp = ctx.createGain(), filter = ctx.createBiquadFilter(), out = ctx.createGain();
-  const voices = diesel ? [['sawtooth', 1, .44], ['triangle', .5, .27], ['square', 2.012, .18]]
-    : [['sawtooth', 1, .39], ['triangle', 1.014, .34], ['sawtooth', 3, .106], ['sine', 5.98, .103]];
+  const voices = [['sawtooth', 1, .39], ['triangle', 1.014, .34], ['sawtooth', 3, .106], ['sine', 5.98, .103]];
   const tones = voices.map(([type, ratio, level]) => {
     const o = ctx.createOscillator(), v = ctx.createGain();
-    o.type = type; o.frequency.value = (diesel ? 48 : 35) * ratio;
+    o.type = type; o.frequency.value = 35 * ratio;
     v.gain.value = level; o.connect(v); v.connect(amp); o.start();
     return { o, ratio };
   });
   const grit = ctx.createBufferSource(), hiss = ctx.createGain();
-  grit.buffer = noiseBuf; grit.loop = true; hiss.gain.value = diesel ? .31 : .13;
+  grit.buffer = noiseBuf; grit.loop = true; hiss.gain.value = .13;
   grit.connect(hiss); hiss.connect(amp); grit.start();
   const pulse = ctx.createOscillator(), depth = ctx.createGain();
-  pulse.type = 'triangle'; pulse.frequency.value = diesel ? 8 : 6;
-  depth.gain.value = diesel ? .42 : .32; amp.gain.value = .63;
+  pulse.type = 'triangle'; pulse.frequency.value = 6;
+  depth.gain.value = .32; amp.gain.value = .63;
   pulse.connect(depth); depth.connect(amp.gain); pulse.start();
-  filter.type = diesel ? 'lowpass' : 'bandpass'; filter.Q.value = .78;
-  filter.frequency.value = diesel ? 215 : 390;
-  if (diesel) amp.connect(filter);
-  else {
-    const sh = ctx.createWaveShaper();
-    sh.curve = Guns.crush; amp.connect(sh); sh.connect(filter);
-  }
-  filter.connect(out); out.gain.value = 0; out.connect(diesel ? sfxBus : kit.inp);
+  filter.type = 'bandpass'; filter.Q.value = .78;
+  filter.frequency.value = 390;
+  const sh = ctx.createWaveShaper();
+  sh.curve = Guns.crush; amp.connect(sh); sh.connect(filter);
+  filter.connect(out); out.gain.value = 0; out.connect(kit.inp);
   let off = false, prev = -1, firing;
   return {
     set(v, hot = false) {
       if (off || (Math.abs(prev - v) < .006 && hot === firing)) return;
-      const t = ctx.currentTime, glide = diesel ? .115 : v > prev ? .055 : .105;
+      const t = ctx.currentTime, glide = v > prev ? .055 : .105;
       prev = v; firing = hot;
-      const f = diesel ? 48 + v * 46 : 35 + v * 132;
+      const f = 35 + v * 132;
       for (const { o, ratio } of tones) o.frequency.setTargetAtTime(f * ratio, t, glide);
-      pulse.frequency.setTargetAtTime(diesel ? 8 + 13 * v : 6 + 28.5 * v, t, glide);
-      filter.frequency.setTargetAtTime(diesel ? 220 + v * 611 : 340 + v * (hot ? 990 : 1180), t, glide);
-      out.gain.setTargetAtTime(diesel ? .19 + v * .14 : Math.max(0, v - .13) * (hot ? .15 : .095), t, glide);
+      pulse.frequency.setTargetAtTime(6 + 28.5 * v, t, glide);
+      filter.frequency.setTargetAtTime(340 + v * (hot ? 990 : 1180), t, glide);
+      out.gain.setTargetAtTime(Math.max(0, v - .13) * (hot ? .15 : .095), t, glide);
     },
     stop() {
       if (off) return;
       off = true;
       const t = ctx.currentTime;
-      out.gain.setTargetAtTime(0, t, diesel ? .075 : .035);
+      out.gain.setTargetAtTime(0, t, .035);
       for (const { o } of tones) o.stop(t + .55);
       pulse.stop(t + .55); grit.stop(t + .55);
     }
   };
 }
-export const gunMotor = () => motor(false);
-export const tankMotor = () => motor(true);
+export const tankMotor = () => valleyMotor(ac,sfxBus);
+
+// XC90 firing pulses, wind and tyre noise share the effects volume.
+export function highwaySound() {
+  if (!ac) return { set() {}, stop() {} };
+  const ctx = ac, out = ctx.createGain(), engine = ctx.createOscillator();
+  const rumble = ctx.createGain(), road = ctx.createBufferSource();
+  engine.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(7),
+    new Float32Array([0, 1, .43, .19, .24, .065, .04])));
+  engine.frequency.value = 80;
+  rumble.gain.value = 0;
+  engine.connect(rumble).connect(out);
+  road.buffer = noiseBuf;
+  road.loop = true;
+  function band(q, destination=out) {
+    const filter = ctx.createBiquadFilter(), level = ctx.createGain();
+    filter.type = 'bandpass';
+    filter.Q.value = q;
+    level.gain.value = 0;
+    road.connect(filter).connect(level).connect(destination);
+    return { hz: filter.frequency, volume: level.gain };
+  }
+  const wind = band(.62), tyres = band(2.6);
+  // Reuse the road noise source. The bridge vibrates as each wheelset
+  // rolls over the centre joint, then the train falls away behind us.
+  let railPan, steel, span;
+  function railway(t, rail, pace, inside) {
+    if(!rail)return;
+    const {dz,x,listener}=rail;
+    if(Math.abs(dz)>120){
+      if(span){
+        steel.volume.setTargetAtTime(0,t,.09);
+        span.volume.setTargetAtTime(0,t,.09);
+        span=steel=null;
+      }
+      return;
+    }
+    if(!span){
+      railPan=ctx.createStereoPanner();
+      railPan.connect(out);
+      span=band(1.8,railPan);
+      steel=band(4,railPan);
+    }
+    const range=Math.hypot(dz,Math.max(0,Math.abs(x-listener)-48),14);
+    const level=Math.max(0,1-range/120)**2*(inside?.62:1);
+    const doppler=1+.18*pace*dz/range;
+    const carriage=Math.abs(x-Math.round(x/18.5)*18.5);
+    const axle=Math.abs(Math.abs(carriage-6.26)-.92);
+    const clack=Math.abs(x)<46?Math.exp(-axle*3.1):0;
+    railPan.pan.setTargetAtTime(Math.tanh((listener-x*.65)/range)*.78,t,.065);
+    span.hz.setTargetAtTime(154*doppler,t,.085);
+    span.volume.setTargetAtTime(level*(.59+.83*clack),t,.028);
+    steel.hz.setTargetAtTime((inside?770:1390)*doppler,t,.06);
+    steel.volume.setTargetAtTime(level*(.084+.32*clack),t,.019);
+  }
+  out.connect(sfxBus);
+  engine.start();
+  road.start();
+  let lastTime = -1, highGear = false, stopped = false;
+  return {
+    set(speedRatio, lateral, boost, brake, inside, skid, rail) {
+      const t = ctx.currentTime;
+      if (stopped || t - lastTime < .025) return;
+      lastTime = t;
+      const pace = Math.min(1, Math.max(0, speedRatio));
+      railway(t,rail,pace,inside);
+      const slip = Math.min(1, Math.abs(lateral) / 15 + skid);
+      if (pace > .86) highGear = true;
+      if (pace < .78) highGear = false;
+      engine.frequency.setTargetAtTime(29 + pace * (highGear ? 104 : 127) + (boost ? 23 : 0), t, .08);
+      rumble.gain.setTargetAtTime(boost ? .084 : brake ? .022 : .043, t, .06);
+      wind.hz.setTargetAtTime((inside ? 290 : 490) + pace * 530, t, .11);
+      wind.volume.setTargetAtTime(pace * pace * (inside ? .056 : .12), t, .12);
+      tyres.hz.setTargetAtTime(1100 + pace * 900 - slip * 750, t, .045);
+      tyres.volume.setTargetAtTime((.04 * pace + .15 * slip) * (inside ? .48 : 1), t, .04);
+    },
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      const t = ctx.currentTime;
+      out.gain.setTargetAtTime(0, t, .024);
+      engine.stop(t + .18);
+      road.stop(t + .18);
+    }
+  };
+}
 
 export function blip(pitch) {
   const f = pitch * (.966 + Math.random() * .094);
@@ -433,6 +532,7 @@ export function bellySkid() {
   };
 }
 export const sfx = {
+  ...valleyCues({clip, noise, tone}),
   turbineFail: () => {
     // A wobbling pair of rotors winds down into the last rush of air.
     tone(1120, 2.2, 'sine', .102, { to: 322, atk: .45, pan: -.38 });
@@ -848,12 +948,56 @@ export const sfx = {
       noise(.084, .227 - .01 * i, 1750 + Math.random() * 1210, { at: .11 + i * .086 + Math.random() * .107, to: 770, pan: Math.random() - .5 });
     }
   },
-  horn: () => {
-    // Let the crash speak before the two reeds bite.
-    const k = .97 + Math.random() * .06;
-    for (const [f, at] of [[370, .026], [466, .043]]) {
-      tone(f * k, .386, 'sawtooth', .105, { at, atk: .028, to: f * k * .955 });
-      tone(2.016 * f * k, .317, 'triangle', .077, { at, atk: .048, to: f * k * 1.9 });
+  horn: (kind = 1, pan = 0, force = .75, inside = false) => {
+    if (!ac) return;
+    // Offset diaphragm attacks, a sustained blast and a short falling
+    // tail as the struck car recedes. SUVs have the lower pair of horns.
+    const start = clk() + .078, duration = .115 + .205 * force;
+    const pitch = (kind === 2 ? .88 : kind === 3 ? 1.075 : 1) * (.985 + Math.random() * .03);
+    const wave = ac.createPeriodicWave(new Float32Array(10),
+      new Float32Array([0, .86, 1, .64, .37, .43, .21, .09, .06, .025]));
+    const exit = ac.createStereoPanner();
+    exit.pan.setValueAtTime(pan * .32, start);
+    exit.pan.linearRampToValueAtTime(pan, start + duration);
+    exit.connect(sfxBus);
+    for (const [hz, delay] of [[401, 0], [507, .012]]) {
+      const reed = ac.createOscillator(), env = ac.createGain();
+      const t = start + delay, f = hz * pitch, end = t + duration;
+      const level = lvl * (.042 + force * .028) * (inside ? .64 : 1);
+      reed.setPeriodicWave(wave);
+      reed.frequency.setValueAtTime(f * .92, t);
+      reed.frequency.exponentialRampToValueAtTime(f, t + .022);
+      reed.frequency.linearRampToValueAtTime(f * .977, end);
+      reed.frequency.exponentialRampToValueAtTime(f * .9, end + .066);
+      env.gain.setValueAtTime(0, t);
+      env.gain.linearRampToValueAtTime(level, t + .016);
+      env.gain.linearRampToValueAtTime(level * .64, end);
+      env.gain.exponentialRampToValueAtTime(.0001, end + .082);
+      reed.connect(env).connect(exit);
+      reed.start(t); reed.stop(end + .09);
+      limitVoice('synth', reed, env);
+    }
+  },
+  roadHit: (force = .75, pan = 0, scrape = false, slide = 0, inside = false) => {
+    const weight = (.28 + .72 * force) * (inside ? .78 : 1);
+    // Initial compression, buckling panels, then loose trim bouncing.
+    tone(126, .29, 'sine', .64 * weight, { to: 43, pan: pan * .35 });
+    noise(.18, .91 * weight, 1360, { to: 185, pan });
+    clip('hull', .36 * weight, { rate: 1.37, at: .024, pan, cut: inside ? 2100 : 5500 });
+    if (scrape) {
+      noise(.36, .57 * weight, 3150, { type: 'bandpass', q: 1.8, to: 940, pan, atk: .027 });
+      noise(.24, .34 * weight, 1820, { type: 'bandpass', q: 7, to: 3430, pan, at: .049 });
+    }
+    if (slide) {
+      const tyre = 1080 + Math.random() * 170;
+      noise(.58, .53 * weight, tyre, { type: 'bandpass', q: 13, to: 670, pan: slide, at: .053, atk: .105 });
+      noise(.35, .23 * weight, tyre * 1.61, { type: 'bandpass', q: 6, to: 1130, pan: slide, at: .114, atk: .051 });
+    }
+    if (force > .52) for (let i = 1; i <= 4; i++) {
+      const at = .066 + i * i * .022, side = pan + Math.random() * .8 - .4;
+      const f = 1560 + Math.random() * 2180;
+      noise(.082, .25 * weight / i, f, { type: 'bandpass', q: 2, at, pan: side });
+      tone(f, .126, 'sine', .068 * weight / i, { at, pan: side, to: f * .94 });
     }
   },
   engine: () => {
@@ -1171,10 +1315,12 @@ export const sfx = {
 };
 // Measured levels: how far each sound is turned up or down so that all of its kind come out equally loud.
 let beat = 0; const LV = { bellyHit: .8, bigBlast: .58, quake: .63, crumble: .34, crash: 0.28, mech: 0.31, charge: .8, beam: 0.78, tick: 1.7, key: 2.5, chalk: 2, beep: 3.6, lock: 2.8, hit: 5.9, pour: 5.5, kibble: 4.4, sizzle: 1.2, chop: 2.6, squeak: 2.7, zap: 3.4, thunk: 1.3, gulp: .93, dart: 1.19, breathIn: 2, breathOut: .98, plug: 1.1, bonk: 1.7, clamp: 1.7, rip: 2.5, dash: 2.7, whoosh: 3.1, splash: 1.5, steam: 0.58, stepper: 6, buzz: 16, go: .89, good: 1, coin: 1, cash: .98, ice: .83, magic: 1.2, bad: 1.9, ring: 1.2, hang: 1.2, quack: 1.28, bark: 1.8, horn: 2.3, fire: 3.5, inflate: .88, rocket: 2.45, alarm: 2.1, spin: 2.8, gunUp: 1.8, fall: .58, jet: 1.8, engine: 0.99, crack: .69, clink: 0.53, drop: .51, node: .65, star: .48, bell: 0.61, choir: .95, cheer: 1.85, fanfare: 1.6, power: 1.1, death: 0.93, slam: 1.2, table: .78, dartHit: .87, drum: .61, boom: 1.1, bull: .6, ton80: .66, hull: .2, blast: 0.2, cannon: 0.19, farBlast: .24, dirt: 0.55, gat: .30, ping: .28, gatTail: .28, thwack: .56, tear: .73, breakup: 0.72 };
-const DUCK = { dartHit: .105, bellyHit: .58, slam: .5, boom: .9, blast: .7, farBlast: .4, hull: .6, cannon: .45, beam: .6, mech: .5, crumble: .4, breakup: .24, bull: 1.6, ton80: 1.8, fanfare: 1, alarm: 1, crash: 1 }; // the music steps back for these
+const DUCK = { bullGun:.18, bullHit:.13, dartHit: .105, bellyHit: .58, slam: .5, boom: .9, blast: .7, farBlast: .4, hull: .6, cannon: .45, beam: .6, mech: .5, crumble: .4, breakup: .24, bull: 1.6, ton80: 1.8, fanfare: 1, alarm: 1, crash: 1 }; // the music steps back for these
 // Several destroyed objects can report the same impact on one frame.
 // Coalesce those calls before allocating nodes or restarting music ducking.
 const spacing = {
+  roadHit:.105, horn:.52,
+  valleyBlast:.115, bearGun:.085, bullHit:.1, bearHit:.055, clayHit:.085, woodBreak:.095,
   blast: .075, bigBlast: .09, farBlast: .12, quake: .15, crumble: .18,
   armorHit: .035, plateBreak: .09, crack: .08, dirt: .065, hull: .12, ping: .032, tear: .05, thwack: .04, breakup: .09,
   boom: .075, gatTail: .08

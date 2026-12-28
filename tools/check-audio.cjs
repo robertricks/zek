@@ -95,6 +95,33 @@ async function check() {
     console.log('Overlapping impacts', stress);
     assert.ok(stress.peak < 150, 'bounded concurrent effects, including short fades');
     await page.waitForFunction(() => stats().active === 0, null, { timeout: 6000 });
+    // Exercise the chapter-specific mix at the real reload cadence, including
+    // overlapping secondary detonations and the directional turret warning.
+    const valley = await page.evaluate(async () => {
+      resetPeak();
+      const motor = a.tankMotor();
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      for (let i = 0; i < 4; i++) {
+        const pan = i%2 ? -.7 : .7;
+        motor.set(i/3);
+        a.sfx.bullGun(i===3);
+        a.sfx.bearAim(-pan);
+        await wait(110);
+        for (let j=0;j<8;j++) {
+          a.sfx.woodBreak(pan,10,true);
+          a.sfx.valleyBlast(1.15,pan,15);
+        }
+        await wait(170);
+        a.sfx.valleyBlast(1.15,-pan,16);
+        a.sfx.bearGun(-pan,24);
+        await wait(340);
+      }
+      motor.stop();
+      return { ...stats(), output:peak() };
+    });
+    console.log('Vietnam combat',valley);
+    assert.ok(valley.peak < 100 && valley.output > .001 && valley.output < 1);
+    await page.waitForFunction(() => stats().active === 0, null, { timeout: 6000 });
     // Tank chain reaction. One shell can hit a drum, collapse a hut and
     // topple multiple palms. The next cannon shot must still get through.
     const tank = await page.evaluate(async () => {
@@ -187,6 +214,14 @@ async function check() {
         skid: () => a.bellySkid().set(.83, 1),
         gunMotor: () => a.gunMotor().set(.9, true),
         tankMotor: () => a.tankMotor().set(.7),
+        highwayCruise: () => a.highwaySound().set(.75, 0, false, false, true, 0),
+        highwayBoost: () => a.highwaySound().set(1, 9, true, false, false, .5),
+        railway: () => a.highwaySound().set(.75,0,false,false,false,0,{dz:0,x:-25.68,listener:0}),
+        highwayScrape: () => a.sfx.roadHit(.26, -.7, true, 0, true),
+        highwayFishtail: () => {
+          a.sfx.roadHit(1, .18, false, .72);
+          a.sfx.horn(2, .72, 1);
+        },
         turbineHit: () => a.sfx.armorHit(-.35, true),
         dartMiss: () => a.sfx.dartHit(0),
         dartBull: () => a.sfx.dartHit(50, true)

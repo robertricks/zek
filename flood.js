@@ -11,13 +11,39 @@ export function makeFlood(s, { room, solids, geos, material, under, count = 2160
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const x = X0 + (i + .5) * S, z = Z0 + (j + .5) * S; for (const [a, b, c, d, t, soft] of solids) if (x > a && x < c && z > b && z < d && t > base[j * NX + i]) { base[j * NX + i] = t; wall[j * NX + i] = soft ? 0 : 1; } }
   let open = 0; for (let c = 0; c < NC; c++) if (!wall[c]) open++;
   const K = geos.length, PER = Math.ceil(count / K), N = PER * K, P = new Float32Array(N * 3), VV = new Float32Array(N * 3), W = new Float32Array(N * 3), Q = new Float32Array(N * 4), st = new Uint8Array(N), age = new Float32Array(N), calm = new Float32Array(N), paid = new Uint8Array(N), low = new Float32Array(N), free = [];
-  const mesh = geos.map(g => { const m = new THREE.InstancedMesh(g, material, PER); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); s.add(m); return m; }), dirty = new Uint8Array(K);
+  const mesh = geos.map(g => { const m = new THREE.InstancedMesh(g, material, PER); m.count=0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); s.add(m); return m; }), dirty = new Uint8Array(K);
   const R = new Float64Array(9), nn = [0, 1, 0], obs = []; let mean = 0, hitN = 0, act = 0, scan = 0, near = 0;
 
   const rot = i => { const x = Q[i * 4], y = Q[i * 4 + 1], z = Q[i * 4 + 2], w = Q[i * 4 + 3]; R[0] = 1 - 2 * (y * y + z * z); R[1] = 2 * (x * y - z * w); R[2] = 2 * (x * z + y * w); R[3] = 2 * (x * y + z * w); R[4] = 1 - 2 * (x * x + z * z); R[5] = 2 * (y * z - x * w); R[6] = 2 * (x * z - y * w); R[7] = 2 * (y * z + x * w); R[8] = 1 - 2 * (x * x + y * y); };
   const tall = () => Math.abs(R[3]) * HA + Math.abs(R[4]) * HB + Math.abs(R[5]) * HC;
-  const write = (i, hide) => { const k = i % K, a = mesh[k].instanceMatrix.array, o = (i / K | 0) * 16; dirty[k] = 1; if (hide) { a.fill(0, o, o + 16); a[o + 13] = -50; a[o + 15] = 1; return; } rot(i); a[o] = R[0]; a[o + 1] = R[3]; a[o + 2] = R[6]; a[o + 3] = 0; a[o + 4] = R[1]; a[o + 5] = R[4]; a[o + 6] = R[7]; a[o + 7] = 0; a[o + 8] = R[2]; a[o + 9] = R[5]; a[o + 10] = R[8]; a[o + 11] = 0; a[o + 12] = P[i * 3]; a[o + 13] = P[i * 3 + 1]; a[o + 14] = P[i * 3 + 2]; a[o + 15] = 1; };
-  for (let i = N - 1; i >= 0; i--) { free.push(i); write(i, true); }
+  // Keep physics IDs stable, but only submit occupied instances. On
+  // retirement fill the vacant slot from the end of the same cover batch.
+  const slot=new Int32Array(N).fill(-1);
+  const owner=mesh.map(()=>new Int32Array(PER));
+  const write = (i, hide) => {
+    const k=i%K, batch=mesh[k], a=batch.instanceMatrix.array;
+    let j=slot[i];
+    dirty[k]=1;
+    if(hide){
+      if(j<0)return;
+      const last=--batch.count;
+      if(j!==last){
+        a.copyWithin(j*16,last*16,last*16+16);
+        const moved=owner[k][last];
+        owner[k][j]=moved;
+        slot[moved]=j;
+      }
+      slot[i]=-1;
+      return;
+    }
+    if(j<0){
+      j=batch.count++;
+      owner[k][j]=i;
+      slot[i]=j;
+    }
+    const o=j*16;
+    rot(i); a[o] = R[0]; a[o + 1] = R[3]; a[o + 2] = R[6]; a[o + 3] = 0; a[o + 4] = R[1]; a[o + 5] = R[4]; a[o + 6] = R[7]; a[o + 7] = 0; a[o + 8] = R[2]; a[o + 9] = R[5]; a[o + 10] = R[8]; a[o + 11] = 0; a[o + 12] = P[i * 3]; a[o + 13] = P[i * 3 + 1]; a[o + 14] = P[i * 3 + 2]; a[o + 15] = 1; };
+  for(let i=N-1;i>=0;i--)free.push(i);
   const cell = (x, z) => clamp((z - Z0) / S | 0, 0, NZ - 1) * NX + clamp((x - X0) / S | 0, 0, NX - 1);
   // height of the pile under a point, blended between cells that share the same floor
   const surf = (x, z, c0) => { const b = base[c0], fx = (x - X0) / S - .5, fz = (z - Z0) / S - .5, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j; let sum = 0, w = 0; for (let q = 0; q < 4; q++) { const a = i + (q & 1), d = j + (q >> 1); if (a < 0 || d < 0 || a >= NX || d >= NZ) continue; const c = d * NX + a; if (wall[c] || Math.abs(base[c] - b) > .15) continue; const k = (q & 1 ? u : 1 - u) * (q >> 1 ? v : 1 - v); sum += h[c] * k; w += k; } return b + (w > 1e-4 ? sum / w : h[c0]); };

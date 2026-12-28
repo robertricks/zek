@@ -21,7 +21,12 @@ export function makeISS() { // truss along x, modules along z, solar wings flat,
   for (const s of [-1, 1]) { const p = M(new THREE.PlaneGeometry(.13, .5), pm, s * .42, Y, -1.12, g); p.rotation.set(-Math.PI / 2, 0, Math.PI / 2); const q = cyl(.008, .008, .3, al, s * .2, Y, -1.12, g, 6); q.rotation.z = Math.PI / 2; }
   { const d = grp(0, Y, -1.52, g); d.rotation.x = -Math.PI / 2; cyl(.045, .07, .16, mat(0x6e7a5a, { roughness: .8 }), 0, 0, 0, d, 20); sph(.055, mat(0x5e6a4d, { roughness: .8 }), 0, .1, 0, d); } { const d = grp(0, Y, 1.02, g); d.rotation.x = Math.PI / 2; cyl(.05, .088, .13, wh, 0, .05, 0, d, 24); cyl(.088, .088, .1, dk, 0, -.06, 0, d, 24); }
   tube([[.28, .1, .06], [.5, .34, .2], [.34, .5, .52], [.12, .34, .74]], .013, wh, g, false, 30); sph(.026, wh, .5, .34, .2, g); sph(.024, wh, .34, .5, .52, g); { const d = M(new THREE.SphereGeometry(.07, 20, 10, 0, TAU, 0, 1.1), wh, -.3, .2, .05, g); d.rotation.x = Math.PI; wh.side = 2; cyl(.007, .007, .16, al, -.3, .13, .05, g, 6); }
-  const st = sph(.028, glow(0xffffff, 6), 0, .13, 0, g), red = sph(.022, glow(0xff2a20, 4), -2.3, 0, 0, g), grn = sph(.022, glow(0x2aff60, 4), 2.3, 0, 0, g); red.castShadow = grn.castShadow = st.castShadow = false; g.update = t => { st.visible = (t % 1.6) < .09 || (t % 1.6 > .2 && t % 1.6 < .27); }; return g;
+  const st = sph(.028, glow(0xffffff, 6), 0, .13, 0, g), red = sph(.022, glow(0xff2a20, 4), -2.3, 0, 0, g), grn = sph(.022, glow(0x2aff60, 4), 2.3, 0, 0, g); red.castShadow = grn.castShadow = st.castShadow = false; for(const wing of g.wings) K.fuse(wing);
+  K.fuse(g,[...g.wings,st,red,grn]);
+  g.update = t => {
+    // The two banks slowly articulate on the long axis of the truss.
+    const track=.38*Math.sin(t*.19+.42);
+    for (const wing of g.wings) wing.rotation.x=track; st.visible = (t % 1.6) < .09 || (t % 1.6 > .2 && t % 1.6 < .27); }; return g;
 }
 // Circles the globe with its belly to the ground. The path crosses the front below Arkansas, so the zoom in never meets it.
 export function orbitISS(s, { r = 12.6, k = .5, period = 30, start = -.75 } = {}) {
@@ -46,5 +51,10 @@ export function holidayWall(s, z) { // on the wall behind the desk chair: menora
   const sh = grp(4.45, 1.78, .2, g), me = menorah(); rbox(1.95, .06, .4, .015, wd, 0, 0, 0, sh); for (const k of [-1, 1]) tube([[k * .8, -.03, .14], [k * .8, -.12, .08], [k * .8, -.24, -.18]], .016, au, sh, false, 12); me.scale.setScalar(1.18); me.position.y = .03; sh.add(me); const d0 = [[-.8, 0, .22, .3], [.8, 1, .22, -.35]].map(([x, c, S, r]) => { const d = dreidel(S, ...C[c]); d.position.set(x, .03 + S * 1.12, .02); d.rotation.y = r; sh.add(d); return d; });
   const sw = [], hang = (p, x, y, l, S, c) => { const o = grp(x, y, .03, p); cyl(.004, .004, l, au, 0, -l / 2, 0, o, 5); const d = dreidel(S, ...C[c]); d.position.y = -l - S * 1.08; o.add(d); sw.push([o, d, sw.length]); };
   const P = [[-5.95, 3.25], [-5.25, 3.02], [-4.55, 2.9], [-3.85, 2.9], [-3.15, 3.02], [-2.45, 3.25]]; tube(P.map(([x, y]) => [x, y, .03]), .009, au, g, false, 60); for (let i = 1; i < 5; i++) hang(g, P[i][0], P[i][1], .1 + (i % 2) * .1, .3, [0, 2, 1, 3][i - 1]); hang(g, -2.6, 3.18, .22, .26, 4); hang(g, -5.77, 3.18, .22, .26, 4);
+  // The narrow mouldings, hanging strings and tiny individual glyphs
+  // project onto the back wall. Keep the solid shelf as the shadow caster.
+  g.traverse(o=>{if(o.isMesh)o.castShadow=false;});
+  sh.children[0].castShadow=true;
+  K.fuse(sh,[me,...d0]);
   const li = lamp(s, 0xffb45a, 5, -4.45, 2.85, z - .75, 5); onUpdate((dt, t) => { me.update(t); li.intensity = 5 + Math.sin(t * 11) * .3 + Math.sin(t * 17) * .25; d0[0].rotation.y = .3 + t * .5; for (const [o, d, i] of sw) { o.rotation.z = Math.sin(t * 1.1 + i) * .05; d.rotation.y = Math.sin(t * .45 + i * 1.9) * .75; } }); return g;
 }

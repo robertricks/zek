@@ -49,14 +49,21 @@ function sizePost(){
   // Include 900p and 1080p desktops. At 1080p, 4x MSAA was costing
   // enough time to trigger downscaling even during a normal attack.
   const flightAA=!!G.scene?.userData.dog && canvas.width*canvas.height>=1440000;
-  post.setSize(canvas.width, canvas.height, G.quality < .8 || flightAA);
-  smaa.enabled=!PHONE && (gloss.enabled || flightAA);
+  const roadAA=!!G.scene?.userData.driveBudget;
+  post.setSize(canvas.width, canvas.height, G.quality < .8 || flightAA || roadAA);
+  smaa.enabled=!PHONE && (gloss.enabled || flightAA || roadAA);
+}
+function sizeBuffer() {
+  const budget=G.scene?.userData.driveBudget;
+  let pr = Math.min(devicePixelRatio || 1, 1.5) * G.quality;
+  if(budget)pr=Math.min(pr,Math.sqrt(budget.pixels/(W*H)));
+  if(canvas.width!==Math.floor(W*pr)||canvas.height!==Math.floor(H*pr)||renderer.getPixelRatio()!==pr)
+    renderer.setDrawingBufferSize(W,H,pr);
+  sizePost();
 }
 export function resize() {
   W = Math.max(1, innerWidth); H = Math.max(1, innerHeight);
-  const pr = Math.min(devicePixelRatio || 1, 1.5) * G.quality;
-  renderer.setPixelRatio(pr); renderer.setSize(W, H, false);
-  sizePost();
+  sizeBuffer();
   cam.aspect = W / H;
   if (G.manual) draw();
 }
@@ -434,11 +441,25 @@ export function step(rdt) {
 let warmed = null; function warm(s) { warmed = s; renderer.setRenderTarget(post.main); renderer.compile(s, cam); renderer.setRenderTarget(null); const seen = new Set(); s.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) for (const k of ['map', 'emissiveMap', 'bumpMap', 'normalMap', 'roughnessMap']) { const t = m[k]; if (t && t.image && !seen.has(t)) { seen.add(t); renderer.initTexture(t); } } }); }
 export function draw() {
   if (!G.scene) return;
+  const {driveBudget:budget,sun}=G.scene.userData;
   if (warmed !== G.scene) {
-    sizePost();
+    sizeBuffer();
     warm(G.scene);
+  } else if (budget&&budget.renderTier!==budget.tier) {
+    sizeBuffer();
   }
-  post.useBloom = G.bloom;
+  if(budget){
+    budget.renderTier=budget.tier;
+    // Throttle shadow refresh before dropping bloom. The existing shadow
+    // texture still shades every frame and never changes shader variants.
+    sun.shadow.autoUpdate=budget.tier<2;
+    if(!sun.shadow.autoUpdate&&G.real-(budget.lastShadow??-1)>=1/30){
+      sun.shadow.needsUpdate=true;
+      budget.lastShadow=G.real;
+    }
+    gloss.enabled=!glossOff&&budget.tier<3;
+  }
+  post.useBloom = G.bloom&&!(budget?.tier>=4);
   post.render(G.scene);
 }
 let last = 0, slow = 0, frames = 0, sum = 0, before = 0, cappedScene = null;
@@ -454,6 +475,7 @@ function loop(now) {
   const panel = children.some(c => c.panel);
   const changed = lastScene !== G.scene;
   if (changed || (!panel && G.ts) || now - lastDraw >= 40) {
+    if(!changed&&G.ts&&!panel)G.scene?.userData.driveBudget?.sample(raw);
     draw(); lastDraw = now;
   }
   if (changed) {
@@ -461,7 +483,7 @@ function loop(now) {
     slow = frames = sum = fast = before = 0;
     return;
   }
-  if (raw >= .4 || !G.ts || panel || cappedScene === G.scene) return;
+  if (G.scene?.userData.driveBudget || raw >= .4 || !G.ts || panel || cappedScene === G.scene) return;
   frames++; sum += raw;
   // At high pixel counts a run of 21–25 ms frames during a volley is
   // already visible. Shed the first tier sooner, leaving bloom and the

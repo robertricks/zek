@@ -24,12 +24,24 @@ export function candelabra(k = 1) {
 }
 export function hoard() { // gold coins, candelabra, spinning tops, and a chest that gave up
   const g = grp(), au = gold(), R = 1.25, hAt = (x, z) => .78 * Math.max(0, 1 - Math.pow(Math.hypot(x, z) / R, 1.35)); g.live = [];
-  const cG = new THREE.CylinderGeometry(.052, .052, .013, 18), N = 1500, im = new THREE.InstancedMesh(cG, au, N), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = V(1, 1, 1); im.castShadow = im.receiveShadow = true;
+  // The sculpted mound below supplies the silhouette for all 1,500 coins.
+  const cG = new THREE.CylinderGeometry(.052, .052, .013, 18), N = 1500, im = new THREE.InstancedMesh(cG, au, N), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = V(1, 1, 1); im.receiveShadow = true;
   for (let i = 0; i < N; i++) { const flat = i > N - 90, r = flat ? rand(R * .9, R * 1.35) : Math.sqrt(Math.random()) * R, a = rand(TAU), x = Math.cos(a) * r, z = Math.sin(a) * r, k = flat ? .08 : .75; e.set(rand(-k, k), rand(TAU), rand(-k, k)); q.setFromEuler(e); im.setMatrixAt(i, m.compose(V(x, hAt(x, z) + .012 + rand(-.02, .018), z), q, one)); } g.add(im);
   const hm = K.M(new THREE.CircleGeometry(R, 48, 0, TAU), mat(0x6b4508, { metalness: .8, roughness: .75 }), 0, 0, 0, g); { const ge = new THREE.PlaneGeometry(R * 2, R * 2, 30, 30); ge.rotateX(-Math.PI / 2); const p = ge.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, hAt(p.getX(i), p.getZ(i)) - .02); ge.computeVertexNormals(); hm.geometry.dispose(); hm.geometry = ge; }
-  for (let i = 0; i < 16; i++) { const a = rand(TAU), r = rand(.2, 1.1), x = Math.cos(a) * r, z = Math.sin(a) * r, j = K.M(new THREE.OctahedronGeometry(rand(.04, .075), 0), new THREE.MeshPhysicalMaterial({ color: pick([0xff1f4a, 0x1fd07a, 0x2a7bff, 0xc04aff, 0xffffff]), roughness: .04, metalness: .1, clearcoat: 1, flatShading: true, envMapIntensity: 2.2 }), x, hAt(x, z) + .05, z, g); j.rotation.set(rand(3), rand(3), rand(3)); }
+  const jewels=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.04,metalness:.1,clearcoat:1,flatShading:true,envMapIntensity:2.2});
+  for(let i=0;i<16;i++){
+    const a=rand(TAU),r=rand(.2,1.1),x=Math.cos(a)*r,z=Math.sin(a)*r;
+    const stone=new THREE.OctahedronGeometry(rand(.04,.075),0);
+    const color=new THREE.Color(pick([0xff1f4a,0x1fd07a,0x2a7bff,0xc04aff,0xffffff]));
+    const rgb=new THREE.BufferAttribute(new Float32Array(stone.attributes.position.count*3),3);
+    for(let j=0;j<rgb.count;j++)rgb.setXYZ(j,color.r,color.g,color.b);
+    stone.setAttribute('color',rgb);
+    const jewel=K.M(stone,jewels,x,hAt(x,z)+.05,z,g);
+    jewel.castShadow=false;
+    jewel.rotation.set(rand(3),rand(3),rand(3));
+  }
   const ch = grp(-.25, .5, -.42, g), wd = mat(0x5a2f14, { roughness: .7 }); ch.rotation.set(-.12, .35, .1); rbox(.8, .4, .5, .03, wd, 0, .2, 0, ch); for (const x of [-.3, 0, .3]) rbox(.07, .42, .53, .012, au, x, .2, 0, ch); const ld = grp(0, .4, -.25, ch); ld.rotation.x = -1.15; rbox(.8, .12, .5, .05, wd, 0, .06, .25, ld); for (const x of [-.3, 0, .3]) rbox(.07, .14, .53, .012, au, x, .06, .25, ld); for (let i = 0; i < 26; i++) { const o = K.M(cG, au, rand(-.33, .33), .41 + rand(.05), rand(-.18, .2), ch); o.rotation.set(rand(-.6, .6), 0, rand(-.6, .6)); }
-  const cr = grp(.42, .62, .16, g); cr.rotation.set(.2, .3, -.22); lathe([[.13, 0], [.135, .07], [.12, .07], [.115, 0]], au, 0, 0, 0, cr); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU, o = K.M(new THREE.ConeGeometry(.035, .11, 4), au, Math.cos(a) * .127, .12, Math.sin(a) * .127, cr); sph(.016, mat(0xff1f4a, { roughness: .05 }), Math.cos(a) * .13, .185, Math.sin(a) * .13, cr); }
+  const ruby=mat(0xff1f4a,{roughness:.05}), cr = grp(.42, .62, .16, g); cr.rotation.set(.2, .3, -.22); lathe([[.13, 0], [.135, .07], [.12, .07], [.115, 0]], au, 0, 0, 0, cr); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU, o = K.M(new THREE.ConeGeometry(.035, .11, 4), au, Math.cos(a) * .127, .12, Math.sin(a) * .127, cr); sph(.016, ruby, Math.cos(a) * .13, .185, Math.sin(a) * .13, cr); }
   const gb = lathe([[.001, 0], [.07, 0], [.075, .012], [.018, .04], [.016, .12], [.06, .16], [.08, .25], [.07, .25], [.05, .17], [.001, .15]], au, .7, .33, .45, g); gb.rotation.z = -.7; g.add(gb);
   const cd = candelabra(1.05); cd.position.set(-.98, .1, .35); g.add(cd); g.live.push(cd); const c2 = candelabra(.85); c2.position.set(.62, .38, -.5); c2.rotation.z = -.08; g.add(c2); g.live.push(c2);
   for (const [x, z, c, k] of [[.35, 1.45, '#d3262f', 1.35], [-.35, 1.32, '#2a6fd0', 1.1], [1.0, 1.15, '#2fbf6b', .95], [0, 1.72, '#9b4dff', .85]]) { const t = spinningTop(c, k); t.position.set(x, .005, z); g.add(t); g.live.push(t); }
