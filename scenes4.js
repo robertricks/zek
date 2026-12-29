@@ -6,6 +6,8 @@ import { THREE, renderer, onEnd, V, G, C, FX, TAU, ease, rand, pick, clamp, lerp
 import * as K from './models.js';
 import { exterior, tailor } from './volvo-detail.js';
 import { preloadCrust } from './nuggets.js';
+import { pickRide } from './garage.js';
+import { wear } from './ride-kit.js';
 import { freeway, showroom, leather, preloadPavement } from './freeway.js';
 import { hovLane, hovCast, drivePose, makeCarl, seatCarl } from './carpool.js';
 import { makeDogfight, turret } from './dogfight.js';
@@ -66,30 +68,32 @@ export async function driveScene() {
   const run = G.runId;
   const { playDrive, prepareDrive } = await import('./drive-game.js?v=2');
   if (G.runId !== run) return;
-  let s = newScene({ bg: 0x07080b, amb: .12, env: .55, sun: .5, sunPos: [3, 8, 4], area: 6 }); setBloom(.28, 1.05); setGloss({ reflect: .75 }); const v = K.makeVolvo(0x27466b, { env: 'studio', shine: .8, interior: true }); s.add(v); v.lamps.emissiveIntensity = 0; v.tails.emissiveIntensity = .3;
   const pavement = preloadPavement(), crust = preloadCrust();
   onEnd(() => crust.dispose());
-  showroom(s); leather(v); exterior(v);
+  const { ride, v, shell, z } = await pickRide(); clearUpdates();
+  let s = newScene({ bg: 0x07080b, amb: .12, env: .55, sun: .5, sunPos: [3, 8, 4], area: 6 }); setBloom(.28, 1.05); setGloss({ reflect: .75 }); s.add(v); if (shell) wear(v, shell); v.lamps.emissiveIntensity = 0; v.tails.emissiveIntensity = .3;
+  showroom(s);
   serviceBay(s);
   const nw = sign('GARAGE 7 OF 12', { w: 5, h: .8, fg: '#ffffff', size: 140, em: 1 }); nw.position.set(0, 2.7, -7);
   const backing=mat(0x17222e,{metalness:.5,roughness:.32});
   rbox(5.53,1.09,.065,.028,backing,0,2.7,-7.05,s);
   for(const y of [2.22,3.18])box(5.36,.02,.025,glow(0x9fc3d7,.75),0,y,-7.014,s); s.add(nw); for (const [x, z, c] of [[-4, 3, 0xbfdcff], [4, 3, 0xffe2c0], [0, -4, 0xffffff]]) lamp(s, c, 28, x, 3.6, z, 12);
-  const z = K.makeZek(); tailor(z); s.add(z.root); z.root.position.set(3.3, 0, .6); z.root.rotation.y = -Math.PI / 2; onUpdate(dt => z.update(dt));
-  const crew = hovCast(v); let show = 1, st = 0, sa = 0; onUpdate(dt => { st += dt; sa += ((show ? Math.sin(st * 2.3) * .42 : 0) - sa) * (1 - Math.exp(-9 * dt)); v.steer(sa); }); // front tires sweep lock to lock while the car shows off
-  music('drive'); cine(true); shot([1.9, .45, 4.1], [.2, .6, 2], 32); fade(0, .7); await camTo([-1.9, .75, 4.7], [-.25, .72, 1.9], 32, 2.4, ease.soft); v.lamps.emissiveIntensity = 2.3; tween(.44, k => { v.welcome.value = k; }); sfx.engine(); await wait(1.1); shot([-3.4, .6, 1.9], [-.8, .5, 1.3], 34); await camTo([-3.8, 1, -1.2], [-.7, .8, -.4], 36, 2, ease.soft); shot([-2.1, 1.35, -5.1], [-.2, .95, -2], 34); tween(.5, k => { v.tails.emissiveIntensity = .3 + k * 1.1; }); await camTo([1.9, 1.2, -4.9], [.2, .95, -2], 34, 2.4, ease.soft);
+  s.add(z.root); z.root.position.set(3.3, 0, .6); z.root.rotation.y = -Math.PI / 2; onUpdate(dt => z.update(dt));
+  const crew = hovCast(v); if (shell) { v.crew = [crew.z.root, crew.carl.root]; v.look(false); } let show = 1, st = 0, sa = 0; onUpdate(dt => { st += dt; sa += ((show ? Math.sin(st * 2.3) * .42 : 0) - sa) * (1 - Math.exp(-9 * dt)); v.steer(sa); }); // front tires sweep lock to lock while the car shows off
+  music('drive'); cine(true); shot([1.9, .45, 4.1], [.2, .6, 2], 32); fade(0, .7); await camTo([-1.9, .75, 4.7], [-.25, .72, 1.9], 32, 2.4, ease.soft); if (shell) tween(.55, k => { v.lamps.emissiveIntensity = 2.4 * k * (Math.sin(k * 42) > -.3 ? 1 : .15); }); else v.lamps.emissiveIntensity = 2.3; tween(.44, k => { v.welcome.value = k; }); sfx.engine(); await wait(1.1); shot([-3.4, .6, 1.9], [-.8, .5, 1.3], 34); await camTo([-3.8, 1, -1.2], [-.7, .8, -.4], 36, 2, ease.soft); shot([-2.1, 1.35, -5.1], [-.2, .95, -2], 34); tween(.5, k => { v.tails.emissiveIntensity = .3 + k * 1.1; }); await camTo([1.9, 1.2, -4.9], [.2, .95, -2], 34, 2.4, ease.soft);
   const studio = s.children.filter(o => o.isPointLight);
   const lightCabin = (inside) => {
     studio.forEach(light => { light.intensity = inside ? 9 : 28; });
     setBloom(inside ? .15 : .28, .95);
   };
+  if (shell) { shot([-3.1, .5, 3.9], [-.6, .6, 1.2], 32); await camTo([1.2, .62, 5], [.25, .6, 1.4], 32, 3, ease.soft); show = 0; } else {
   lightCabin(true);
   show = 0; v.steer(0); sa = 0; C.hand = .0015; crew.dome.position.set(.03, 1.61, -.16); crew.dome.intensity = .21;
   shot([0, 1.43, -.54], [0, 1.15, .36], 58);
   await camTo([.049, 1.37, -.31], [.115, 1.169, .36], 57, 3, ease.soft);
-  lightCabin(false); C.hand = .012; crew.dome.intensity = 0; crew.dome.position.set(0, 1.62, .75);
-  shot([-4.4, 1.7, 5], [0, .7, 0], 38); await reveal(asChar(v, .95, 1.4), 'VOLVO XC90', '2027  /  Safety first', '#9fb8d0', { dist: 4.2, side: -.75, up: .35 }); z.setFace('smug');
-  z.pose('jump'); sfx.dash(); const p = z.root.position.clone(); await tween(.5, k => { z.root.position.lerpVectors(p, V(.9, .4, .2), k); z.root.position.y += Math.sin(k * Math.PI) * 1.4; z.root.scale.setScalar(1 - k * .6); }, ease.lin); z.root.visible = false; sfx.thunk(); await wait(.35); lightCabin(true); const rider = await hovLane(v, crew); lightCabin(false); onUpdate(() => { rider.carl.lean = -.1; }); shot([-4.4, 1.7, 5], [0, .7, 0], 38); sfx.engine(); camTo([-2.5, 1, 7], [0, .8, 0], 40, 1); tween(1.5, k => { const distance=k*14-v.position.z; v.position.z=k*14; v.roll(distance); }, ease.in); await wait(.8); await fade(1, .5, '#000');
+  lightCabin(false); C.hand = .012; crew.dome.intensity = 0; crew.dome.position.set(0, 1.62, .75); }
+  shot([-4.4, 1.7, 5], [0, .7, 0], 38); await reveal(asChar(v, ride.y, 1.4), ride.name, ride.sub, ride.color, { dist: 4.2, side: -.75, up: .35 }); z.setFace('smug');
+  z.pose('jump'); sfx.dash(); const p = z.root.position.clone(); await tween(.5, k => { z.root.position.lerpVectors(p, V(.9, .4, .2), k); z.root.position.y += Math.sin(k * Math.PI) * 1.4; z.root.scale.setScalar(1 - k * .6); }, ease.lin); z.root.visible = false; sfx.thunk(); await wait(.35); lightCabin(true); v.look?.(true); const rider = await hovLane(v, crew); v.look?.(false); lightCabin(false); onUpdate(() => { rider.carl.lean = -.1; }); shot([-4.4, 1.7, 5], [0, .7, 0], 38); sfx.engine(); camTo([-2.5, 1, 7], [0, .8, 0], 40, 1); tween(1.5, k => { const distance=k*14-v.position.z; v.position.z=k*14; v.roll(distance); }, ease.in); await wait(.8); await fade(1, .5, '#000');
   // --- the road ---
   clearUpdates();
   s = newScene({ bg: 0x653f57, fog: [0xe39a86, 32, 218], amb: .82, env: .57, sun: 1.54,
@@ -98,10 +102,13 @@ export async function driveScene() {
   const street = freeway(s, pavement);
   const pool = prepareDrive(s, crust);
   const car = K.makeVolvo(0x305789, { env: 'dusk', shine: 1.32, interior: true });
-  car.traverse(o => { if (o.material?.envMap) o.material.envMap = street.environment; });
+  const body = ride.make?.({ env: 'dusk', shine: 1.32 });
+  for (const part of [car, body]) part?.traverse(o => { if (o.material?.envMap) o.material.envMap = street.environment; });
+  body?.traverse(o => { if (!o.isMesh) return; o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius < .3) o.castShadow = false; }); // trinkets are too small for the street's shadow map
   leather(car);
   const drops = exterior(car, true);
   onEnd(() => drops.dispose());
+  if (body) { wear(car, body); car.tails.emissiveIntensity = 1.5; } car.brag = ride.brag; car.burst = ride.burst;
   s.add(car); car.position.y = .012;
   const dv = K.makeZek();
   dv.root.scale.setScalar(.58); dv.root.position.set(.36, .645, -.215);
@@ -109,6 +116,7 @@ export async function driveScene() {
   const carl = makeCarl({ env: 'dusk', shine: 1.2 });
   carl.set(1); carl.seal(); seatCarl(carl, car);
   const drive = drivePose(dv, car);
+  if (body) { car.crew = [dv.root, carl.root]; car.look(false); }
   // The opaque roof and shell already cast the occupants' silhouette.
   // Draw the hands and passenger only in the colour pass.
   for(const actor of [dv.root,carl.root])actor.traverse(o=>{o.castShadow=false;});
@@ -127,13 +135,13 @@ export async function driveScene() {
   car.position.x = x;
   cine(true); shot([-4, 1, 6.5], [-1.4, .8, 0], 42); fade(0, .5); await camTo([-6.2, 1.4, -1], [-1.6, .8, .6], 42, 2.6, ease.soft);
   // Brief driver's-eye view, then restore the chase camera before input.
-  cam.near = .035; C.hand = .0015; dv.head.visible = false; car.setSpeed(sp);
+  cam.near = .035; C.hand = .0015; dv.head.visible = false; car.setSpeed(sp); car.look?.(true);
   for (const o of car.windshield) o.visible = false;
   const mirror = rearMirror(s, car);
   tween(1.8, t => { sp = lerp(24, 30, t); car.setSpeed(sp); });
   shot([x + .32, 1.448, -.255], [x + .16, 1.26, .44], 74);
   await camTo([x + .35, 1.459, -.245], [x + .32, 1.125, 1.45], 72, 1.85, ease.soft);
-  mirror(false);
+  mirror(false); car.look?.(false);
   for (const o of car.windshield) o.visible = true;
   dv.head.visible = true; cam.near = .3; C.hand = .012;
   shot([-6.2, 1.4, -1], [-1.6, .8, .6], 42);
@@ -146,7 +154,7 @@ export async function driveScene() {
   });
   // The rear graphic hides the cockpit from the chase camera.
   function seated(show) {
-    s.userData.driveBudget.changeView();
+    s.userData.driveBudget.changeView(); car.look?.(show);
     for(const part of wheelDetails)part.visible=!show;
     dv.root.visible = carl.root.visible = car.cabin.visible = show;
     dv.head.visible = !show;

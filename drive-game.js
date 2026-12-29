@@ -95,11 +95,11 @@ export function playDrive(scene,car,street,mg,done,seated,animateCabin,{models,f
     const other=b||a;
     if(a.kind)a.model.dent(a,hit);
     if(b)b.model.dent(b,hit);
-    effects.burst(hit,other.v,other.model?.paint.color.getHex()??0x305789);
+    effects.burst(hit,other.v,other.model?.paint.color.getHex()??car.burst);
     if(a!==hero)return;
     if(b&&!b.hit){
       b.hit=true;state.hits++;
-      hud.notify(hit.severity>23?'BUILT IN SWEDEN':pick(['NOT A SCRATCH','FIVE STARS','SAFETY FIRST']));
+      hud.notify(hit.severity>23?car.brag:pick(['NOT A SCRATCH','FIVE STARS','SAFETY FIRST']));
     }
     if(G.time-lastHit<.23)return;
     lastHit=G.time;
@@ -190,7 +190,7 @@ export function playDrive(scene,car,street,mg,done,seated,animateCabin,{models,f
       C.fov=damp(C.fov,73+7*pace+6*push,14,dt);
       return;
     }
-    // Move closer as the lens widens so the Volvo stays prominent.
+    // Move closer as the lens widens so the car stays prominent.
     // A brief pull back on throttle gives way to the sustained run.
     C.pos.set(damp(C.pos.x,hero.x*.96-hero.yaw*.7,16,dt),
       3.01-.52*pace-.12*push+.075*dive+ripple+hero.pitch*1.4,
