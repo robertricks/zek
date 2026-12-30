@@ -311,3 +311,8 @@ body:has(.phone) #net,body:has(canvas.panel) #net{opacity:0}
   #menu .chapters button{font-size:clamp(13px,1.55vh,15px)}
   #menu .chapters button svg{margin-bottom:8px}
 }
+
+/* the backflip, again */
+.replaytag{position:absolute;left:4vw;top:calc(8.5vh + 14px);display:flex;align-items:center;gap:.5em;font-family:var(--disp);font-size:clamp(17px,2.4vw,30px);color:#fff;text-shadow:2px 3px 0 #000;pointer-events:none}
+.replaytag i{width:.72em;height:.72em;border-radius:50%;background:#ff3b3b;animation:replayblink 1s steps(2,jump-none) infinite}
+@keyframes replayblink{from{opacity:1}to{opacity:.15}}

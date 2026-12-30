@@ -1292,6 +1292,15 @@ export const sfx = {
       noise(.185, .41, 4150, { to: 480, at: .118 + side * .086, pan: p });
     }
   },
+  // A snare roll that builds until the trick.
+  snare: (sec = 1.6) => {
+    const n = Math.round(sec * 21);
+    for (let i = 0; i < n; i++) {
+      const at = i / n * sec, v = .1 + .3 * (i / n) ** 1.6, pan = i % 2 ? .16 : -.16;
+      noise(.062, v, 2600, { type: 'bandpass', q: .7, at, pan, atk: .002 });
+      tone(196 + i % 2 * 9, .05, 'triangle', v * .5, { at, to: 150, pan });
+    }
+  },
   drum: () => {
     // A very small kick gets the doctor's full attention.
     for (const [at, f, v] of [[0, 125, .54], [.144, 94, .69]]) {
